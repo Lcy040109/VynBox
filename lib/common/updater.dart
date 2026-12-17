@@ -13,7 +13,7 @@ import 'package:path/path.dart' hide windows;
 class AppUpdater {
   static const _assetSuffix = String.fromEnvironment('APP_ASSET_SUFFIX');
   static const _checksumsName = 'sha256sums.txt';
-  static const _linuxInstallDir = '/usr/share/Bettbox';
+  static const _linuxInstallDir = '/usr/share/VynBox';
   static const _macInstallScript = '''
 while kill -0 "\$1" 2>/dev/null; do sleep 0.2; done
 rm -rf "\$3.old"
@@ -59,7 +59,7 @@ open "\$3"
 
   String assetName(String tagName) {
     final version = tagName.startsWith('v') ? tagName.substring(1) : tagName;
-    return 'Bettbox-$version-$_assetSuffix';
+    return 'VynBox-$version-$_assetSuffix';
   }
 
   String _url(String tagName, String name) =>
@@ -214,7 +214,7 @@ open "\$3"
         await _isWritable(dirname(bundle));
     if (!replaceable) return _open('open', file.path);
 
-    final mount = await Directory.systemTemp.createTemp('bettbox_update');
+    final mount = await Directory.systemTemp.createTemp('vynbox_update');
     final attach = await Process.run('hdiutil', [
       'attach',
       file.path,

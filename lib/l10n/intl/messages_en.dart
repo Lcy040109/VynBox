@@ -20,7 +20,7 @@ typedef String MessageIfAbsent(String messageStr, List<dynamic> args);
 class MessageLookup extends MessageLookupByLibrary {
   String get localeName => 'en';
 
-  static String m0(log) => "Analyze Bettbox (Mihomo) log: ${log}";
+  static String m0(log) => "Analyze VynBox (Mihomo) log: ${log}";
 
   static String m1(error) => "Auto backup failed: ${error}";
 
@@ -729,7 +729,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "deleteTip": m12,
     "deleteTunnel": MessageLookupByLibrary.simpleMessage("Delete Forwarding"),
     "desc": MessageLookupByLibrary.simpleMessage(
-      "Bettbox is deeply crafted on the powerful and flexible Mihomo kernel, dedicated to a superior client experience. Our vision: Connecting Open Source and AI, Accelerating Innovation",
+      "VynBox — One Box. Multiple Cores. A cross-platform, multi-core open-source proxy client built upon Bettbox.",
     ),
     "destination": MessageLookupByLibrary.simpleMessage("Destination"),
     "destinationGeoIP": MessageLookupByLibrary.simpleMessage(
@@ -1345,7 +1345,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Can\'t reach the server",
     ),
     "iperfFirewallTip": MessageLookupByLibrary.simpleMessage(
-      "If other devices can\'t connect, allow incoming connections for the Bettbox core in your system firewall.",
+      "If other devices can\'t connect, allow incoming connections for the VynBox core in your system firewall.",
     ),
     "iperfLostPackets": m41,
     "iperfNoAddress": MessageLookupByLibrary.simpleMessage(
@@ -1369,7 +1369,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "iperfRunning": MessageLookupByLibrary.simpleMessage("Testing"),
     "iperfScan": MessageLookupByLibrary.simpleMessage("Scan to connect"),
     "iperfScanHint": MessageLookupByLibrary.simpleMessage(
-      "Scan with Bettbox on another device to connect in one tap",
+      "Scan with VynBox on another device to connect in one tap",
     ),
     "iperfScanInvalid": MessageLookupByLibrary.simpleMessage(
       "This isn\'t an iPerf3 connection QR code",
@@ -1423,7 +1423,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "key": MessageLookupByLibrary.simpleMessage("Key"),
     "lanFirewallTip": MessageLookupByLibrary.simpleMessage(
-      "LAN devices can\'t reach the Bettbox core until the system firewall allows it. Add a firewall rule that only allows devices on the local subnet? Administrator approval is required.",
+      "LAN devices can\'t reach the VynBox core until the system firewall allows it. Add a firewall rule that only allows devices on the local subnet? Administrator approval is required.",
     ),
     "lanSharing": MessageLookupByLibrary.simpleMessage("LAN Sharing"),
     "landingNode": MessageLookupByLibrary.simpleMessage("Landing node"),
@@ -1449,7 +1449,7 @@ class MessageLookup extends MessageLookupByLibrary {
     ),
     "localFile": MessageLookupByLibrary.simpleMessage("Local File"),
     "localNetworkPermissionTip": MessageLookupByLibrary.simpleMessage(
-      "LAN proxy requires the Local network permission. Allow it for Bettbox in system settings.",
+      "LAN proxy requires the Local network permission. Allow it for VynBox in system settings.",
     ),
     "localPing": MessageLookupByLibrary.simpleMessage("Local Ping"),
     "localPingAverage": MessageLookupByLibrary.simpleMessage("Average"),

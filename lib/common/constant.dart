@@ -15,7 +15,7 @@ const tunDeviceName = AppIdentity.tunDeviceName;
 const browserUa =
     'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36';
 const packageName = AppIdentity.packageId;
-final unixSocketPath = '/tmp/BettboxSocket_${Random().nextInt(10000)}.sock';
+final unixSocketPath = '/tmp/VynBoxSocket_${Random().nextInt(10000)}.sock';
 const maxTextScale = 1.2;
 const minTextScale = 0.8;
 final baseInfoEdgeInsets = EdgeInsets.symmetric(
@@ -50,7 +50,10 @@ const lastManagedScriptVersionKey = 'last_managed_script_version';
 const scriptCacheVersion = 4;
 const restartAutoStartKey = 'restart_auto_start';
 const double dialogCommonWidth = 300;
-const repository = 'appshubcc/Bettbox';
+const repository = String.fromEnvironment(
+  'VYNBOX_REPO',
+  defaultValue: 'Lcy040109/VynBox',
+);
 const ipInfoToken = String.fromEnvironment('IPINFO_TOKEN', defaultValue: '');
 const defaultExternalControllerPort = 9090;
 const maxMobileWidth = 600;

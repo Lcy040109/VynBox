@@ -520,7 +520,7 @@ class AppController {
     final currentProfileId = _ref.read(currentProfileIdProvider);
     final profiles = _ref.read(profilesProvider);
     final profile = profiles.where((e) => e.id == currentProfileId).firstOrNull;
-    final profileName = profile?.label ?? 'Bettbox';
+    final profileName = profile?.label ?? 'VynBox';
     final needsSync =
         vpn_service.service?.needsSpeedNotificationSync(profileName) ?? false;
     return needsSync ? profileName : null;
@@ -3176,7 +3176,7 @@ class AppController {
       final tempDir = Directory.systemTemp;
       final tempZipPath = join(
         tempDir.path,
-        'bettbox_backup_${DateTime.now().millisecondsSinceEpoch}.zip',
+        'vynbox_backup_${DateTime.now().millisecondsSinceEpoch}.zip',
       );
       final encoder = ZipFileEncoder(
         password: password.isEmpty ? null : password,
@@ -3185,7 +3185,7 @@ class AppController {
 
       // Add marker file
       final markerData = json.encode({
-        'app': 'Bettbox',
+        'app': 'VynBox',
         'version': '1.0',
         'timestamp': DateTime.now().millisecondsSinceEpoch,
       });

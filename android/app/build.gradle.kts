@@ -26,7 +26,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.appshub.bettbox"
+        applicationId = "com.vynbox.client"
         minSdk = 24
         targetSdk = 36
         versionCode = flutter.versionCode
