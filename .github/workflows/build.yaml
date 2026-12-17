@@ -19,10 +19,10 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: '1.25.x'
           cache-dependency-path: openwrt/go.mod
@@ -49,7 +49,7 @@ jobs:
           ls -lh dist/openwrt
 
       - name: Upload OpenWrt Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: VynBox-openwrt
           path: dist/openwrt/*
@@ -59,16 +59,16 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: '1.25.x'
           cache-dependency-path: core/go.sum
@@ -89,7 +89,9 @@ jobs:
         run: |
           sudo apt-get update && sudo apt-get install -y libclang-dev
           NDK_VERSION="28.2.13676358"
-          yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" >/dev/null
+          yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" >/dev/null 2>&1 || true
+          test -d "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
+          echo "ANDROID_NDK=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
 
       - name: Test Go Core
@@ -114,14 +116,16 @@ jobs:
           dart setup.dart assets
           dart run build_runner build
           flutter test test/common/vynbox_brand_test.dart test/clash/
-          flutter build apk --release --target-platform android-arm64 --split-per-abi
+          flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define=APP_ENV=stable
           VERSION=$(grep -E '^version:' pubspec.yaml | awk '{print $2}' | cut -d'+' -f1)
           mkdir -p dist/android
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "dist/android/VynBox-${VERSION}-android-arm64.apk"
+          unzip -l "dist/android/VynBox-${VERSION}-android-arm64.apk" | grep -q "lib/arm64-v8a/libmeta.so"
+          unzip -l "dist/android/VynBox-${VERSION}-android-arm64.apk" | grep -q "lib/arm64-v8a/libcode_forge.so"
           (cd dist/android && sha256sum VynBox-*.apk > sha256sums-android.txt)
 
       - name: Upload Android APK
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: VynBox-android-arm64
           path: dist/android/*
@@ -134,10 +138,10 @@ jobs:
         run: git config --global core.longpaths true
 
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
 
       - name: Setup Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version: '1.25.x'
           cache-dependency-path: core/go.sum
@@ -199,7 +203,7 @@ jobs:
           Get-FileHash dist\VynBox-* -Algorithm SHA256 | ForEach-Object { "$($_.Hash.ToLower())  $(Split-Path -Leaf $_.Path)" } | Set-Content dist\sha256sums-windows.txt -Encoding Ascii
 
       - name: Upload Windows Artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: VynBox-windows-amd64
           path: |
