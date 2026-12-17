@@ -235,7 +235,7 @@ class System {
       if (result.exitCode != 0) {
         globalState.showNotifier(
           !quarantineCleared
-              ? 'Failed to authorize BettboxCore. Try: xattr -dr com.apple.quarantine /Applications/Bettbox.app'
+              ? 'Failed to authorize VynBoxCore. Try: xattr -dr com.apple.quarantine /Applications/VynBox.app'
               : appLocalizations.tunEnableRequireAdmin,
         );
         return AuthorizeCode.error;
@@ -312,7 +312,7 @@ class System {
 
   static const _setcapFailedExit = 12;
 
-  static const _polkitRuleFileName = '90-bettbox.rules';
+  static const _polkitRuleFileName = '90-vynbox.rules';
 
   static const _legacyPolkitRuleFileName = '99-bettbox.rules';
 

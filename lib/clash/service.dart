@@ -61,7 +61,7 @@ class ClashService extends ClashHandlerInterface {
 
   String _newSocketPath() {
     final token = Random.secure().nextInt(1 << 32).toRadixString(16);
-    return p.join(Directory.systemTemp.path, 'Bettbox_$token.sock');
+    return p.join(Directory.systemTemp.path, 'VynBox_$token.sock');
   }
 
   Future<void> _rebindTransport() async {

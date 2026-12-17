@@ -28,7 +28,7 @@ String buildIperfLink({
   required int port,
   required String name,
 }) => Uri(
-  scheme: 'bettbox',
+  scheme: 'vynbox',
   host: 'iperf',
   queryParameters: {
     'addr': hosts.join(','),
@@ -39,7 +39,7 @@ String buildIperfLink({
 
 IperfTarget? parseIperfLink(String value) {
   final uri = Uri.tryParse(value.trim());
-  if (uri == null || uri.scheme != 'bettbox' || uri.host != 'iperf') {
+  if (uri == null || (uri.scheme != 'vynbox' && uri.scheme != 'bettbox') || uri.host != 'iperf') {
     return null;
   }
   final hosts = (uri.queryParameters['addr'] ?? '')

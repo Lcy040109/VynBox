@@ -39,10 +39,9 @@ class AboutView extends StatelessWidget {
   List<Widget> _buildMoreSection(BuildContext context) {
     final links = [
       _LinkTile(
-        title: 'Github Releases',
+        title: 'VynBox GitHub',
         icon: Icons.star,
-        onTap: () =>
-            globalState.openUrl('https://github.com/appshubcc/Bettbox'),
+        onTap: () => globalState.openUrl('https://github.com/$repository'),
       ),
       _LinkTile(
         title: appLocalizations.checkUpdate,
@@ -51,14 +50,11 @@ class AboutView extends StatelessWidget {
         onTap: () => _checkUpdate(context),
       ),
       _LinkTile(
-        title: 'Telegram Group',
-        icon: Icons.forum_outlined,
-        onTap: () => globalState.openUrl('https://t.me/bettbox_chat'),
-      ),
-      _LinkTile(
-        title: 'Channel',
-        icon: Icons.campaign_outlined,
-        onTap: () => globalState.openUrl('https://t.me/appshub_channel'),
+        prefix: 'Based on',
+        title: 'Bettbox',
+        icon: Icons.layers_outlined,
+        onTap: () =>
+            globalState.openUrl('https://github.com/appshubcc/Bettbox'),
       ),
       _LinkTile(
         prefix: 'Forked from',
@@ -72,6 +68,13 @@ class AboutView extends StatelessWidget {
         title: 'Mihomo',
         icon: Icons.memory,
         onTap: () => globalState.openUrl('https://github.com/MetaCubeX/mihomo'),
+      ),
+      _LinkTile(
+        prefix: 'License',
+        title: 'GPL-3.0',
+        icon: Icons.gavel_outlined,
+        onTap: () =>
+            globalState.openUrl('https://www.gnu.org/licenses/gpl-3.0.html'),
       ),
     ];
     return generateSection(

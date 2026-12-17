@@ -1,0 +1,162 @@
+package main
+
+import (
+	"crypto/subtle"
+	"embed"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+)
+
+//go:embed web/index.html
+var webFS embed.FS
+
+func isLoopbackListen(addr string) bool {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return false
+	}
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func buildHandler(mgr *Manager, authToken string) http.Handler {
+	mux := http.NewServeMux()
+
+	requireAuth := func(next http.HandlerFunc) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			if authToken != "" {
+				got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				if subtle.ConstantTimeCompare([]byte(got), []byte(authToken)) != 1 {
+					http.Error(w, `{"error":"unauthorized"}`, http.StatusUnauthorized)
+					return
+				}
+			}
+			next(w, r)
+		}
+	}
+
+	writeJSON := func(w http.ResponseWriter, code int, v any) {
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		w.WriteHeader(code)
+		_ = json.NewEncoder(w).Encode(v)
+	}
+
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		data, err := webFS.ReadFile("web/index.html")
+		if err != nil {
+			http.Error(w, "ui missing", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(data)
+	})
+
+	mux.HandleFunc("/api/status", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, mgr.Status())
+	}))
+
+	mux.HandleFunc("/api/logs", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"logs": mgr.Logs()})
+	}))
+
+	mux.HandleFunc("/api/core/start", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := mgr.Start(); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, mgr.Status())
+	}))
+
+	mux.HandleFunc("/api/core/stop", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := mgr.Stop(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, mgr.Status())
+	}))
+
+	mux.HandleFunc("/api/config", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			text, err := mgr.ReadConfig()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]string{"content": text})
+		case http.MethodPut:
+			var body struct {
+				Content string `json:"content"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+				return
+			}
+			if err := mgr.SaveConfig(body.Content); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]bool{"saved": true})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	}))
+
+	mux.HandleFunc("/api/config/rollback", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if err := mgr.RollbackConfig(); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"rolled_back": true})
+	}))
+
+	return mux
+}
+
+func main() {
+	listen := flag.String("listen", "127.0.0.1:9099", "HTTP management listen address")
+	coreType := flag.String("core", string(CoreMihomo), "Proxy core type: mihomo | sing-box | xray")
+	coreBin := flag.String("core-bin", "/usr/bin/mihomo", "Path to proxy core binary")
+	configPath := flag.String("config", "/etc/vynbox/config.yaml", "Path to proxy config file")
+	workDir := flag.String("workdir", "/etc/vynbox", "Core working directory")
+	token := flag.String("token", os.Getenv("VYNBOX_TOKEN"), "Bearer token (required for non-loopback listen)")
+	flag.Parse()
+
+	if !isLoopbackListen(*listen) && strings.TrimSpace(*token) == "" {
+		log.Fatal("security error: -token (or VYNBOX_TOKEN) is required when listening on non-loopback interface")
+	}
+
+	mgr := NewManager(CoreSpec{
+		Type:       CoreType(*coreType),
+		BinaryPath: *coreBin,
+		ConfigPath: *configPath,
+		WorkDir:    *workDir,
+	})
+	fmt.Printf("VynBox Router Daemon listening on http://%s (core=%s)\n", *listen, *coreType)
+	log.Fatal(http.ListenAndServe(*listen, buildHandler(mgr, strings.TrimSpace(*token))))
+}

@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>VynBox Router</title>
+<style>
+:root{--bg:#f5f6f8;--card:#ffffff;--fg:#141414;--muted:#64748b;--border:#e2e8f0;--accent:#00897b}
+@media (prefers-color-scheme:dark){:root{--bg:#121316;--card:#1c1e24;--fg:#f1f5f9;--muted:#94a3b8;--border:#2d313a;--accent:#26a69a}}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--fg)}
+.wrap{max-width:960px;margin:0 auto;padding:20px}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}
+h1{font-size:20px;margin:0;letter-spacing:.3px}.sub{font-size:12px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:16px}
+.label{font-size:12px;color:var(--muted);margin-bottom:6px}.val{font-size:16px;font-weight:600;word-break:break-all}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+button{border:0;border-radius:10px;padding:9px 14px;font-weight:600;cursor:pointer;background:var(--accent);color:#fff}
+button.sec{background:transparent;color:var(--fg);border:1px solid var(--border)}
+input,textarea{width:100%;border:1px solid var(--border);border-radius:10px;padding:10px;background:var(--bg);color:var(--fg);font-family:ui-monospace,monospace;font-size:13px}
+textarea{min-height:220px;resize:vertical}
+pre{background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:10px;max-height:220px;overflow:auto;font-size:12px;margin:8px 0 0}
+.pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600}
+.on{background:#dcfce7;color:#166534}.off{background:#fee2e2;color:#991b1b}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div><h1>VynBox Router</h1><div class="sub">One Box. Multiple Cores. — OpenWrt Lightweight Control</div></div>
+    <div style="width:220px"><input id="tok" type="password" placeholder="Bearer Token (LAN模式必填)"></div>
+  </header>
+  <div class="grid">
+    <div class="card">
+      <div class="label">运行状态</div>
+      <div id="state" class="val"><span class="pill off">未运行</span></div>
+      <div class="row">
+        <button onclick="act('/api/core/start')">启动内核</button>
+        <button class="sec" onclick="act('/api/core/stop')">停止内核</button>
+        <button class="sec" onclick="refresh()">刷新</button>
+      </div>
+    </div>
+    <div class="card">
+      <div class="label">当前内核</div>
+      <div id="core" class="val">-</div>
+      <div id="hash" class="sub" style="margin-top:6px;word-break:break-all">SHA-256: -</div>
+    </div>
+  </div>
+  <div class="card" style="margin-bottom:14px">
+    <div class="label">配置文件（保存前自动校验并备份上一个可用版本）</div>
+    <textarea id="cfg" spellcheck="false"></textarea>
+    <div class="row">
+      <button onclick="saveCfg()">校验并保存</button>
+      <button class="sec" onclick="rollbackCfg()">回滚上一版本</button>
+      <span id="msg" class="sub"></span>
+    </div>
+  </div>
+  <div class="card">
+    <div class="label">内核运行日志</div>
+    <pre id="logs">(暂无日志)</pre>
+  </div>
+</div>
+<script>
+const hdr=()=>{const t=document.getElementById('tok').value.trim();return t?{'Authorization':'Bearer '+t,'Content-Type':'application/json'}:{'Content-Type':'application/json'}};
+async function api(p,opt={}){const r=await fetch(p,{...opt,headers:hdr()});const d=await r.json().catch(()=>({error:r.statusText}));if(!r.ok)throw new Error(d.error||r.status);return d;}
+async function refresh(){try{const s=await api('/api/status');document.getElementById('state').innerHTML=s.running?`<span class="pill on">运行中 (PID ${s.pid})</span>`:`<span class="pill off">已停止</span>`;document.getElementById('core').textContent=`${s.core_type} (${s.binary_path})`;document.getElementById('hash').textContent='SHA-256: '+(s.binary_sha256||'未找到内核文件');const c=await api('/api/config');document.getElementById('cfg').value=c.content||'';const l=await api('/api/logs');document.getElementById('logs').textContent=(l.logs&&l.logs.length)?l.logs.join('\n'):'(暂无日志)';document.getElementById('msg').textContent=s.last_error||'';}catch(e){document.getElementById('msg').textContent='错误: '+e.message;}}
+async function act(p){try{await api(p,{method:'POST'});await refresh();}catch(e){document.getElementById('msg').textContent='操作失败: '+e.message;}}
+async function saveCfg(){try{await api('/api/config',{method:'PUT',body:JSON.stringify({content:document.getElementById('cfg').value})});document.getElementById('msg').textContent='已校验并保存';await refresh();}catch(e){document.getElementById('msg').textContent='校验失败: '+e.message;}}
+async function rollbackCfg(){try{await api('/api/config/rollback',{method:'POST'});document.getElementById('msg').textContent='已回滚至上一备份';await refresh();}catch(e){document.getElementById('msg').textContent='回滚失败: '+e.message;}}
+refresh();
+</script>
+</body>
+</html>

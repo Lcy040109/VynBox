@@ -36,11 +36,13 @@ void main() {
       port: 5202,
       name: '客厅 电视',
     );
+    expect(link.startsWith('vynbox://iperf?'), isTrue);
     final target = parseIperfLink(link);
     expect(target?.hosts, ['192.168.1.5', '10.0.0.8']);
     expect(target?.port, 5202);
     expect(target?.name, '客厅 电视');
     expect(parseIperfLink('https://example.com'), isNull);
+    expect(parseIperfLink('vynbox://iperf?port=5201'), isNull);
     expect(parseIperfLink('bettbox://iperf?port=5201'), isNull);
   });
 

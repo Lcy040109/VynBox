@@ -1,0 +1,34 @@
+#!/bin/sh /etc/rc.common
+
+START=99
+STOP=10
+USE_PROCD=1
+
+start_service() {
+	config_load vynbox
+	local enabled listen core core_bin config workdir token
+	config_get_bool enabled main enabled 0
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get listen main listen "127.0.0.1:9099"
+	config_get core main core "mihomo"
+	config_get core_bin main core_bin "/usr/bin/mihomo"
+	config_get config main config "/etc/vynbox/config.yaml"
+	config_get workdir main workdir "/etc/vynbox"
+	config_get token main token ""
+
+	mkdir -p "$workdir"
+
+	procd_open_instance
+	procd_set_param command /usr/bin/vynbox-router \
+		-listen "$listen" \
+		-core "$core" \
+		-core-bin "$core_bin" \
+		-config "$config" \
+		-workdir "$workdir"
+	[ -n "$token" ] && procd_set_param env VYNBOX_TOKEN="$token"
+	procd_set_param respawn
+	procd_set_param stdout 1
+	procd_set_param stderr 1
+	procd_close_instance
+}

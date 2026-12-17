@@ -714,7 +714,7 @@ class _DashboardTitleDialogState extends State<_DashboardTitleDialog> {
             showCursor: tv.showCursor,
             controller: _controller,
             decoration: InputDecoration(
-              hintText: 'Have fun with Bettbox',
+              hintText: 'One Box. Multiple Cores.',
               errorText: _errorText,
               border: const OutlineInputBorder(),
             ),

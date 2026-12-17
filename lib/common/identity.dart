@@ -5,9 +5,9 @@ class AppIdentity {
   static const isDev = _useDevIdentity;
   static const isStandard = _useStandardBuild;
 
-  static const productName = 'Bettbox';
+  static const productName = 'VynBox';
   static const devSuffix = 'Dev';
-  static const packageId = 'com.appshub.bettbox';
+  static const packageId = 'com.vynbox.client';
 
   static const compactName = isDev ? '$productName$devSuffix' : productName;
   static const displayName = isDev ? '$productName Dev' : productName;

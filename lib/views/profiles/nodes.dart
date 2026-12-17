@@ -303,7 +303,7 @@ class AddNodeView extends StatelessWidget {
   }
 
   List<(IconData, String, String, String, String)> get _overlayTemplates {
-    final hostname = 'bettbox-${Platform.operatingSystem}';
+    final hostname = 'vynbox-${Platform.operatingSystem}';
     return [
       (
         Icons.hub_outlined,

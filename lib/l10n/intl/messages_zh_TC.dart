@@ -20,7 +20,7 @@ typedef String MessageIfAbsent(String messageStr, List<dynamic> args);
 class MessageLookup extends MessageLookupByLibrary {
   String get localeName => 'zh_TC';
 
-  static String m0(log) => "分析Bettbox(Mihomo)日誌:${log}";
+  static String m0(log) => "分析VynBox(Mihomo)日誌:${log}";
 
   static String m1(error) => "自動備份失敗：${error}";
 
@@ -565,7 +565,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "deleteTip": m12,
     "deleteTunnel": MessageLookupByLibrary.simpleMessage("刪除轉發"),
     "desc": MessageLookupByLibrary.simpleMessage(
-      "Bettbox 基於強大靈活的 Mihomo 核心深度打造，致力於更好的客戶端體驗，我們的願景: Connecting Open Source and AI，Accelerating Innovation",
+      "VynBox（靈樞）— 多核驅動，自由連線。基於 Bettbox 開源底座建構的全平台多核心代理用戶端，保留原版輕量體驗並面向多核心架構擴展。",
     ),
     "destination": MessageLookupByLibrary.simpleMessage("目標地址"),
     "destinationGeoIP": MessageLookupByLibrary.simpleMessage("目標地理定位"),
@@ -1011,7 +1011,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "iperfErrorUdp": MessageLookupByLibrary.simpleMessage("UDP 交握失敗，可能被防火牆攔截"),
     "iperfErrorUnreachable": MessageLookupByLibrary.simpleMessage("無法連線到伺服器"),
     "iperfFirewallTip": MessageLookupByLibrary.simpleMessage(
-      "如果其他裝置無法連線，請在系統防火牆中允許 Bettbox 核心的傳入連線。",
+      "如果其他裝置無法連線，請在系統防火牆中允許 VynBox 核心的傳入連線。",
     ),
     "iperfLostPackets": m41,
     "iperfNoAddress": MessageLookupByLibrary.simpleMessage(
@@ -1033,7 +1033,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "iperfRunning": MessageLookupByLibrary.simpleMessage("測試中"),
     "iperfScan": MessageLookupByLibrary.simpleMessage("掃碼連線"),
     "iperfScanHint": MessageLookupByLibrary.simpleMessage(
-      "在另一台裝置的 Bettbox 中掃碼，即可一鍵連線",
+      "在另一台裝置的 VynBox 中掃碼，即可一鍵連線",
     ),
     "iperfScanInvalid": MessageLookupByLibrary.simpleMessage(
       "這不是 iPerf3 連線 QR 碼",
@@ -1075,7 +1075,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "keepDockIconDesc": MessageLookupByLibrary.simpleMessage("在 Dock 欄保留應用圖標"),
     "key": MessageLookupByLibrary.simpleMessage("鍵"),
     "lanFirewallTip": MessageLookupByLibrary.simpleMessage(
-      "系統防火牆放行後，區域網路裝置才能連線 Bettbox 核心。是否新增僅允許本機子網路裝置存取的防火牆規則？需要系統管理員授權。",
+      "系統防火牆放行後，區域網路裝置才能連線 VynBox 核心。是否新增僅允許本機子網路裝置存取的防火牆規則？需要系統管理員授權。",
     ),
     "lanSharing": MessageLookupByLibrary.simpleMessage("區域網路共享"),
     "landingNode": MessageLookupByLibrary.simpleMessage("落地節點"),
@@ -1097,7 +1097,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "localBackupDesc": MessageLookupByLibrary.simpleMessage("備份資料到本機"),
     "localFile": MessageLookupByLibrary.simpleMessage("本地檔案"),
     "localNetworkPermissionTip": MessageLookupByLibrary.simpleMessage(
-      "區域網路代理需要「本機網路」權限，請在系統設定中為 Bettbox 開啟。",
+      "區域網路代理需要「本機網路」權限，請在系統設定中為 VynBox 開啟。",
     ),
     "localPing": MessageLookupByLibrary.simpleMessage("本機 Ping"),
     "localPingAverage": MessageLookupByLibrary.simpleMessage("平均延遲"),

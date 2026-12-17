@@ -819,7 +819,7 @@ data object VpnPlugin {
             startForeground()
         }
         scope.launch(Dispatchers.Main) {
-            Toast.makeText(BettboxApplication.getAppContext(), "Bettbox Suspended", Toast.LENGTH_SHORT).show()
+            Toast.makeText(BettboxApplication.getAppContext(), "VynBox Suspended", Toast.LENGTH_SHORT).show()
         }
         ServicePlugin.notifyNetworkChanged()
     }
@@ -846,7 +846,7 @@ data object VpnPlugin {
             (bettBoxService as? BettboxVpnService)?.resetNotificationBuilder()
             performStartCore(options, retry = false, notifyOnFailure = false)
             withContext(Dispatchers.Main) {
-                Toast.makeText(BettboxApplication.getAppContext(), "Bettbox Connected", Toast.LENGTH_SHORT).show()
+                Toast.makeText(BettboxApplication.getAppContext(), "VynBox Connected", Toast.LENGTH_SHORT).show()
             }
             ServicePlugin.notifyNetworkChanged()
         }

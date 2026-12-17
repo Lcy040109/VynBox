@@ -1,0 +1,8 @@
+config vynbox 'main'
+	option enabled '0'
+	option listen '127.0.0.1:9099'
+	option core 'mihomo'
+	option core_bin '/usr/bin/mihomo'
+	option config '/etc/vynbox/config.yaml'
+	option workdir '/etc/vynbox'
+	option token ''
