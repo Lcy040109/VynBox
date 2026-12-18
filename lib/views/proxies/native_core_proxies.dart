@@ -30,10 +30,13 @@ class NativeCoreProxiesView extends ConsumerStatefulWidget {
       _NativeCoreProxiesViewState();
 }
 
+enum _NativeSortMode { defaultOrder, byName, byDelay }
+
 class _NativeCoreProxiesViewState extends ConsumerState<NativeCoreProxiesView> {
   NativeCoreProxySnapshot? _snapshot;
   final Map<String, int> _delays = {};
   bool _testing = false;
+  _NativeSortMode _sortMode = _NativeSortMode.defaultOrder;
 
   @override
   void initState() {
@@ -122,6 +125,44 @@ class _NativeCoreProxiesViewState extends ConsumerState<NativeCoreProxiesView> {
     );
   }
 
+  void _cycleSortMode() {
+    setState(() {
+      _sortMode = switch (_sortMode) {
+        _NativeSortMode.defaultOrder => _NativeSortMode.byName,
+        _NativeSortMode.byName => _NativeSortMode.byDelay,
+        _NativeSortMode.byDelay => _NativeSortMode.defaultOrder,
+      };
+    });
+  }
+
+  List<String> _sortedFilteredMembers(List<String> members, String query) {
+    final list = members
+        .where((m) => query.isEmpty || m.toLowerCase().contains(query))
+        .toList();
+    switch (_sortMode) {
+      case _NativeSortMode.defaultOrder:
+        return list;
+      case _NativeSortMode.byName:
+        list.sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+        return list;
+      case _NativeSortMode.byDelay:
+        int rank(String tag) {
+          final ms = _delays[tag];
+          if (ms == null) return 999998;
+          if (ms < 0) return 999999;
+          return ms;
+        }
+        list.sort((a, b) => rank(a).compareTo(rank(b)));
+        return list;
+    }
+  }
+
+  String get _sortTooltip => switch (_sortMode) {
+    _NativeSortMode.defaultOrder => '排序：默认顺序',
+    _NativeSortMode.byName => '排序：按名称',
+    _NativeSortMode.byDelay => '排序：按延迟',
+  };
+
   @override
   Widget build(BuildContext context) {
     final query = ref.watch(queryProvider).trim().toLowerCase();
@@ -148,6 +189,16 @@ class _NativeCoreProxiesViewState extends ConsumerState<NativeCoreProxiesView> {
               title: '${group.name} · ${group.type.toUpperCase()}',
               actions: [
                 IconButton(
+                  tooltip: _sortTooltip,
+                  onPressed: _cycleSortMode,
+                  icon: AppIcon(
+                    _sortMode == _NativeSortMode.byDelay
+                        ? Icons.speed_rounded
+                        : Icons.sort_rounded,
+                    size: 18,
+                  ),
+                ),
+                IconButton(
                   tooltip: appLocalizations.startTest,
                   onPressed: _testing ? null : () => unawaited(_testGroupDelays(group)),
                   icon: _testing
@@ -160,9 +211,7 @@ class _NativeCoreProxiesViewState extends ConsumerState<NativeCoreProxiesView> {
                 ),
               ],
               items: [
-                for (final member in group.members.where(
-                  (m) => query.isEmpty || m.toLowerCase().contains(query),
-                ))
+                for (final member in _sortedFilteredMembers(group.members, query))
                   Builder(
                     builder: (context) {
                       final ob = snap.outbounds[member];

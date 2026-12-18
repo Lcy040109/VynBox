@@ -228,12 +228,14 @@ class NativeCoreProxyAdapter {
     final outbounds = <String, NativeCoreOutbound>{};
     final proxyTags = <String>[];
 
+    String firstOutboundTag = '';
     for (final entry in rawOutbounds) {
       if (entry is! Map) continue;
       final ob = entry.cast<String, Object?>();
       final tag = ob['tag']?.toString().trim() ?? '';
       final proto = ob['protocol']?.toString().trim().toLowerCase() ?? '';
       if (tag.isEmpty || proto.isEmpty) continue;
+      if (firstOutboundTag.isEmpty) firstOutboundTag = tag;
 
       final isBuiltin = _xrayBuiltinProtocols.contains(proto);
       final ep = _extractXrayEndpoint(ob);
@@ -249,11 +251,13 @@ class NativeCoreProxyAdapter {
 
     final groups = <NativeCoreGroup>[];
     if (proxyTags.isNotEmpty) {
+      // Xray's default outbound is always outbounds[0]; report it truthfully
+      // even when outbounds[0] is a built-in freedom/blackhole outbound.
       groups.add(
         NativeCoreGroup(
           name: 'Xray Primary Outbound',
           type: 'outbound',
-          selected: proxyTags.first,
+          selected: firstOutboundTag.isNotEmpty ? firstOutboundTag : proxyTags.first,
           members: proxyTags,
           editable: true,
         ),
@@ -354,6 +358,9 @@ class NativeCoreProxyAdapter {
         }
       }
       if (!updated) {
+        if (groupName != 'Default Outbound') {
+          throw FormatException('策略组 $groupName 为只读组或不存在，禁止改写全局默认出口。');
+        }
         final hasTarget = rawOutbounds.any(
           (e) => e is Map && e['tag']?.toString().trim() == proxyName,
         );

@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bett_box/controller.dart';
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/cores/packaged_core.dart';
+import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/l10n/l10n.dart';
-import 'package:bett_box/providers/core_manager.dart';
-import 'package:bett_box/providers/state.dart';
+import 'package:bett_box/models/models.dart';
+import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/views/proxies/native_core_proxies.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -170,16 +172,51 @@ rules:
       expect(snapAfter.groups.first.selected, 'Node-B');
       expect(switched, contains('"action": "reject"'));
 
-      final sbExe = File(r'D:\tmp\islet-build-1218\phase4-probes\sing-box\sing-box.exe');
-      if (sbExe.existsSync()) {
+      final sbRoot = Directory(r'D:\tmp\islet-build-1218\phase4-probes\sing-box');
+      if (sbRoot.existsSync()) {
+        final sbExe = sbRoot
+            .listSync(recursive: true)
+            .whereType<File>()
+            .where((f) => p.basename(f.path).toLowerCase() == 'sing-box.exe')
+            .firstOrNull;
+        expect(sbExe, isNotNull, reason: 'sing-box.exe must exist under ${sbRoot.path}');
         final tmp = Directory.systemTemp.createTempSync('vyn_sb_native_');
         addTearDown(() {
           if (tmp.existsSync()) tmp.deleteSync(recursive: true);
         });
         final cfg = File(p.join(tmp.path, 'sb.json'))..writeAsStringSync(switched);
-        final res = await Process.run(sbExe.path, ['check', '-c', cfg.path]);
+        final res = await Process.run(sbExe!.path, ['check', '-c', cfg.path]);
         expect(res.exitCode, 0, reason: '${res.stdout}\n${res.stderr}');
       }
+    });
+
+    test('sing-box applySelection refuses read-only urltest group and Xray reports freedom index 0 honestly', () {
+      final sbWithUrlTest = jsonEncode({
+        'outbounds': [
+          {'type': 'urltest', 'tag': 'Auto', 'outbounds': ['Node-A', 'Node-B']},
+          {'type': 'socks', 'tag': 'Node-A', 'server': '127.0.0.1', 'server_port': 10801},
+          {'type': 'socks', 'tag': 'Node-B', 'server': '127.0.0.1', 'server_port': 10802},
+        ],
+        'route': {'final': 'Auto'},
+      });
+      expect(
+        () => NativeCoreProxyAdapter.applySelection(
+          core: CoreKind.singBox,
+          rawJson: sbWithUrlTest,
+          groupName: 'Auto',
+          proxyName: 'Node-B',
+        ),
+        throwsFormatException,
+      );
+
+      final xrayDirectFirst = jsonEncode({
+        'outbounds': [
+          {'tag': 'direct', 'protocol': 'freedom'},
+          {'tag': 'Node-X1', 'protocol': 'socks', 'settings': {'servers': [{'address': '127.0.0.1', 'port': 10811}]}},
+        ],
+      });
+      final snap = NativeCoreProxyAdapter.parse(CoreKind.xray, xrayDirectFirst);
+      expect(snap.groups.single.selected, 'direct');
     });
 
     test('parses and safely switches Xray native JSON and passes real xray -test', () async {
@@ -274,6 +311,143 @@ rules:
       final badMs = await NativeCoreProxyAdapter.probeTcpLatency('127.0.0.1', 0);
       expect(badMs, -1);
     });
+
+    test('ExternalCoreRunner.reloadConfig: idle no-launch, live reload, invalid precheck preserve, port-busy rollback, and fail-closed', () async {
+      final sbRoot = Directory(r'D:\tmp\islet-build-1218\phase4-probes\sing-box');
+      if (!sbRoot.existsSync()) return;
+      final sbExe = sbRoot
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => p.basename(f.path).toLowerCase() == 'sing-box.exe')
+          .firstOrNull;
+      expect(sbExe, isNotNull);
+
+      final tmp = Directory.systemTemp.createTempSync('vyn_reload_e2e_');
+      final runner = ExternalCoreRunner();
+      addTearDown(() async {
+        await runner.stop();
+        if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+      });
+
+      Future<int> freePort() async {
+        final s = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+        final port = s.port;
+        await s.close();
+        return port;
+      }
+
+      String makeSingBoxJson(int listenPort, String tag) => jsonEncode({
+            'log': {'level': 'error'},
+            'inbounds': [
+              {
+                'type': 'mixed',
+                'tag': 'mixed-in',
+                'listen': '127.0.0.1',
+                'listen_port': listenPort,
+              },
+            ],
+            'outbounds': [
+              {'type': 'direct', 'tag': tag},
+            ],
+            'route': {'final': tag},
+          });
+
+      final cfgPath = p.join(tmp.path, 'sing-box.json');
+      final p1 = await freePort();
+      final json1 = makeSingBoxJson(p1, 'direct-a');
+
+      // 1) Idle reload validates and saves without launching a process.
+      final idleRes = await runner.reloadConfig(
+        kind: CoreKind.singBox,
+        binaryPath: sbExe!.path,
+        configPath: cfgPath,
+        workDir: tmp.path,
+        expectedListenPort: p1,
+        newContent: json1,
+      );
+      expect(idleRes.outcome, ExternalReloadOutcome.validatedIdle);
+      expect(runner.isRunning, isFalse);
+      expect(File(cfgPath).readAsStringSync(), json1);
+
+      // Start running with json1.
+      await runner.start(
+        kind: CoreKind.singBox,
+        binaryPath: sbExe.path,
+        configPath: cfgPath,
+        workDir: tmp.path,
+        expectedListenPort: p1,
+      );
+      expect(runner.isRunning, isTrue);
+      final initialPid = runner.pid;
+
+      // 2) Invalid new config fails precheck BEFORE stopping running process.
+      final invalidRes = await runner.reloadConfig(
+        kind: CoreKind.singBox,
+        binaryPath: sbExe.path,
+        configPath: cfgPath,
+        workDir: tmp.path,
+        expectedListenPort: p1,
+        newContent: '{"inbounds": [{"type": "nonexistent_proto"}]}',
+      );
+      expect(invalidRes.outcome, ExternalReloadOutcome.rolledBack);
+      expect(runner.isRunning, isTrue);
+      expect(runner.pid, initialPid);
+      expect(File(cfgPath).readAsStringSync(), json1);
+
+      // 3) Valid running reload succeeds and swaps config.
+      final p2 = await freePort();
+      final json2 = makeSingBoxJson(p2, 'direct-b');
+      final liveRes = await runner.reloadConfig(
+        kind: CoreKind.singBox,
+        binaryPath: sbExe.path,
+        configPath: cfgPath,
+        workDir: tmp.path,
+        expectedListenPort: p2,
+        newContent: json2,
+      );
+      expect(liveRes.outcome, ExternalReloadOutcome.reloaded);
+      expect(runner.isRunning, isTrue);
+      expect(runner.listenPort, p2);
+      expect(File(cfgPath).readAsStringSync(), json2);
+
+      // 4) Post-stop launch failure (target port occupied by another socket):
+      //    must restore json2 AND restart sing-box on p2!
+      final blocker = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(blocker.close);
+      final jsonBlocked = makeSingBoxJson(blocker.port, 'direct-c');
+      final rollbackRes = await runner.reloadConfig(
+        kind: CoreKind.singBox,
+        binaryPath: sbExe.path,
+        configPath: cfgPath,
+        workDir: tmp.path,
+        expectedListenPort: blocker.port,
+        newContent: jsonBlocked,
+      );
+      expect(rollbackRes.outcome, ExternalReloadOutcome.rolledBack);
+      expect(runner.isRunning, isTrue);
+      expect(runner.listenPort, p2);
+      expect(File(cfgPath).readAsStringSync(), json2);
+
+      // 5) Fail-closed when both new start AND rollback start fail:
+      //    block p2 inside beforeStop so old port cannot be rebound during recovery.
+      ServerSocket? p2Blocker;
+      addTearDown(() async => p2Blocker?.close());
+      final failClosedRes = await runner.reloadConfig(
+        kind: CoreKind.singBox,
+        binaryPath: sbExe.path,
+        configPath: cfgPath,
+        workDir: tmp.path,
+        expectedListenPort: blocker.port,
+        newContent: jsonBlocked,
+        beforeStop: () async {
+          await runner.stop();
+          p2Blocker = await ServerSocket.bind(InternetAddress.loopbackIPv4, p2);
+        },
+      );
+      expect(failClosedRes.outcome, ExternalReloadOutcome.failedStopped);
+      expect(runner.isRunning, isFalse);
+      expect(File(cfgPath).readAsStringSync(), json2);
+    });
   });
 
   testWidgets('NativeCoreProxiesView renders real outbounds and filters by search query', (
@@ -343,5 +517,104 @@ rules:
     await tester.pumpAndSettle();
     expect(find.text('JP-Hy2'), findsOneWidget);
     expect(find.text('HK-VLESS'), findsNothing);
+
+    // Clear search and test sort toggle button cycles cleanly.
+    container.read(queryProvider.notifier).value = '';
+    await tester.pumpAndSettle();
+    final sortBtn = find.byTooltip('排序：默认顺序');
+    expect(sortBtn, findsOneWidget);
+    await tester.tap(sortBtn);
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('排序：按名称'), findsOneWidget);
+  });
+
+  testWidgets('AppController rolls back selectedMap when Xray rejects unsupported Hysteria2 proxy', (
+    tester,
+  ) async {
+    final profile = Profile(
+      id: 'p-rollback',
+      label: 'Test',
+      autoUpdateDuration: const Duration(hours: 24),
+      selectedMap: const {'Proxy': 'HK-VLESS'},
+    );
+    final group = Group(
+      type: GroupType.Selector,
+      name: 'Proxy',
+      now: 'HK-VLESS',
+      all: const [
+        Proxy(name: 'HK-VLESS', type: 'VLESS'),
+        Proxy(name: 'JP-Hy2', type: 'Hysteria2'),
+      ],
+    );
+
+    AppController? controller;
+    final container = ProviderContainer(
+      overrides: [
+        coreManagerProvider.overrideWith(
+          () => _StaticCoreManagerNotifier(
+            const CoreManagerState(
+              activeCore: CoreKind.xray,
+              configMode: CoreConfigMode.unified,
+            ),
+          ),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.read(profilesProvider.notifier).value = [profile];
+    container.read(currentProfileIdProvider.notifier).value = profile.id;
+    container.read(groupsProvider.notifier).value = [group];
+
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: container,
+        child: MaterialApp(
+          home: Consumer(
+            builder: (context, ref, _) {
+              controller ??= AppController(context, ref);
+              return const SizedBox.shrink();
+            },
+          ),
+        ),
+      ),
+    );
+
+    controller!.updateCurrentSelectedMap('Proxy', 'JP-Hy2');
+    expect(
+      container.read(currentProfileProvider)?.selectedMap['Proxy'],
+      'JP-Hy2',
+    );
+
+    final ok = await controller!.changeProxy(
+      groupName: 'Proxy',
+      proxyName: 'JP-Hy2',
+    );
+    expect(ok, isFalse);
+    expect(
+      container.read(currentProfileProvider)?.selectedMap['Proxy'],
+      'HK-VLESS',
+    );
+
+    // Also verify rollback removes the key if selectedMap had no prior entry.
+    container.read(profilesProvider.notifier).setProfile(
+      profile.copyWith(selectedMap: const {}),
+    );
+    controller!.updateCurrentSelectedMap('Proxy', 'JP-Hy2');
+    expect(
+      container.read(currentProfileProvider)?.selectedMap['Proxy'],
+      'JP-Hy2',
+    );
+    final ok2 = await controller!.changeProxy(
+      groupName: 'Proxy',
+      proxyName: 'JP-Hy2',
+    );
+    expect(ok2, isFalse);
+    expect(
+      container.read(currentProfileProvider)?.selectedMap.containsKey('Proxy'),
+      isFalse,
+    );
+    await tester.pumpWidget(const SizedBox.shrink());
+    container.dispose();
+    await tester.pump(const Duration(milliseconds: 10));
   });
 }

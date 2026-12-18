@@ -377,6 +377,7 @@ class CoreManager {
     String? activeProfileYaml,
     String? nativeJsonContent,
     int? overridePort,
+    bool writeToDisk = true,
   }) async {
     if (targetCore != CoreKind.singBox && targetCore != CoreKind.xray) {
       throw UnsupportedError(
@@ -457,9 +458,11 @@ class CoreManager {
 
     await Directory(_runtimeDirPath).create(recursive: true);
     final outPath = p.join(_runtimeDirPath, '${targetCore.id}.json');
-    final tmp = File('$outPath.tmp');
-    await tmp.writeAsString(translation.outputContent!, flush: true);
-    await tmp.rename(outPath);
+    if (writeToDisk) {
+      final tmp = File('$outPath.tmp');
+      await tmp.writeAsString(translation.outputContent!, flush: true);
+      await tmp.rename(outPath);
+    }
     return (
       translation: translation,
       runtimeConfigPath: outPath,
