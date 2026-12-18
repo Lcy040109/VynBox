@@ -125,6 +125,66 @@ func buildHandler(mgr *Manager, authToken string) http.Handler {
 		writeJSON(w, http.StatusOK, CollectLanDevices())
 	}))
 
+	mux.HandleFunc("/api/clashoo", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, DetectClashOOBridge(mgr.spec.WorkDir))
+	}))
+
+	mux.HandleFunc("/api/device-policies", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			list, err := loadDevicePolicies(mgr.spec.WorkDir)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"policies": list})
+		case http.MethodPut:
+			var body struct {
+				Policies []DevicePolicy `json:"policies"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+				return
+			}
+			saved, err := saveDevicePolicies(mgr.spec.WorkDir, body.Policies)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"policies": saved})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	}))
+
+	mux.HandleFunc("/api/chains", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodGet:
+			list, err := loadRouterChains(mgr.spec.WorkDir)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"chains": list})
+		case http.MethodPut:
+			var body struct {
+				Chains []RouterChainRule `json:"chains"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+				return
+			}
+			saved, err := saveRouterChains(mgr.spec.WorkDir, body.Chains)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"chains": saved})
+		default:
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		}
+	}))
+
 	mux.HandleFunc("/api/logs", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"logs": mgr.Logs()})
 	}))
