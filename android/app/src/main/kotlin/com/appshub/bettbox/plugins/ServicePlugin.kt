@@ -43,6 +43,7 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
         }
 
         fun notifyNetworkChanged() = notify("networkChanged")
+        fun notifyBackendBlocked() = notify("backendBlocked")
         fun notifyVpnStartFailed() = notify("vpnStartFailed")
         fun notifyScreenStateChanged(isOn: Boolean) = notify("screenStateChanged", isOn)
         fun notifyRunStateChanged(state: RunState) {
@@ -69,6 +70,18 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
+            "usesPackagedBackend" -> result.success(PackagedBackend.external)
+            "packagedCores", "selectPackagedCore" -> {
+                val kind = call.argument<String>("kind")
+                val source = call.argument<String>("source").orEmpty()
+                Thread {
+                    runCatching {
+                        if (call.method == "selectPackagedCore") VpnPlugin.selectBackend(requireNotNull(kind), source)
+                        PackagedBackend.inventory()
+                    }.onSuccess { value -> mainHandler.post { result.success(value) } }
+                     .onFailure { mainHandler.post { result.error("BACKEND", "内核校验或启动失败，请检查配置与 VPN 状态。", null) } }
+                }.start()
+            }
             "startVpn" -> handleStartVpn(call, result)
             "stopVpn" -> {
                 VpnPlugin.handleStop(force = true)
@@ -105,7 +118,7 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 ColdStart.onBuilt()
                 result.success(true)
             }
-            "status" -> result.success(GlobalState.currentRunState == RunState.START)
+            "status" -> result.success(GlobalState.currentRunState == RunState.START && VpnPlugin.ready)
             "updateNotificationSpeed" -> {
                 VpnPlugin.handleUpdateNotificationSpeed(
                     call.argument<String>("profileName") ?: "",

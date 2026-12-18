@@ -276,6 +276,10 @@ class AppController {
     // Stop any running external CLI core (sing-box / Xray-core) before starting
     // Mihomo so ports/TUN never contend between engines.
     final coreMgr = CoreManager.maybeInstance;
+    if (system.isDesktop && coreMgr != null && (!coreMgr.state.activeCore.isMihomoFamily || coreMgr.usesStandaloneSmart)) {
+      globalState.showNotifier('请在内核管理中切回 Mihomo 后再启动系统代理。');
+      return;
+    }
     if (coreMgr != null && coreMgr.externalRunner.isRunning) {
       await coreMgr.externalRunner.stop();
     }
@@ -2230,6 +2234,9 @@ class AppController {
     await _handlePreference();
     if (globalState.isExiting) return;
     if (!await _handleDisclaimer()) return;
+    if (system.isAndroid) {
+      await _ref.read(coreManagerProvider.notifier).refresh();
+    }
 
     vpn_service.service?.addNativeEventCallback((method, arguments) async {
       if (method == 'log') {
@@ -2240,6 +2247,11 @@ class AppController {
         } else {
           commonPrint.warn(message, module: 'VPN');
         }
+      } else if (method == 'backendBlocked') {
+        // Retain the VPN descriptor and closed gate until recovery or explicit stop.
+        await globalState.handleStop(false);
+        _ref.read(runTimeProvider.notifier).value = null;
+        globalState.showNotifier('内核已停止，VPN 保持阻断。请在内核管理中重新应用或切回 Mihomo。');
       } else if (method == 'vpnStartFailed') {
         globalState.showNotifier('Failed, Please try again later');
         await updateStatus(false);

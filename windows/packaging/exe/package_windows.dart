@@ -149,7 +149,7 @@ void main(List<String> arguments) async {
 
   // 6. Run ISCC.exe
   if (makeInstaller) {
-    final isccPath = 'C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe';
+    final isccPath = Platform.environment['VYNBOX_ISCC'] ?? 'C:\\Program Files (x86)\\Inno Setup 6\\ISCC.exe';
     if (!File(isccPath).existsSync()) {
       print('Error: Inno Setup 6 is not installed at $isccPath');
       tempIssFile.deleteSync();

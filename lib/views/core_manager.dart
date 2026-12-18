@@ -298,7 +298,6 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
           !isActive &&
           !state.isBusy &&
           !state.versionLocked &&
-          state.isDesktopDynamicSwitchSupported &&
           installedRec != null;
 
       items.add(
@@ -312,14 +311,14 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
           subtitle: Text(
             '${cap.upstreamRepo} · ${cap.license} · $statusText',
           ),
-          trailing: isActive
+          trailing: isActive && (state.isDesktopDynamicSwitchSupported || cap.kind == CoreKind.mihomo)
               ? Chip(
                   label: Text(
                     appLocalizations.coreCurrentInUse,
                     style: context.textTheme.labelSmall,
                   ),
                 )
-              : (state.isDesktopDynamicSwitchSupported
+              : (state.isDesktopDynamicSwitchSupported || installedRec != null
                     ? TextButton(
                         onPressed: state.isBusy || state.versionLocked
                             ? null
@@ -384,7 +383,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
           },
         ),
       ),
-      ListItem<CoreChannel>.options(
+      if (state.isDesktopDynamicSwitchSupported) ListItem<CoreChannel>.options(
         leading: const AppIcon(Icons.track_changes_outlined),
         title: Text(appLocalizations.coreChannel),
         subtitle: Text(
@@ -410,8 +409,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
         subtitle: Text(appLocalizations.coreCheckCompatibilityDesc),
         onTap: state.isBusy ? null : () => unawaited(_handleCompatibilityCheck()),
       ),
-      if (state.isDesktopDynamicSwitchSupported &&
-          state.configMode == CoreConfigMode.native) ...[
+      if (state.configMode == CoreConfigMode.native) ...[
         for (final kind in const [CoreKind.singBox, CoreKind.xray])
           ListItem(
             leading: const AppIcon(Icons.description_outlined),

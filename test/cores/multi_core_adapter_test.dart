@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bett_box/cores/cores.dart';
+import 'package:bett_box/cores/packaged_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -312,6 +313,7 @@ rules:
   });
 
   group('LIVE official sing-box v1.14.9 & Xray-core v26.11.9 real binary E2E', () {
+    final smart = File(r'D:\tmp\islet-build-1218\smart-probe\mihomo-windows-amd64-v2-go125.exe');
     final singBoxExe = File(
       r'D:\tmp\islet-build-1218\phase4-probes\sing-box\sing-box-1.14.9-windows-amd64\sing-box.exe',
     );
@@ -445,7 +447,15 @@ rules:
   - MATCH,Proxy
 ''';
 
-      final translation = kind == CoreKind.singBox
+      final translation = kind == CoreKind.mihomoSmart
+          ? ConfigTranslationResult(
+              targetCore:kind,configMode: CoreConfigMode.unified,success:true,
+              outputContent:jsonEncode({
+                ...jsonDecode(PackagedCore.prepare(kind,yaml,CoreConfigMode.unified)) as Map,
+                'mixed-port':proxyPort,'allow-lan':false,
+              }),
+            )
+          : kind == CoreKind.singBox
           ? UnifiedConfigAdapter.translateToSingBox(yaml, overrideMixedPort: proxyPort)
           : UnifiedConfigAdapter.translateToXray(
               yaml,
@@ -503,6 +513,12 @@ rules:
         }
       }
     }
+
+    test('Smart CLI forwards allowed and rejects blocked requests',() async {
+      expect(await CoreManager.computeFileSha256(smart.path),
+          '25a9078b1fb792c37885ecae1641f04eca6d77a5ea5beba1aabdfa7f97fdc29c');
+      await runLoopbackForwardingE2E(kind:CoreKind.mihomoSmart,binaryPath:smart.path,expectedBody:'VYNBOX_SMART_OK');
+    },skip:!smart.existsSync());
 
     test(
       'sing-box v1.14.9 passes check, forwards allowed.invalid, and rejects blocked.invalid with zero leak',

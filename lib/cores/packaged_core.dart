@@ -1,0 +1,130 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:yaml/yaml.dart';
+
+import 'cores.dart';
+
+/// APK choices come from native SHA checks, never from imported file paths.
+class PackagedCore {
+  static const _channel = MethodChannel('service');
+
+  static Future<CoreManagerState> sync(
+    CoreManagerState base, {
+    CoreKind? target,
+    String source = '',
+  }) async {
+    final result = await _channel.invokeMapMethod<String, dynamic>(
+      target == null ? 'packagedCores' : 'selectPackagedCore',
+      {'kind': target?.id, 'source': source},
+    );
+    if (result == null) throw StateError('Android 内核服务不可用');
+    final active = CoreKind.fromId(result['selected'] as String)!;
+    final installed = <CoreKind, CoreBinaryRecord>{
+      CoreKind.mihomo: base.installed[CoreKind.mihomo]!,
+    };
+    for (final item in result['available'] as List) {
+      final kind = CoreKind.fromId(item as String)!;
+      installed[kind] = CoreBinaryRecord(
+        id: 'apk-$item',
+        kind: kind,
+        version: CoreRegistry.adapterFor(kind)
+            .capability
+            .verifiedUpstreamVersion,
+        channel: kind == CoreKind.mihomoSmart
+            ? CoreChannel.beta
+            : CoreChannel.stable,
+        filePath: 'APK',
+        sha256: (result['hashes'] as Map)[item] as String,
+        sizeBytes: (result['sizes'] as Map)[item] as int,
+        installedAt: DateTime.fromMillisecondsSinceEpoch(
+          result['installedAt'] as int,
+          isUtc: true,
+        ),
+        isBundled: true,
+      );
+    }
+    return base.copyWith(
+      activeCore: active,
+      installed: installed,
+      platformRestrictionNote: 'Android 内核随 APK 更新。切换使用当前配置快照，修改后请重新应用。VPN 由内建网络层接管，其他内核使用本机认证端口，应用自身不经过该 VPN。未通过验证的内核不可选。',
+      lastError: installed.containsKey(active) ? null : '所选内核不可用，请重新选择。',
+      clearLastError: installed.containsKey(active),
+    );
+  }
+
+  static String prepare(CoreKind kind, String content, CoreConfigMode mode) {
+    final report = CoreRegistry.adapterFor(kind)
+        .checkConfigCompatibility(content, configMode: mode);
+    if (!report.compatible) throw FormatException(report.errors.first);
+    if (kind == CoreKind.mihomo) return '';
+    if (kind == CoreKind.mihomoSmart) {
+      final raw = loadYaml(content) as YamlMap;
+      const allowed = {
+        'proxies',
+        'proxy-groups',
+        'rules',
+        'mode',
+        'ipv6',
+        'log-level',
+        'unified-delay',
+        'tcp-concurrent',
+        'find-process-mode',
+        'mixed-port',
+        'port',
+        'socks-port',
+        'allow-lan',
+      };
+      if (raw.keys.any((k) => !allowed.contains(k)) ||
+          raw['allow-lan'] == true ||
+          raw['proxies'] is! List ||
+          raw['rules'] is! List ||
+          (raw['rules'] as List).isEmpty ||
+          !(raw['rules'] as List).last.toString().startsWith('MATCH,') ||
+          (raw['mode'] ?? 'rule') != 'rule') {
+        throw const FormatException(
+          'Smart 需要内联节点、规则模式与 MATCH 兜底，不能覆盖系统监听、DNS 或控制接口。',
+        );
+      }
+      return jsonEncode({
+        for (final key in raw.keys)
+          if (!const ['port', 'mixed-port', 'socks-port'].contains(key))
+            key: raw[key],
+      });
+    }
+    if (mode == CoreConfigMode.native) {
+      final raw = jsonDecode(content) as Map;
+      final inputs = raw['inbounds'] as List;
+      final input = inputs.first as Map;
+      final sb = kind == CoreKind.singBox;
+      final tag = sb ? 'mixed-in' : 'socks-in';
+      if (inputs.length != 1 ||
+          (input['tag'] ?? tag) != tag ||
+          (sb
+              ? !['mixed', 'socks'].contains(input['type'])
+              : input['protocol'] != 'socks') ||
+          input.keys.any(
+            (k) => !const [
+              'type',
+              'tag',
+              'protocol',
+              'listen',
+              'listen_port',
+              'port',
+            ].contains(k),
+          ) ||
+          raw.containsKey('services') ||
+          raw.containsKey('api') ||
+          raw.containsKey('experimental')) {
+        throw const FormatException(
+          'Android VPN 仅支持单个标准 SOCKS 入站，不能替换自定义入站、服务或控制接口。',
+        );
+      }
+      return content;
+    }
+    final translated = kind == CoreKind.singBox
+        ? UnifiedConfigAdapter.translateToSingBox(content)
+        : UnifiedConfigAdapter.translateToXray(content);
+    return translated.outputContent!;
+  }
+}

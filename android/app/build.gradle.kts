@@ -60,6 +60,7 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging = true
+            keepDebugSymbols += setOf("**/libsmart.so", "**/libsingbox.so", "**/libxray.so")
         }
     }
 
