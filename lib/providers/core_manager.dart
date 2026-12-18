@@ -183,7 +183,9 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
 
   /// Automatically validates and safely reloads the active non-default core
   /// (Mihomo Smart / sing-box / Xray-core) whenever the user picks a node on
-  /// the unified Proxies page. Never silently falls back to DIRECT.
+  /// the unified Proxies page. Never silently falls back to DIRECT, never
+  /// auto-launches an idle desktop external core, and restores or fails closed
+  /// if a running reload fails.
   Future<bool> syncActiveCoreAfterProxyChange({
     required String groupName,
     required String proxyName,
@@ -203,8 +205,16 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     if (!active.isMihomoFamily && mgr.state.configMode == CoreConfigMode.native) {
       return true;
     }
+    // Desktop IPC Mihomo Smart runs inside clashCore; changeProxy already
+    // hot-switched the active group without needing a full core restart.
+    if (!system.isAndroid &&
+        active == CoreKind.mihomoSmart &&
+        !mgr.usesStandaloneSmart) {
+      return true;
+    }
     if (state.isBusy) return false;
     state = state.copyWith(isBusy: true, clearLastError: true);
+    String? fatalError;
     try {
       if (system.isAndroid) {
         final res = await _selectAndroid(mgr, active);
@@ -214,26 +224,107 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           );
           return true;
         }
-        globalState.showNotifier('节点同步失败并已保留原配置：${res.message}');
+        final rollbackNote = state.lastError != null
+            ? '节点同步失败（请检查内核运行状态）：${res.message}'
+            : '节点同步失败并已保留原配置：${res.message}';
+        globalState.showNotifier(rollbackNote);
         return false;
       }
 
-      // Desktop standalone Smart / sing-box / Xray safe reload.
       final rec = mgr.state.installed[active];
-      if (rec == null) return false;
-      await _applyTransaction(mgr)(active, rec.filePath);
-      globalState.showNotifier('已自动同步节点：$proxyName（${active.displayName}）');
-      return true;
+      if (rec == null) {
+        globalState.showNotifier('未安装 ${active.displayName} 二进制，无法同步配置。');
+        return false;
+      }
+
+      late final String configPath;
+      late final String workDir;
+      late final int listenPort;
+      late final String newContent;
+
+      if (active == CoreKind.mihomoSmart) {
+        final yaml = await _readActiveProfileYaml();
+        if (yaml == null || yaml.trim().isEmpty) {
+          globalState.showNotifier('当前无有效订阅配置，无法同步节点。');
+          return false;
+        }
+        final config = jsonDecode(
+          PackagedCore.prepare(active, yaml, CoreConfigMode.unified),
+        ) as Map;
+        workDir = p.join(mgr.storageRootDir, 'smart');
+        configPath = p.join(workDir, 'profile.json');
+        listenPort =
+            UnifiedConfigAdapter.parseClashYaml(yaml).config?.mixedPort ?? 7890;
+        newContent = jsonEncode({
+          ...config,
+          'mixed-port': listenPort,
+          'allow-lan': false,
+        });
+      } else {
+        final yaml = await _readConfigForTarget(mgr, active);
+        final prepared = await mgr.prepareExternalRuntimeConfig(
+          targetCore: active,
+          activeProfileYaml: yaml,
+          writeToDisk: false,
+        );
+        if (!prepared.translation.success ||
+            prepared.runtimeConfigPath == null ||
+            prepared.translation.outputContent == null) {
+          final reason = prepared.translation.errors.isNotEmpty
+              ? prepared.translation.errors.first
+              : '无法为 ${active.displayName} 生成有效运行配置。';
+          globalState.showNotifier('节点同步失败并已保留原配置：$reason');
+          return false;
+        }
+        configPath = prepared.runtimeConfigPath!;
+        workDir = p.dirname(configPath);
+        listenPort = prepared.listenPort;
+        newContent = prepared.translation.outputContent!;
+      }
+
+      final reload = await mgr.externalRunner.reloadConfig(
+        kind: active,
+        binaryPath: rec.filePath,
+        configPath: configPath,
+        workDir: workDir,
+        expectedListenPort: listenPort,
+        newContent: newContent,
+      );
+      switch (reload.outcome) {
+        case ExternalReloadOutcome.reloaded:
+          globalState.showNotifier(
+            '已自动同步节点：$proxyName（${active.displayName}）',
+          );
+          return true;
+        case ExternalReloadOutcome.validatedIdle:
+          globalState.showNotifier(
+            '已保存节点选择：$proxyName（${active.displayName} 启动时生效）',
+          );
+          return true;
+        case ExternalReloadOutcome.rolledBack:
+          globalState.showNotifier(
+            '节点同步失败并已恢复原配置：${reload.error ?? '未知错误'}',
+          );
+          return false;
+        case ExternalReloadOutcome.failedStopped:
+          fatalError = reload.error ?? '重载与原内核恢复均失败，代理已停止。';
+          globalState.showNotifier(fatalError);
+          return false;
+      }
     } catch (e) {
-      globalState.showNotifier('节点重载失败（原配置已保留）：$e');
+      globalState.showNotifier('节点同步失败并已保留原配置：$e');
       return false;
     } finally {
-      state = (system.isAndroid ? state : mgr.state).copyWith(isBusy: false);
+      final base = system.isAndroid ? state : mgr.state;
+      state = fatalError != null
+          ? base.copyWith(isBusy: false, lastError: fatalError)
+          : base.copyWith(isBusy: false);
     }
   }
 
   /// Safely updates a native sing-box / Xray JSON selection, runs precheck,
-  /// reloads the active core, and restores the original JSON file on failure.
+  /// reloads the active core only if running (never launching an idle desktop
+  /// core), and restores/fails closed on error.
   Future<bool> selectNativeOutbound({
     required String groupName,
     required String proxyName,
@@ -250,6 +341,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     state = state.copyWith(isBusy: true, clearLastError: true);
     final file = File(path);
     final previousContent = await file.readAsString();
+    String? fatalError;
     try {
       final updated = NativeCoreProxyAdapter.applySelection(
         core: active,
@@ -257,27 +349,85 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         groupName: groupName,
         proxyName: proxyName,
       );
-      await file.writeAsString(updated, flush: true);
       if (system.isAndroid) {
+        await file.writeAsString(updated, flush: true);
         final res = await _selectAndroid(mgr, active);
         if (!res.success) {
           await file.writeAsString(previousContent, flush: true);
-          globalState.showNotifier('切换失败已回滚：${res.message}');
+          final note = state.lastError != null
+              ? '切换失败（请检查内核运行状态）：${res.message}'
+              : '切换失败并已恢复原配置：${res.message}';
+          globalState.showNotifier(note);
           return false;
         }
-      } else {
-        final rec = mgr.state.installed[active];
-        if (rec == null) throw StateError('未安装 ${active.displayName} 二进制。');
-        await _applyTransaction(mgr)(active, rec.filePath);
+        globalState.showNotifier('已切换并重载：$proxyName（${active.displayName}）');
+        return true;
       }
-      globalState.showNotifier('已切换并重载：$proxyName（${active.displayName}）');
-      return true;
+
+      final rec = mgr.state.installed[active];
+      if (rec == null) {
+        globalState.showNotifier('未安装 ${active.displayName} 二进制。');
+        return false;
+      }
+      final prepared = await mgr.prepareExternalRuntimeConfig(
+        targetCore: active,
+        nativeJsonContent: updated,
+        writeToDisk: false,
+      );
+      if (!prepared.translation.success ||
+          prepared.runtimeConfigPath == null ||
+          prepared.translation.outputContent == null) {
+        final reason = prepared.translation.errors.isNotEmpty
+            ? prepared.translation.errors.first
+            : '原生 JSON 校验失败。';
+        globalState.showNotifier('切换失败并已保留原配置：$reason');
+        return false;
+      }
+      final runtimePath = prepared.runtimeConfigPath!;
+      final reload = await mgr.externalRunner.reloadConfig(
+        kind: active,
+        binaryPath: rec.filePath,
+        configPath: runtimePath,
+        workDir: p.dirname(runtimePath),
+        expectedListenPort: prepared.listenPort,
+        newContent: updated,
+      );
+      switch (reload.outcome) {
+        case ExternalReloadOutcome.reloaded:
+          if (!p.equals(file.path, runtimePath)) {
+            await file.writeAsString(updated, flush: true);
+          }
+          globalState.showNotifier('已切换并重载：$proxyName（${active.displayName}）');
+          return true;
+        case ExternalReloadOutcome.validatedIdle:
+          if (!p.equals(file.path, runtimePath)) {
+            await file.writeAsString(updated, flush: true);
+          }
+          globalState.showNotifier(
+            '已切换节点：$proxyName（${active.displayName} 启动时生效）',
+          );
+          return true;
+        case ExternalReloadOutcome.rolledBack:
+          globalState.showNotifier(
+            '切换失败并已恢复原配置：${reload.error ?? '未知错误'}',
+          );
+          return false;
+        case ExternalReloadOutcome.failedStopped:
+          fatalError = reload.error ?? '切换与原内核恢复均失败，代理已停止。';
+          globalState.showNotifier(fatalError);
+          return false;
+      }
     } catch (e) {
-      await file.writeAsString(previousContent, flush: true);
+      if (system.isAndroid) {
+        await file.writeAsString(previousContent, flush: true);
+      }
       globalState.showNotifier('切换失败已恢复原配置：$e');
       return false;
     } finally {
-      state = (system.isAndroid ? state : mgr.state).copyWith(isBusy: false);
+      final base = system.isAndroid ? state : mgr.state;
+      state = fatalError != null
+          ? base.copyWith(isBusy: false, lastError: fatalError)
+          : base.copyWith(isBusy: false);
     }
   }
 

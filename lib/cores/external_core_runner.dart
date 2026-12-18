@@ -17,6 +17,26 @@ class CorePreflightResult {
   });
 }
 
+/// Outcome of an atomic desktop external-core config reload or idle check.
+enum ExternalReloadOutcome {
+  validatedIdle,
+  reloaded,
+  rolledBack,
+  failedStopped,
+}
+
+/// Structured result of [ExternalCoreRunner.reloadConfig].
+class ExternalReloadResult {
+  final ExternalReloadOutcome outcome;
+  final String? error;
+
+  bool get success =>
+      outcome == ExternalReloadOutcome.validatedIdle ||
+      outcome == ExternalReloadOutcome.reloaded;
+
+  const ExternalReloadResult(this.outcome, {this.error});
+}
+
 /// Manages lifecycle of external desktop CLI proxy cores (`sing-box`, `Xray-core`,
 /// and standalone `Mihomo Smart` CLI) with strict whitelisted CLI arguments,
 /// pre-flight config check, loopback readiness probing, bounded logs, and clean shutdown.
@@ -26,11 +46,15 @@ class ExternalCoreRunner {
   Process? _process;
   CoreKind? _runningCore;
   int? _listenPort;
+  String? _binaryPath;
+  String? _configPath;
+  String? _workDir;
   final List<String> _logs = [];
 
   bool get isRunning => _process != null;
   CoreKind? get runningCore => _runningCore;
   int? get listenPort => _listenPort;
+  String? get activeConfigPath => _configPath;
   int? get pid => _process?.pid;
   List<String> get logs => List.unmodifiable(_logs);
 
@@ -193,6 +217,9 @@ class ExternalCoreRunner {
     _process = proc;
     _runningCore = kind;
     _listenPort = expectedListenPort;
+    _binaryPath = binaryPath;
+    _configPath = configPath;
+    _workDir = workDir;
 
     proc.stdout
         .transform(const Utf8Decoder(allowMalformed: true))
@@ -213,6 +240,9 @@ class ExternalCoreRunner {
           _process = null;
           _runningCore = null;
           _listenPort = null;
+          _binaryPath = null;
+          _configPath = null;
+          _workDir = null;
         }
       }),
     );
@@ -258,6 +288,114 @@ class ExternalCoreRunner {
       _process = null;
       _runningCore = null;
       _listenPort = null;
+      _binaryPath = null;
+      _configPath = null;
+      _workDir = null;
+    }
+  }
+
+  /// Atomically validates [newContent] and reloads [kind] ONLY if it is
+  /// currently running. When idle, validates via a temporary sibling file and
+  /// commits [newContent] to [configPath] without launching a process.
+  /// When running, if launching the new config fails after stopping the old
+  /// process, restores [configPath] and restarts the previous process; if
+  /// recovery also fails, stops fail-closed and reports [ExternalReloadOutcome.failedStopped].
+  Future<ExternalReloadResult> reloadConfig({
+    required CoreKind kind,
+    required String binaryPath,
+    required String configPath,
+    required String workDir,
+    required int expectedListenPort,
+    required String newContent,
+    Future<void> Function()? beforeStop,
+    Duration readyTimeout = const Duration(seconds: 8),
+  }) async {
+    final wasRunning = isRunning && _runningCore == kind;
+    final prevBinary = _binaryPath;
+    final prevConfigPath = _configPath;
+    final prevWorkDir = _workDir;
+    final prevPort = _listenPort;
+
+    final targetFile = File(configPath);
+    final existedBefore = await targetFile.exists();
+    final prevContent = existedBefore ? await targetFile.readAsString() : null;
+
+    await Directory(workDir).create(recursive: true);
+    final stagePath =
+        '$configPath.vynbox.${DateTime.now().microsecondsSinceEpoch}.tmp';
+    final stageFile = File(stagePath);
+    try {
+      await stageFile.writeAsString(newContent, flush: true);
+      final check = await validateConfigWithBinary(
+        kind: kind,
+        binaryPath: binaryPath,
+        configPath: stagePath,
+        workDir: workDir,
+      );
+      if (!check.valid) {
+        return ExternalReloadResult(
+          ExternalReloadOutcome.rolledBack,
+          error:
+              '${kind.displayName} 配置预检失败（exit ${check.exitCode}）'
+              '${check.output.isNotEmpty ? '：${check.output.split('\n').first}' : ''}',
+        );
+      }
+    } finally {
+      if (await stageFile.exists()) {
+        try {
+          await stageFile.delete();
+        } catch (_) {}
+      }
+    }
+
+    await targetFile.writeAsString(newContent, flush: true);
+    if (!wasRunning) {
+      return const ExternalReloadResult(ExternalReloadOutcome.validatedIdle);
+    }
+
+    try {
+      await start(
+        kind: kind,
+        binaryPath: binaryPath,
+        configPath: configPath,
+        workDir: workDir,
+        expectedListenPort: expectedListenPort,
+        beforeStop: beforeStop,
+        readyTimeout: readyTimeout,
+      );
+      return const ExternalReloadResult(ExternalReloadOutcome.reloaded);
+    } catch (e) {
+      if (existedBefore && prevContent != null) {
+        await targetFile.writeAsString(prevContent, flush: true);
+      } else if (!existedBefore && await targetFile.exists()) {
+        await targetFile.delete();
+      }
+      if (isRunning && _runningCore == kind) {
+        return ExternalReloadResult(
+          ExternalReloadOutcome.rolledBack,
+          error: '$e',
+        );
+      }
+      try {
+        await start(
+          kind: kind,
+          binaryPath: prevBinary ?? binaryPath,
+          configPath: prevConfigPath ?? configPath,
+          workDir: prevWorkDir ?? workDir,
+          expectedListenPort: prevPort ?? expectedListenPort,
+          readyTimeout: readyTimeout,
+        );
+        return ExternalReloadResult(
+          ExternalReloadOutcome.rolledBack,
+          error: '$e',
+        );
+      } catch (restoreErr) {
+        await stop();
+        return ExternalReloadResult(
+          ExternalReloadOutcome.failedStopped,
+          error: '重载失败（$e），原内核恢复失败（$restoreErr），代理已停止。',
+        );
+      }
     }
   }
 }

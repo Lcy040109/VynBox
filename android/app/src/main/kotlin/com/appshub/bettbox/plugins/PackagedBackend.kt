@@ -111,7 +111,7 @@ object PackagedBackend {
                             line.contains("panic", ignoreCase = true) ||
                             line.contains("invalid", ignoreCase = true) ||
                             line.contains("failed", ignoreCase = true)) {
-                            if (errorLines.size < 3) errorLines.add(line)
+                            if (!errorLines.contains(line) && errorLines.size < 3) errorLines.add(line)
                         }
                     }
                 }

@@ -141,14 +141,21 @@ class AppController {
     });
   }
 
+  final Map<
+      String,
+      ({String profileId, bool hadKey, String? mapValue, String effectiveNow})>
+      _pendingProxyRollback = {};
+
   void changeProxyDebounce(String groupName, String proxyName) {
     debouncer.call(FunctionTag.changeProxy, (
       String groupName,
       String proxyName,
     ) async {
-      await changeProxy(groupName: groupName, proxyName: proxyName);
+      final ok = await changeProxy(groupName: groupName, proxyName: proxyName);
       await updateGroups();
-      addCheckIp();
+      if (ok) {
+        addCheckIp();
+      }
     }, args: [groupName, proxyName]);
   }
 
@@ -1755,37 +1762,87 @@ class AppController {
     await globalState.syncColdStart();
   }
 
-  Future<void> changeProxy({
+  Future<bool> changeProxy({
     required String groupName,
     required String proxyName,
   }) async {
+    final prev = _pendingProxyRollback.remove(groupName);
+    String? proxyType;
+    String fallbackNow = '';
+    for (final group in _ref.read(groupsProvider)) {
+      if (group.name != groupName) continue;
+      fallbackNow = group.now ?? '';
+      for (final item in group.all) {
+        if (item.name == proxyName) {
+          proxyType = item.type;
+          break;
+        }
+      }
+      break;
+    }
+
+    var clashChanged = false;
+    Future<void> rollbackSelection() async {
+      final currentProfile = _ref.read(currentProfileProvider);
+      if (currentProfile != null &&
+          prev != null &&
+          currentProfile.id == prev.profileId) {
+        final restored = Map<String, String>.from(currentProfile.selectedMap);
+        if (prev.hadKey && prev.mapValue != null) {
+          restored[groupName] = prev.mapValue!;
+        } else {
+          restored.remove(groupName);
+        }
+        _ref
+            .read(profilesProvider.notifier)
+            .setProfile(currentProfile.copyWith(selectedMap: restored));
+      }
+      if (clashChanged) {
+        final target = prev?.effectiveNow ?? fallbackNow;
+        try {
+          await clashCore.changeProxy(
+            ChangeProxyParams(groupName: groupName, proxyName: target),
+          );
+        } catch (_) {}
+        await updateGroups();
+      }
+    }
+
+    final activeCore = _ref.read(coreManagerProvider).activeCore;
+    if (activeCore != CoreKind.mihomo) {
+      final unsupported = CoreProxyCompatibility.unifiedUnsupportedReason(
+        activeCore,
+        proxyType,
+      );
+      if (unsupported != null) {
+        globalState.showNotifier(unsupported);
+        await rollbackSelection();
+        return false;
+      }
+    }
+
     await clashCore.changeProxy(
       ChangeProxyParams(groupName: groupName, proxyName: proxyName),
     );
+    clashChanged = true;
     if (_closeConnectionsOnSwitch) {
       await clashCore.closeGroupConnections(groupName);
     }
-    final activeCore = _ref.read(coreManagerProvider).activeCore;
     if (activeCore != CoreKind.mihomo) {
-      String? proxyType;
-      for (final group in _ref.read(groupsProvider)) {
-        if (group.name != groupName) continue;
-        for (final item in group.all) {
-          if (item.name == proxyName) {
-            proxyType = item.type;
-            break;
-          }
-        }
-      }
-      await _ref
+      final ok = await _ref
           .read(coreManagerProvider.notifier)
           .syncActiveCoreAfterProxyChange(
             groupName: groupName,
             proxyName: proxyName,
             proxyType: proxyType,
           );
+      if (!ok) {
+        await rollbackSelection();
+        return false;
+      }
     }
     addCheckIp();
+    return true;
   }
 
   Future<void> handleBackOrExit() async {
@@ -2896,6 +2953,21 @@ class AppController {
     final currentProfile = _ref.read(currentProfileProvider);
     if (currentProfile != null &&
         currentProfile.selectedMap[groupName] != proxyName) {
+      _pendingProxyRollback.putIfAbsent(groupName, () {
+        var now = currentProfile.selectedMap[groupName] ?? '';
+        for (final g in _ref.read(groupsProvider)) {
+          if (g.name == groupName && (g.now?.isNotEmpty ?? false)) {
+            now = g.now!;
+            break;
+          }
+        }
+        return (
+          profileId: currentProfile.id,
+          hadKey: currentProfile.selectedMap.containsKey(groupName),
+          mapValue: currentProfile.selectedMap[groupName],
+          effectiveNow: now,
+        );
+      });
       final SelectedMap selectedMap = Map.from(currentProfile.selectedMap)
         ..[groupName] = proxyName;
       _ref
