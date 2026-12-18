@@ -80,7 +80,12 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         PackagedBackend.inventory()
                     }.onSuccess { value -> mainHandler.post { result.success(value) } }
                      .onFailure { err ->
-                        val msg = err.message?.trim()?.take(180)?.takeIf { it.isNotEmpty() }
+                        val raw = err.message?.trim().orEmpty()
+                        val safe = raw
+                            .replace(Regex("https?://\\S+"), "<url>")
+                            .replace(Regex("(?i)(password|secret|token|key|uuid)\\s*[:=]\\s*\\S+"), "$1=<redacted>")
+                            .take(300)
+                        val msg = safe.takeIf { it.isNotEmpty() }
                             ?: "内核校验或启动失败，请检查配置与 VPN 状态。"
                         mainHandler.post { result.error("BACKEND", msg, null) }
                     }

@@ -49,7 +49,7 @@ class PackagedCore {
     return base.copyWith(
       activeCore: active,
       installed: installed,
-      platformRestrictionNote: 'Android 内核随 APK 更新。切换使用当前配置快照，修改后请重新应用。VPN 由内建网络层接管，其他内核使用本机认证端口，应用自身不经过该 VPN。外部后端暂时阻断无法保留域名策略的 UDP。未通过验证的内核不可选。',
+      platformRestrictionNote: 'Android 内核随 APK 更新。代理页面切换节点后将自动预检并安全同步至当前运行内核。VPN 由内建网络层接管，其他内核使用本机认证端口，应用自身不经过该 VPN。外部后端暂时阻断无法保留域名策略的 UDP。未通过验证的内核不可选。',
       lastError: unavailable ? 'VPN 后端未就绪，转发已暂停。' : (installed.containsKey(active) ? null : '所选内核不可用，请重新选择。'),
       clearLastError: !unavailable && installed.containsKey(active),
     );
@@ -74,13 +74,30 @@ class PackagedCore {
     return value;
   }
 
+  static final RegExp _shortIdUnquoted = RegExp(
+    r'((?:^|[\s,{])short-id\s*:\s*)([0-9a-fA-F]+)([,\s}\r\n]|$)',
+    multiLine: true,
+  );
+
+  /// Quotes unquoted numeric/hex `short-id` values before YAML parsing so
+  /// leading zeros (e.g. `01234567`) are not truncated into odd-length ints.
+  static String quoteShortIds(String yamlContent) {
+    return yamlContent.replaceAllMapped(
+      _shortIdUnquoted,
+      (m) => '${m[1]}"${m[2]}"${m[3]}',
+    );
+  }
+
   static String prepare(CoreKind kind, String content, CoreConfigMode mode) {
+    final normalizedContent = kind.isMihomoFamily
+        ? quoteShortIds(content)
+        : content;
     final report = CoreRegistry.adapterFor(kind)
-        .checkConfigCompatibility(content, configMode: mode);
+        .checkConfigCompatibility(normalizedContent, configMode: mode);
     if (!report.compatible) throw FormatException(report.errors.first);
     if (kind == CoreKind.mihomo) return '';
     if (kind == CoreKind.mihomoSmart) {
-      final loaded = loadYaml(content);
+      final loaded = loadYaml(normalizedContent);
       if (loaded is! YamlMap) {
         throw const FormatException('Smart 配置必须是有效的 Clash/Mihomo YAML。');
       }
@@ -123,8 +140,37 @@ class PackagedCore {
             dns.remove('enhanced-mode');
             dns.remove('fake-ip-range');
             dns.remove('fake-ip-filter');
+            dns.remove('fake-ip-filter-mode');
+          }
+          if (dns['respect-rules'] == true) {
+            final psns = dns['proxy-server-nameserver'];
+            if (psns is! List || psns.isEmpty) {
+              final defNs = dns['default-nameserver'];
+              final ns = dns['nameserver'];
+              dns['proxy-server-nameserver'] =
+                  (defNs is List && defNs.isNotEmpty)
+                      ? defNs
+                      : (ns is List && ns.isNotEmpty)
+                          ? ns
+                          : const ['223.5.5.5', '119.29.29.29'];
+            }
           }
           sanitized['dns'] = dns;
+          continue;
+        }
+        if (entry.key == 'ntp' && entry.value is Map) {
+          final ntp = Map<String, Object?>.from(entry.value as Map);
+          ntp['write-to-system'] = false;
+          sanitized['ntp'] = ntp;
+          continue;
+        }
+        if (entry.key == 'rules' && entry.value is List) {
+          sanitized['rules'] = [
+            for (final r in entry.value as List)
+              r is String && r.trim().toUpperCase().startsWith('FINAL,')
+                  ? 'MATCH,${r.trim().substring(6)}'
+                  : r,
+          ];
           continue;
         }
         sanitized[entry.key] = entry.value;
@@ -132,6 +178,7 @@ class PackagedCore {
       sanitized['allow-lan'] = false;
       sanitized['geodata-mode'] = false;
       sanitized['geo-auto-update'] = false;
+      sanitized['lgbm-auto-update'] = false;
       return jsonEncode(sanitized);
     }
     if (mode == CoreConfigMode.native) {

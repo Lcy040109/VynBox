@@ -69,16 +69,21 @@ object PackagedBackend {
         "healthy" to VpnPlugin.ready
     )
 
-    private fun sanitizeDiag(raw: String): String {
+    private fun sanitizeDiag(raw: String, maxLen: Int = 260): String {
         val cleaned = raw
             .replace(Regex("https?://\\S+"), "<url>")
             .replace(Regex("(?i)(password|secret|token|key|uuid)\\s*[:=]\\s*\\S+"), "$1=<redacted>")
             .replace(Regex("\\s+"), " ")
             .trim()
-        return if (cleaned.length > 120) cleaned.take(120) + "…" else cleaned
+        return if (cleaned.length > maxLen) cleaned.take(maxLen) + "…" else cleaned
     }
 
-    private fun spawn(plan: Plan, checkOnly: Boolean, diagOut: StringBuilder? = null): Process {
+    private fun isSummaryFailureLine(line: String): Boolean {
+        val lower = line.lowercase()
+        return lower.contains("configuration file") && lower.contains("test failed")
+    }
+
+    private fun spawn(plan: Plan, checkOnly: Boolean, diagOut: StringBuilder? = null): Pair<Process, Thread> {
         val path = plan.file.absolutePath
         val args = when (plan.kind) {
             "sing-box" -> listOf(if (checkOnly) "check" else "run", "-c", path)
@@ -88,28 +93,39 @@ object PackagedBackend {
         }
         val proc = ProcessBuilder(listOf(executable(plan.kind).absolutePath) + args)
             .directory(dir).redirectErrorStream(true).start()
-        thread(isDaemon = true, name = "core-output") {
-            // Drain stream; only retain bounded redacted error line during precheck.
+        val reader = thread(isDaemon = true, name = "core-output") {
+            // Drain stream; capture real error/fatal lines (ignoring bare "test failed" trailer).
             runCatching { proc.inputStream.bufferedReader().useLines { lines ->
-                var lastErr = ""
+                val errorLines = ArrayList<String>()
+                var summaryLine = ""
                 var lastLine = ""
                 for (line in lines) {
                     if (diagOut != null && line.isNotBlank()) {
                         lastLine = line
+                        if (isSummaryFailureLine(line)) {
+                            summaryLine = line
+                            continue
+                        }
                         if (line.contains("error", ignoreCase = true) ||
                             line.contains("fatal", ignoreCase = true) ||
+                            line.contains("panic", ignoreCase = true) ||
+                            line.contains("invalid", ignoreCase = true) ||
                             line.contains("failed", ignoreCase = true)) {
-                            lastErr = line
+                            if (errorLines.size < 3) errorLines.add(line)
                         }
                     }
                 }
                 if (diagOut != null) {
-                    val chosen = if (lastErr.isNotEmpty()) lastErr else lastLine
+                    val chosen = when {
+                        errorLines.isNotEmpty() -> errorLines.joinToString(" | ")
+                        summaryLine.isNotEmpty() -> summaryLine
+                        else -> lastLine
+                    }
                     if (chosen.isNotEmpty()) synchronized(diagOut) { diagOut.append(sanitizeDiag(chosen)) }
                 }
             } }
         }
-        return proc
+        return proc to reader
     }
 
     private fun terminate(proc: Process) {
@@ -137,8 +153,15 @@ object PackagedBackend {
     }
 
     private fun syncGeoAssets() {
-        val sources = listOf(app.filesDir, File(app.filesDir.parentFile, "app_flutter"))
-        val names = listOf("geoip.metadb", "GeoIP.dat", "GeoSite.dat", "ASN.mmdb", "Country.mmdb")
+        val sources = listOf(
+            app.filesDir,
+            File(app.filesDir.parentFile, "app_flutter"),
+            File(app.filesDir, "profiles")
+        )
+        val names = listOf(
+            "geoip.metadb", "GeoIP.dat", "GeoSite.dat", "ASN.mmdb",
+            "Country.mmdb", "bundle.mrs", "Model.bin"
+        )
         for (name in names) {
             val dst = File(dir, name)
             val src = sources.map { File(it, name) }.firstOrNull { it.isFile && it.length() > 0 } ?: continue
@@ -146,7 +169,7 @@ object PackagedBackend {
                 runCatching { src.copyTo(dst, overwrite = true) }
             }
         }
-        for (sub in listOf("ruleset", "proxies", "providers")) {
+        for (sub in listOf("ruleset", "proxies", "providers", "profiles")) {
             val srcSub = sources.map { File(it, sub) }.firstOrNull { it.isDirectory } ?: continue
             copyTreeIfNewer(srcSub, File(dir, sub))
         }
@@ -187,10 +210,33 @@ object PackagedBackend {
                         dns.remove("enhanced-mode")
                         dns.remove("fake-ip-range")
                         dns.remove("fake-ip-filter")
+                        dns.remove("fake-ip-filter-mode")
+                    }
+                    if (dns.optBoolean("respect-rules", false)) {
+                        val psns = dns.optJSONArray("proxy-server-nameserver")
+                        if (psns == null || psns.length() == 0) {
+                            val fallback = dns.optJSONArray("default-nameserver")
+                                ?.takeIf { it.length() > 0 }
+                                ?: dns.optJSONArray("nameserver")?.takeIf { it.length() > 0 }
+                                ?: JSONArray().put("223.5.5.5").put("119.29.29.29")
+                            dns.put("proxy-server-nameserver", fallback)
+                        }
+                    }
+                }
+                config.optJSONObject("ntp")?.put("write-to-system", false)
+                val hasModelBin = File(dir, "Model.bin").let { it.isFile && it.length() > 0 }
+                config.optJSONArray("proxy-groups")?.let { groups ->
+                    for (i in 0 until groups.length()) {
+                        val g = groups.optJSONObject(i) ?: continue
+                        if (!hasModelBin && g.optString("type").equals("smart", ignoreCase = true) &&
+                            g.optBoolean("uselightgbm", false)) {
+                            g.put("uselightgbm", false)
+                        }
                     }
                 }
                 config.put("geodata-mode", false)
                 config.put("geo-auto-update", false)
+                config.put("lgbm-auto-update", false)
                 config.put("socks-port",port).put("allow-lan",false)
                     .put("authentication",JSONArray().put("vyn:$key"))
             }
@@ -200,13 +246,13 @@ object PackagedBackend {
         file.writeText(config.toString())
         val plan = Plan(kind, file, port, key)
         val diag = StringBuilder()
-        val proc = spawn(plan, true, diag)
+        val (proc, reader) = spawn(plan, true, diag)
         try {
             repeat(400) {
                 if (!alive(proc)) {
                     val code = proc.exitValue()
                     if (code != 0) {
-                        Thread.sleep(60)
+                        runCatching { reader.join(500) }
                         val detail = synchronized(diag) { diag.toString() }
                         error(if (detail.isNotEmpty()) "配置预检失败：$detail" else "配置预检失败（退出码 $code）")
                     }
@@ -230,7 +276,7 @@ object PackagedBackend {
     }
 
     private fun launch(plan: Plan, retry: Boolean = true) {
-        val proc = spawn(plan, false)
+        val (proc, _) = spawn(plan, false)
         child = proc
         repeat(150) {
             check(alive(proc)) { "内核进程启动后提前退出" }
