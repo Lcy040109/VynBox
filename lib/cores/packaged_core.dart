@@ -55,44 +55,82 @@ class PackagedCore {
     );
   }
 
+  static Object? _toJsonSafe(Object? value) {
+    if (value is YamlMap) {
+      return {
+        for (final entry in value.entries)
+          entry.key.toString(): _toJsonSafe(entry.value),
+      };
+    }
+    if (value is Map) {
+      return {
+        for (final entry in value.entries)
+          entry.key.toString(): _toJsonSafe(entry.value),
+      };
+    }
+    if (value is Iterable) {
+      return value.map(_toJsonSafe).toList();
+    }
+    return value;
+  }
+
   static String prepare(CoreKind kind, String content, CoreConfigMode mode) {
     final report = CoreRegistry.adapterFor(kind)
         .checkConfigCompatibility(content, configMode: mode);
     if (!report.compatible) throw FormatException(report.errors.first);
     if (kind == CoreKind.mihomo) return '';
     if (kind == CoreKind.mihomoSmart) {
-      final raw = loadYaml(content) as YamlMap;
-      const allowed = {
-        'proxies',
-        'proxy-groups',
-        'rules',
-        'mode',
-        'ipv6',
-        'log-level',
-        'unified-delay',
-        'tcp-concurrent',
-        'find-process-mode',
-        'mixed-port',
-        'port',
-        'socks-port',
-        'allow-lan',
-      };
-      if (raw.keys.any((k) => !allowed.contains(k)) ||
-          raw['allow-lan'] == true ||
-          raw['proxies'] is! List ||
-          raw['rules'] is! List ||
-          (raw['rules'] as List).isEmpty ||
-          !(raw['rules'] as List).last.toString().startsWith('MATCH,') ||
-          (raw['mode'] ?? 'rule') != 'rule') {
-        throw const FormatException(
-          'Smart 需要内联节点、规则模式与 MATCH 兜底，不能覆盖系统监听、DNS 或控制接口。',
-        );
+      final loaded = loadYaml(content);
+      if (loaded is! YamlMap) {
+        throw const FormatException('Smart 配置必须是有效的 Clash/Mihomo YAML。');
       }
-      return jsonEncode({
-        for (final key in raw.keys)
-          if (!const ['port', 'mixed-port', 'socks-port'].contains(key))
-            key: raw[key],
-      });
+      final plain = (_toJsonSafe(loaded) as Map).cast<String, Object?>();
+      final hasProxies =
+          (plain['proxies'] is List && (plain['proxies'] as List).isNotEmpty) ||
+          (plain['proxy-providers'] is Map &&
+              (plain['proxy-providers'] as Map).isNotEmpty);
+      if (!hasProxies) {
+        throw const FormatException('Smart 配置缺少有效节点或节点订阅提供器。');
+      }
+      // Strip local listener, TUN, and external controller keys so Smart runs
+      // cleanly as an isolated local authenticated SOCKS5 backend.
+      const strippedKeys = {
+        'port',
+        'mixed-port',
+        'socks-port',
+        'redir-port',
+        'tproxy-port',
+        'listeners',
+        'tun',
+        'external-controller',
+        'external-controller-tls',
+        'external-controller-unix',
+        'external-controller-pipe',
+        'external-ui',
+        'external-ui-name',
+        'external-ui-url',
+        'secret',
+        'authentication',
+        'bind-address',
+      };
+      final sanitized = <String, Object?>{};
+      for (final entry in plain.entries) {
+        if (strippedKeys.contains(entry.key)) continue;
+        if (entry.key == 'dns' && entry.value is Map) {
+          final dns = Map<String, Object?>.from(entry.value as Map);
+          dns.remove('listen');
+          if (dns['enhanced-mode']?.toString().toLowerCase() == 'fake-ip') {
+            dns.remove('enhanced-mode');
+            dns.remove('fake-ip-range');
+            dns.remove('fake-ip-filter');
+          }
+          sanitized['dns'] = dns;
+          continue;
+        }
+        sanitized[entry.key] = entry.value;
+      }
+      sanitized['allow-lan'] = false;
+      return jsonEncode(sanitized);
     }
     if (mode == CoreConfigMode.native) {
       final raw = jsonDecode(content) as Map;

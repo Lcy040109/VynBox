@@ -8,12 +8,22 @@ import 'core_types.dart';
 part 'profile_parser.dart';
 part 'node_translation.dart';
 
+const List<String> _privateLanCidrs = [
+  '10.0.0.0/8',
+  '127.0.0.0/8',
+  '169.254.0.0/16',
+  '172.16.0.0/12',
+  '192.168.0.0/16',
+  '::1/128',
+  'fc00::/7',
+  'fe80::/10',
+];
+
 /// Unified intermediate representation of a single proxy outbound node.
 @immutable
 class UnifiedProxyNode {
   final String name;
-  final String
-  type; // socks5, http, ss, vmess, vless, trojan, hysteria2, tuic, wireguard
+  final String type;
   final String server;
   final int port;
   final Map<String, Object?> raw;
@@ -30,16 +40,18 @@ class UnifiedProxyNode {
 /// Unified intermediate representation of a routing rule.
 @immutable
 class UnifiedRoutingRule {
-  final String kind; // DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD, IP-CIDR, MATCH
+  final String kind; // DOMAIN, DOMAIN-SUFFIX, DOMAIN-KEYWORD, IP-CIDR, IP-CIDR6, GEOIP-LAN, DST-PORT, MATCH
   final String pattern;
   final String target; // DIRECT, REJECT, or outbound/group name
   final String rawLine;
+  final bool noResolve;
 
   const UnifiedRoutingRule({
     required this.kind,
     required this.pattern,
     required this.target,
     required this.rawLine,
+    this.noResolve = false,
   });
 }
 
@@ -50,18 +62,26 @@ class UnifiedProfileConfig {
   final bool allowLan;
   final String mode;
   final List<UnifiedProxyNode> nodes;
+  final Map<String, List<String>> groups;
+  final String? primaryTarget;
   final String? selectedNodeName;
   final List<UnifiedRoutingRule> rules;
   final List<String> unsupportedRules;
+  final List<String> ignoredSections;
+  final bool hasSkippedRejectRules;
 
   const UnifiedProfileConfig({
     required this.mixedPort,
     required this.allowLan,
     required this.mode,
     required this.nodes,
+    this.groups = const {},
+    this.primaryTarget,
     required this.selectedNodeName,
     required this.rules,
     this.unsupportedRules = const [],
+    this.ignoredSections = const [],
+    this.hasSkippedRejectRules = false,
   });
 }
 
@@ -94,8 +114,8 @@ class ConfigTranslationResult {
 /// Converts between VynBox's unified config model and core-specific formats
 /// (sing-box JSON v1.11+/v1.14+ and Xray-core JSON v26.x), plus native JSON validation.
 ///
-/// Unsupported protocols or rules are ALWAYS reported transparently rather than
-/// silently discarded or faked.
+/// Unsupported protocols or rules are ALWAYS reported transparently via warnings
+/// (or blocked when dropping a REJECT rule would leak directly to DIRECT).
 class UnifiedConfigAdapter {
   static const int defaultMixedPort = 7890;
 
@@ -107,28 +127,41 @@ class UnifiedConfigAdapter {
   }
 
   /// Applies the active profile's saved choices without rewriting the subscription.
+  /// Moves the selected member to the front of each matching select group so both
+  /// Mihomo Smart and unified translation prefer it while preserving fallback options.
   static String withSelections(String yaml, Map<String, String> selections) {
     if (selections.isEmpty) return yaml;
     try {
       final doc = loadYaml(yaml);
       if (doc is! YamlMap || doc['proxy-groups'] is! YamlList) return yaml;
+      final plainDoc = (_yamlToJsonSafe(doc) as Map).cast<String, Object?>();
+      final rawGroups = plainDoc['proxy-groups'];
+      if (rawGroups is! List) return yaml;
       final groups = <Object?>[];
-      for (final g in doc['proxy-groups'] as List) {
-        if (g is! YamlMap || selections[g['name']] == null) {
+      for (final g in rawGroups) {
+        if (g is! Map) {
           groups.add(g);
           continue;
         }
-        final selected = selections[g['name']];
-        final options = g['proxies'];
-        if (options is! List || !options.contains(selected)) return '';
+        final groupMap = g.cast<String, Object?>();
+        final name = groupMap['name']?.toString();
+        final selected = name == null ? null : selections[name];
+        final options = groupMap['proxies'];
+        if (selected == null ||
+            options is! List ||
+            !options.contains(selected)) {
+          groups.add(groupMap);
+          continue;
+        }
         groups.add({
-          ...g,
-          'proxies': [selected],
+          ...groupMap,
+          'proxies': [selected, ...options.where((o) => o != selected)],
         });
       }
-      return jsonEncode({...doc, 'proxy-groups': groups});
+      plainDoc['proxy-groups'] = groups;
+      return jsonEncode(plainDoc);
     } catch (_) {
-      return '';
+      return yaml;
     }
   }
 
@@ -149,7 +182,7 @@ class UnifiedConfigAdapter {
     Object? decoded;
     try {
       decoded = json.decode(trimmed);
-    } catch (e) {
+    } catch (_) {
       return ConfigTranslationResult(
         targetCore: targetCore,
         configMode: CoreConfigMode.native,
@@ -237,13 +270,12 @@ class UnifiedConfigAdapter {
     }
     final cfg = parsed.config!;
     final listenPort = overrideMixedPort ?? cfg.mixedPort;
-    final problem = _conversionError(cfg, CoreKind.singBox);
-    if (problem != null || listenPort < 1 || listenPort > 65535) {
-      return ConfigTranslationResult(
+    if (listenPort < 1 || listenPort > 65535) {
+      return const ConfigTranslationResult(
         targetCore: CoreKind.singBox,
         configMode: CoreConfigMode.unified,
         success: false,
-        errors: [problem ?? '本地监听端口无效或重复。'],
+        errors: ['本地监听端口无效或重复。'],
       );
     }
     const listenAddr = '127.0.0.1';
@@ -263,66 +295,105 @@ class UnifiedConfigAdapter {
       }
     }
 
-    if (!_hasRequiredTargets(cfg, translatedNames)) {
+    final allNames = cfg.nodes.map((n) => n.name).toSet();
+    final allowed = translatedNames.toSet();
+    if (allowed.isEmpty) {
       return ConfigTranslationResult(
         targetCore: CoreKind.singBox,
         configMode: CoreConfigMode.unified,
         success: false,
-        errors: const ['sing-box 无法转换所选节点或规则出口，请使用原生配置。'],
+        errors: const ['sing-box 未找到可转换的节点，请改用 Mihomo Smart 或原生配置。'],
         unsupportedNodes: List.unmodifiable(unsupportedNodes),
         unsupportedRules: cfg.unsupportedRules,
       );
     }
 
+    final defaultProxyTag =
+        (cfg.primaryTarget != null
+            ? _resolveTargetForCore(
+                cfg.primaryTarget!,
+                cfg.groups,
+                allNames,
+                allowed,
+              )
+            : null) ??
+        translatedNames.first;
+
     outbounds.add({'type': 'direct', 'tag': 'direct'});
 
-    final defaultProxyTag = cfg.selectedNodeName!;
-
     final routeRules = <Map<String, Object?>>[];
-    var finalOutbound = defaultProxyTag;
+    var finalOutbound = cfg.mode == 'direct'
+        ? 'direct'
+        : (_isDirectTarget(defaultProxyTag) ? 'direct' : defaultProxyTag);
 
-    for (final rule in cfg.rules) {
-      final targetUpper = rule.target.toUpperCase();
-      final isReject = targetUpper == 'REJECT' || targetUpper == 'REJECT-DROP';
-      final isDirect = targetUpper == 'DIRECT';
-      final resolvedTarget = isDirect ? 'direct' : rule.target;
-
-      if (rule.kind == 'MATCH') {
-        if (isReject) {
-          // Never fail-open to direct on MATCH,REJECT: emit explicit catch-all
-          // TCP/UDP reject rule supported natively by sing-box v1.11+/v1.14+.
-          routeRules.add({
-            'network': ['tcp', 'udp'],
-            'action': 'reject',
-          });
-          finalOutbound = 'direct';
-        } else {
-          finalOutbound = resolvedTarget;
+    if (cfg.mode == 'rule') {
+      for (final rule in cfg.rules) {
+        final resolved = _resolveTargetForCore(
+          rule.target,
+          cfg.groups,
+          allNames,
+          allowed,
+        );
+        if (resolved == null) {
+          return ConfigTranslationResult(
+            targetCore: CoreKind.singBox,
+            configMode: CoreConfigMode.unified,
+            success: false,
+            errors: ['sing-box 无法转换规则目标 "${rule.target}"，请更换节点或使用原生配置。'],
+            unsupportedNodes: List.unmodifiable(unsupportedNodes),
+            unsupportedRules: cfg.unsupportedRules,
+          );
         }
-        continue;
-      }
+        final isReject = _isRejectTarget(resolved);
+        final isDirect = _isDirectTarget(resolved);
+        final resolvedTarget = isDirect ? 'direct' : resolved;
 
-      final r = <String, Object?>{};
-      switch (rule.kind) {
-        case 'DOMAIN':
-          r['domain'] = [rule.pattern];
-        case 'DOMAIN-SUFFIX':
-          r['domain_suffix'] = [rule.pattern];
-        case 'DOMAIN-KEYWORD':
-          r['domain_keyword'] = [rule.pattern];
-        case 'IP-CIDR':
-        case 'IP-CIDR6':
-          r['ip_cidr'] = [rule.pattern];
+        if (rule.kind == 'MATCH') {
+          if (isReject) {
+            routeRules.add({
+              'network': ['tcp', 'udp'],
+              'action': 'reject',
+            });
+            finalOutbound = 'direct';
+          } else {
+            finalOutbound = resolvedTarget;
+          }
+          continue;
+        }
+
+        final r = <String, Object?>{};
+        switch (rule.kind) {
+          case 'DOMAIN':
+            r['domain'] = [rule.pattern];
+          case 'DOMAIN-SUFFIX':
+            r['domain_suffix'] = [rule.pattern];
+          case 'DOMAIN-KEYWORD':
+            r['domain_keyword'] = [rule.pattern];
+          case 'IP-CIDR':
+          case 'IP-CIDR6':
+            r['ip_cidr'] = [rule.pattern];
+          case 'GEOIP-LAN':
+            r['ip_is_private'] = true;
+          case 'DST-PORT':
+            r['port'] = [int.parse(rule.pattern)];
+        }
+        if (isReject) {
+          r['action'] = 'reject';
+        } else {
+          r['outbound'] = resolvedTarget;
+        }
+        routeRules.add(r);
       }
-      if (isReject) {
-        // sing-box v1.11+/v1.14+ native reject action (avoids deprecated block outbound).
-        r['action'] = 'reject';
-      } else {
-        r['outbound'] = resolvedTarget;
-      }
-      routeRules.add(r);
     }
 
+    if (cfg.allowLan) {
+      warnings.add('已忽略订阅中的 allow-lan: true，强制仅监听本机 127.0.0.1。');
+    }
+    if (cfg.ignoredSections.isNotEmpty) {
+      warnings.add(
+        '统一模式已忽略 Clash 专用区块（${cfg.ignoredSections.join(", ")}），需要完整特性请改用 Mihomo Smart 或原生配置。',
+      );
+    }
     if (unsupportedNodes.isNotEmpty) {
       warnings.add(
         'Skipped unsupported sing-box node(s): ${unsupportedNodes.join(", ")}',
@@ -330,8 +401,11 @@ class UnifiedConfigAdapter {
     }
     if (cfg.unsupportedRules.isNotEmpty) {
       warnings.add(
-        'Skipped ${cfg.unsupportedRules.length} non-portable rule(s) (e.g. GEOSITE/RULE-SET require sing-box SRS rule_set).',
+        'Skipped ${cfg.unsupportedRules.length} non-portable rule(s) (e.g. GEOSITE/GEOIP/RULE-SET; traffic falls through to default proxy).',
       );
+    }
+    if (cfg.hasSkippedRejectRules) {
+      warnings.add('部分规则集/需解析 IP 的拒绝规则已交由默认代理出口处理；如需完整规则集拦截请使用 Mihomo Smart。');
     }
 
     final singBoxJson = <String, Object?>{
@@ -378,18 +452,16 @@ class UnifiedConfigAdapter {
     final cfg = parsed.config!;
     final httpPort = overrideHttpPort ?? cfg.mixedPort;
     final socksPort = overrideSocksPort ?? (httpPort + 1);
-    final problem = _conversionError(cfg, CoreKind.xray);
-    if (problem != null ||
-        httpPort < 1 ||
+    if (httpPort < 1 ||
         httpPort > 65535 ||
         socksPort < 1 ||
         socksPort > 65535 ||
         httpPort == socksPort) {
-      return ConfigTranslationResult(
+      return const ConfigTranslationResult(
         targetCore: CoreKind.xray,
         configMode: CoreConfigMode.unified,
         success: false,
-        errors: [problem ?? '本地监听端口无效或重复。'],
+        errors: ['本地监听端口无效或重复。'],
       );
     }
     const listenAddr = '127.0.0.1';
@@ -409,19 +481,29 @@ class UnifiedConfigAdapter {
       }
     }
 
-    if (!_hasRequiredTargets(cfg, translatedNames)) {
+    final allNames = cfg.nodes.map((n) => n.name).toSet();
+    final allowed = translatedNames.toSet();
+    if (allowed.isEmpty) {
       return ConfigTranslationResult(
         targetCore: CoreKind.xray,
         configMode: CoreConfigMode.unified,
         success: false,
-        errors: const ['Xray 无法转换所选节点或规则出口，请使用原生配置。'],
+        errors: const ['Xray-core 未找到可转换的节点（如订阅仅含 Hysteria2/TUIC），请改用 sing-box 或 Mihomo Smart。'],
         unsupportedNodes: List.unmodifiable(unsupportedNodes),
         unsupportedRules: cfg.unsupportedRules,
       );
     }
 
-    // Reorder so default selected proxy is first outbound (Xray default fallback).
-    final defaultProxyTag = cfg.selectedNodeName!;
+    final defaultProxyTag =
+        (cfg.primaryTarget != null
+            ? _resolveTargetForCore(
+                cfg.primaryTarget!,
+                cfg.groups,
+                allNames,
+                allowed,
+              )
+            : null) ??
+        translatedNames.first;
 
     if (translatedNames.contains(defaultProxyTag)) {
       final idx = outbounds.indexWhere((o) => o['tag'] == defaultProxyTag);
@@ -435,48 +517,98 @@ class UnifiedConfigAdapter {
     outbounds.add({'protocol': 'blackhole', 'tag': 'block'});
 
     final routingRules = <Map<String, Object?>>[];
-    for (final rule in cfg.rules) {
-      final targetUpper = rule.target.toUpperCase();
-      final resolvedTag =
-          (targetUpper == 'REJECT' || targetUpper == 'REJECT-DROP')
-          ? 'block'
-          : (targetUpper == 'DIRECT' ? 'direct' : rule.target);
+    if (cfg.mode == 'direct') {
+      routingRules.add({
+        'type': 'field',
+        'port': '0-65535',
+        'outboundTag': 'direct',
+      });
+    } else if (cfg.mode == 'global') {
+      routingRules.add({
+        'type': 'field',
+        'port': '0-65535',
+        'outboundTag': _isDirectTarget(defaultProxyTag)
+            ? 'direct'
+            : (_isRejectTarget(defaultProxyTag) ? 'block' : defaultProxyTag),
+      });
+    } else {
+      for (final rule in cfg.rules) {
+        final resolved = _resolveTargetForCore(
+          rule.target,
+          cfg.groups,
+          allNames,
+          allowed,
+        );
+        if (resolved == null) {
+          return ConfigTranslationResult(
+            targetCore: CoreKind.xray,
+            configMode: CoreConfigMode.unified,
+            success: false,
+            errors: ['Xray-core 无法转换规则目标 "${rule.target}"，请更换节点或改用 sing-box / Mihomo Smart。'],
+            unsupportedNodes: List.unmodifiable(unsupportedNodes),
+            unsupportedRules: cfg.unsupportedRules,
+          );
+        }
+        final resolvedTag = _isRejectTarget(resolved)
+            ? 'block'
+            : (_isDirectTarget(resolved) ? 'direct' : resolved);
 
-      switch (rule.kind) {
-        case 'DOMAIN':
-          routingRules.add({
-            'type': 'field',
-            'domain': ['full:${rule.pattern}'],
-            'outboundTag': resolvedTag,
-          });
-        case 'DOMAIN-SUFFIX':
-          routingRules.add({
-            'type': 'field',
-            'domain': ['domain:${rule.pattern}'],
-            'outboundTag': resolvedTag,
-          });
-        case 'DOMAIN-KEYWORD':
-          routingRules.add({
-            'type': 'field',
-            'domain': [rule.pattern],
-            'outboundTag': resolvedTag,
-          });
-        case 'IP-CIDR':
-        case 'IP-CIDR6':
-          routingRules.add({
-            'type': 'field',
-            'ip': [rule.pattern],
-            'outboundTag': resolvedTag,
-          });
-        case 'MATCH':
-          routingRules.add({
-            'type': 'field',
-            'port': '0-65535',
-            'outboundTag': resolvedTag,
-          });
+        switch (rule.kind) {
+          case 'DOMAIN':
+            routingRules.add({
+              'type': 'field',
+              'domain': ['full:${rule.pattern}'],
+              'outboundTag': resolvedTag,
+            });
+          case 'DOMAIN-SUFFIX':
+            routingRules.add({
+              'type': 'field',
+              'domain': ['domain:${rule.pattern}'],
+              'outboundTag': resolvedTag,
+            });
+          case 'DOMAIN-KEYWORD':
+            routingRules.add({
+              'type': 'field',
+              'domain': [rule.pattern],
+              'outboundTag': resolvedTag,
+            });
+          case 'IP-CIDR':
+          case 'IP-CIDR6':
+            routingRules.add({
+              'type': 'field',
+              'ip': [rule.pattern],
+              'outboundTag': resolvedTag,
+            });
+          case 'GEOIP-LAN':
+            routingRules.add({
+              'type': 'field',
+              'ip': _privateLanCidrs,
+              'outboundTag': resolvedTag,
+            });
+          case 'DST-PORT':
+            routingRules.add({
+              'type': 'field',
+              'port': rule.pattern,
+              'outboundTag': resolvedTag,
+            });
+          case 'MATCH':
+            routingRules.add({
+              'type': 'field',
+              'port': '0-65535',
+              'outboundTag': resolvedTag,
+            });
+        }
       }
     }
 
+    if (cfg.allowLan) {
+      warnings.add('已忽略订阅中的 allow-lan: true，强制仅监听本机 127.0.0.1。');
+    }
+    if (cfg.ignoredSections.isNotEmpty) {
+      warnings.add(
+        '统一模式已忽略 Clash 专用区块（${cfg.ignoredSections.join(", ")}），需要完整特性请改用 Mihomo Smart 或原生配置。',
+      );
+    }
     if (unsupportedNodes.isNotEmpty) {
       warnings.add(
         'Xray-core does not support node(s): ${unsupportedNodes.join(", ")}',
@@ -486,6 +618,9 @@ class UnifiedConfigAdapter {
       warnings.add(
         'Skipped ${cfg.unsupportedRules.length} non-portable rule(s) for Xray-core.',
       );
+    }
+    if (cfg.hasSkippedRejectRules) {
+      warnings.add('部分规则集/需解析 IP 的拒绝规则已交由默认代理出口处理；如需完整规则集拦截请使用 Mihomo Smart。');
     }
 
     final xrayJson = <String, Object?>{

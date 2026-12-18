@@ -2,73 +2,91 @@ part of 'config_adapter.dart';
 
 typedef _ParseResult = ({UnifiedProfileConfig? config, List<String> errors});
 _ParseResult _invalid(String message) => (config: null, errors: [message]);
+
 bool _builtin(String target) =>
     const ['DIRECT', 'REJECT', 'REJECT-DROP'].contains(target.toUpperCase());
 
-bool _hasRequiredTargets(UnifiedProfileConfig cfg, List<String> translated) {
-  final available = translated.toSet();
-  if (available.isEmpty) return false;
-  if (cfg.rules.isEmpty) return available.contains(cfg.selectedNodeName);
-  return cfg.rules.every(
-    (r) => _builtin(r.target) || available.contains(r.target),
-  );
+bool _isRejectTarget(String target) =>
+    const ['REJECT', 'REJECT-DROP'].contains(target.toUpperCase());
+
+bool _isDirectTarget(String target) => target.toUpperCase() == 'DIRECT';
+
+Object? _yamlToJsonSafe(Object? value) {
+  if (value is YamlMap) {
+    return {
+      for (final entry in value.entries)
+        entry.key.toString(): _yamlToJsonSafe(entry.value),
+    };
+  }
+  if (value is Map) {
+    return {
+      for (final entry in value.entries)
+        entry.key.toString(): _yamlToJsonSafe(entry.value),
+    };
+  }
+  if (value is Iterable) {
+    return value.map(_yamlToJsonSafe).toList();
+  }
+  return value;
 }
 
-String? _conversionError(UnifiedProfileConfig cfg, CoreKind kind) {
-  if (cfg.allowLan || cfg.mode != 'rule') {
-    return '统一模式仅支持本机监听和规则模式，请使用原生配置。';
+Map<String, Object?> _yamlMapToPlainMap(YamlMap map) =>
+    (_yamlToJsonSafe(map) as Map).cast<String, Object?>();
+
+/// Resolves a group or node name to a concrete target (builtin or translated node).
+/// Walks nested groups cleanly, skips unsupported nodes inside a group when
+/// [allowedNodes] is provided, and returns null on cycles or missing targets.
+String? _resolveTargetForCore(
+  String rawTarget,
+  Map<String, List<String>> groups,
+  Set<String> allKnownNodes,
+  Set<String> allowedNodes, [
+  Set<String>? visiting,
+]) {
+  if (_builtin(rawTarget)) return rawTarget.toUpperCase();
+  if (allowedNodes.contains(rawTarget)) return rawTarget;
+  final members = groups[rawTarget];
+  if (members == null) {
+    return allKnownNodes.contains(rawTarget) ? null : null;
   }
-  for (final n in cfg.nodes) {
-    if (kind == CoreKind.xray && n.type == 'hysteria2') continue;
-    final raw = n.raw;
-    final tls = raw['tls'];
-    const supported = {
-      'name',
-      'type',
-      'server',
-      'port',
-      'username',
-      'password',
-      'uuid',
-      'tls',
-      'network',
-      'sni',
-      'servername',
-      'skip-cert-verify',
-      'cipher',
-      'alterId',
-      'flow',
-    };
-    if (raw.keys.any((key) => !supported.contains(key)) ||
-        (kind == CoreKind.xray &&
-            (raw.containsKey('sni') ||
-                raw.containsKey('servername') ||
-                raw.containsKey('skip-cert-verify'))) ||
-        ((n.type == 'http' || n.type == 'socks5') &&
-            (raw.containsKey('username') != raw.containsKey('password')))) {
-      return '节点参数无法完整保留，请改用原生配置。';
-    }
-    final supportsTls =
-        kind == CoreKind.singBox &&
-        const ['http', 'vmess', 'vless'].contains(n.type);
-    if ((tls != null && tls != false && (tls != true || !supportsTls)) ||
-        (kind == CoreKind.xray && n.type == 'trojan') ||
-        (raw['network'] != null && raw['network'] != 'tcp') ||
-        (raw['alterId'] != null && raw['alterId'] is! int) ||
-        const [
-          'reality-opts',
-          'ws-opts',
-          'grpc-opts',
-          'plugin',
-          'obfs',
-          'dialer-proxy',
-          'client-fingerprint',
-          'alpn',
-        ].any(raw.containsKey)) {
-      return '节点含无法安全转换的传输或加密设置，请使用内核原生配置。';
+  final seen = visiting ?? <String>{};
+  if (!seen.add(rawTarget)) return null;
+  for (final member in members) {
+    final resolved = _resolveTargetForCore(
+      member,
+      groups,
+      allKnownNodes,
+      allowedNodes,
+      seen,
+    );
+    if (resolved != null) {
+      seen.remove(rawTarget);
+      return resolved;
     }
   }
+  seen.remove(rawTarget);
   return null;
+}
+
+bool _hasValidReference(
+  String rawTarget,
+  Map<String, List<String>> groups,
+  Set<String> allKnownNodes, [
+  Set<String>? visiting,
+]) {
+  if (_builtin(rawTarget) || allKnownNodes.contains(rawTarget)) return true;
+  final members = groups[rawTarget];
+  if (members == null) return false;
+  final seen = visiting ?? <String>{};
+  if (!seen.add(rawTarget)) return false;
+  for (final m in members) {
+    if (_hasValidReference(m, groups, allKnownNodes, seen)) {
+      seen.remove(rawTarget);
+      return true;
+    }
+  }
+  seen.remove(rawTarget);
+  return false;
 }
 
 _ParseResult _parseProfile(String yamlContent) {
@@ -79,7 +97,7 @@ _ParseResult _parseProfile(String yamlContent) {
   Object? doc;
   try {
     doc = loadYaml(trimmed);
-  } catch (e) {
+  } catch (_) {
     return (config: null, errors: const ['YAML 解析失败，请检查订阅格式。']);
   }
   if (doc is! YamlMap) {
@@ -89,20 +107,22 @@ _ParseResult _parseProfile(String yamlContent) {
     );
   }
 
-  if (const [
+  final ignoredSections = <String>[];
+  const clashOnlySections = [
     'dns',
     'hosts',
     'rule-providers',
     'sub-rules',
     'listeners',
     'tun',
-    'authentication',
     'sniffer',
     'script',
     'tunnels',
-  ].any(doc.containsKey)) {
-    return _invalid('配置含 DNS、规则集、监听或高级策略，无法安全转换，请使用原生配置。');
+  ];
+  for (final key in clashOnlySections) {
+    if (doc.containsKey(key)) ignoredSections.add(key);
   }
+
   final mixedPort =
       doc['mixed-port'] ?? doc['port'] ?? UnifiedConfigAdapter.defaultMixedPort;
   if (mixedPort is! int || mixedPort < 1 || mixedPort > 65535) {
@@ -110,6 +130,9 @@ _ParseResult _parseProfile(String yamlContent) {
   }
   final allowLan = doc['allow-lan'] == true;
   final mode = doc['mode']?.toString().trim().toLowerCase() ?? 'rule';
+  if (!const ['rule', 'global', 'direct'].contains(mode)) {
+    return _invalid('不支持的运行模式：$mode，请切换为 rule/global/direct 或使用原生配置。');
+  }
 
   final names = <String>{};
   final nodes = <UnifiedProxyNode>[];
@@ -120,11 +143,12 @@ _ParseResult _parseProfile(String yamlContent) {
       final name = entry['name']?.toString().trim() ?? '';
       final type = entry['type']?.toString().trim().toLowerCase() ?? '';
       final server = entry['server']?.toString().trim() ?? '';
-      final port = entry['port'];
+      final rawPort = entry['port'];
+      final port = rawPort is int ? rawPort : int.tryParse('$rawPort');
       if (name.isEmpty ||
           type.isEmpty ||
           server.isEmpty ||
-          port is! int ||
+          port == null ||
           port <= 0 ||
           port > 65535 ||
           _builtin(name) ||
@@ -144,46 +168,49 @@ _ParseResult _parseProfile(String yamlContent) {
     }
   }
 
-  if (nodes.isEmpty || doc.containsKey('proxy-providers')) {
-    return _invalid('统一转换需要明确的内联节点，无法展开订阅提供器，请使用原生配置。');
+  if (nodes.isEmpty) {
+    return _invalid('统一转换需要内联节点（当前无可用内联 proxies），请改用 Mihomo Smart 或原生配置。');
   }
-  final groups = <String, String>{};
+
+  final groups = <String, List<String>>{};
+  final groupOrder = <String>[];
   final rawGroups = doc['proxy-groups'] ?? const [];
   if (rawGroups is! List) return _invalid('策略组格式错误。');
   for (final g in rawGroups) {
-    if (g is! Map ||
-        g['type'] != 'select' ||
-        g['proxies'] is! List ||
-        (g['proxies'] as List).isEmpty ||
-        g.containsKey('use') ||
-        g.containsKey('dialer-proxy')) {
-      return _invalid('统一转换仅支持静态选择组，请使用原生配置。');
-    }
-    final name = g['name'];
-    if (name is! String ||
-        name.isEmpty ||
+    if (g is! Map) return _invalid('策略组格式错误。');
+    final name = g['name']?.toString().trim() ?? '';
+    if (name.isEmpty ||
         _builtin(name) ||
         names.contains(name) ||
         groups.containsKey(name)) {
       return _invalid('策略组名称无效或重复。');
     }
-    groups[name] = (g['proxies'] as List).first.toString();
-  }
-  String? resolve(String target) {
-    final visited = <String>{};
-    while (groups.containsKey(target)) {
-      if (!visited.add(target)) return null;
-      target = groups[target]!;
+    final rawMembers = g['proxies'];
+    final members = rawMembers is List
+        ? rawMembers.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
+        : <String>[];
+    if (members.isEmpty) {
+      if (g.containsKey('use')) {
+        // Subscription provider-backed group without inline proxies: fallback to all inline nodes.
+        groups[name] = nodes.map((n) => n.name).toList();
+      } else {
+        return _invalid('策略组 "$name" 缺少有效成员。');
+      }
+    } else {
+      groups[name] = members;
     }
-    return names.contains(target) || _builtin(target) ? target : null;
+    groupOrder.add(name);
   }
 
-  final selectedNode = groups.isEmpty
-      ? nodes.first.name
-      : resolve(groups.keys.first);
-  if (selectedNode == null) return _invalid('策略组循环或出口不存在。');
+  final primaryTarget = groupOrder.isEmpty ? nodes.first.name : groupOrder.first;
+  if (!_hasValidReference(primaryTarget, groups, names)) {
+    return _invalid('策略组循环或出口不存在。');
+  }
+
   final rules = <UnifiedRoutingRule>[];
   final unsupportedRules = <String>[];
+  final unsupportedRejectRules = <String>[];
+  final resolvingIpRejectRules = <String>[];
   final rawRules = doc['rules'];
   if (rawRules != null && rawRules is! List) return _invalid('规则列表格式错误。');
   if (rawRules is YamlList) {
@@ -196,13 +223,12 @@ _ParseResult _parseProfile(String yamlContent) {
       if (rules.isNotEmpty && rules.last.kind == 'MATCH') {
         return _invalid('MATCH 必须是末条规则。');
       }
-      if (const ['IP-CIDR','IP-CIDR6'].contains(kind) &&
-          (parts.length != 4 || parts.last != 'no-resolve')) {
-        return _invalid('IP 规则需要域名解析，无法等价转换，请使用原生配置。');
-      }
+
       if (kind == 'MATCH' && parts.length == 2) {
-        final target = resolve(parts[1]);
-        if (target == null) return _invalid('兜底出口不存在或存在循环。');
+        final target = parts[1];
+        if (!_hasValidReference(target, groups, names)) {
+          return _invalid('兜底出口不存在或存在循环。');
+        }
         rules.add(
           UnifiedRoutingRule(
             kind: 'MATCH',
@@ -211,48 +237,144 @@ _ParseResult _parseProfile(String yamlContent) {
             rawLine: line,
           ),
         );
-      } else if (const {
-            'DOMAIN',
-            'DOMAIN-SUFFIX',
-            'DOMAIN-KEYWORD',
-            'IP-CIDR',
-            'IP-CIDR6',
-          }.contains(kind) &&
-          (parts.length == 3 ||
-              (parts.length == 4 &&
-                  kind.startsWith('IP-CIDR') &&
-                  parts.last == 'no-resolve'))) {
-        final target = resolve(parts[2]);
-        if (target == null || parts[1].isEmpty) {
-          return _invalid('分流规则无效或出口不存在。');
+        continue;
+      }
+
+      if (parts.length >= 3) {
+        final pattern = parts[1];
+        final target = parts[2];
+        final extra = parts.length >= 4 ? parts[3].toLowerCase() : '';
+        final targetIsKnown = _hasValidReference(target, groups, names);
+
+        if (const {'DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD'}.contains(kind) &&
+            parts.length == 3) {
+          if (!targetIsKnown || pattern.isEmpty) {
+            return _invalid('分流规则无效或出口不存在。');
+          }
+          rules.add(
+            UnifiedRoutingRule(
+              kind: kind,
+              pattern: pattern,
+              target: target,
+              rawLine: line,
+            ),
+          );
+          continue;
         }
-        rules.add(
-          UnifiedRoutingRule(
-            kind: kind,
-            pattern: parts[1],
-            target: target,
-            rawLine: line,
-          ),
-        );
+
+        if (const {'IP-CIDR', 'IP-CIDR6'}.contains(kind) &&
+            (parts.length == 3 || (parts.length == 4 && extra == 'no-resolve'))) {
+          if (!targetIsKnown || pattern.isEmpty) {
+            return _invalid('分流规则无效或出口不存在。');
+          }
+          final hasNoResolve = parts.length == 4 && extra == 'no-resolve';
+          if (!hasNoResolve && _isRejectTarget(target)) {
+            resolvingIpRejectRules.add(line);
+          }
+          rules.add(
+            UnifiedRoutingRule(
+              kind: kind,
+              pattern: pattern,
+              target: target,
+              rawLine: line,
+              noResolve: hasNoResolve,
+            ),
+          );
+          continue;
+        }
+
+        if (kind == 'GEOIP' &&
+            pattern.toUpperCase() == 'LAN' &&
+            (parts.length == 3 || (parts.length == 4 && extra == 'no-resolve'))) {
+          if (!targetIsKnown) {
+            return _invalid('分流规则无效或出口不存在。');
+          }
+          rules.add(
+            UnifiedRoutingRule(
+              kind: 'GEOIP-LAN',
+              pattern: 'LAN',
+              target: target,
+              rawLine: line,
+              noResolve: true,
+            ),
+          );
+          continue;
+        }
+
+        if (kind == 'DST-PORT' && parts.length == 3) {
+          final p = int.tryParse(pattern);
+          if (!targetIsKnown || p == null || p < 1 || p > 65535) {
+            return _invalid('端口分流规则无效或出口不存在。');
+          }
+          rules.add(
+            UnifiedRoutingRule(
+              kind: 'DST-PORT',
+              pattern: pattern,
+              target: target,
+              rawLine: line,
+            ),
+          );
+          continue;
+        }
+
+        // Unsupported rule type (GEOSITE, GEOIP,CN, RULE-SET, PROCESS-NAME, etc.).
+        if (_isRejectTarget(target)) {
+          unsupportedRejectRules.add(line);
+        }
+        unsupportedRules.add(line);
       } else {
         unsupportedRules.add(line);
       }
     }
   }
 
-  if ((rules.isNotEmpty && rules.last.kind != 'MATCH') ||
-      (rules.isEmpty && (_builtin(selectedNode) || nodes.length > 1))) {
-    return _invalid('无法确定默认出口，请在末尾指定 MATCH 规则。');
+  // If no MATCH rule exists in a simple config, synthesize default fallback safely.
+  if (rules.isNotEmpty && rules.last.kind != 'MATCH') {
+    rules.add(
+      UnifiedRoutingRule(
+        kind: 'MATCH',
+        pattern: '',
+        target: primaryTarget,
+        rawLine: 'MATCH,$primaryTarget',
+      ),
+    );
   }
+
+  // Fail-closed safety check: never silently drop REJECT rules when default
+  // fallback can resolve to DIRECT (would leak blocked traffic to DIRECT!).
+  final matchTarget = rules.isNotEmpty && rules.last.kind == 'MATCH'
+      ? rules.last.target
+      : primaryTarget;
+  final fallbackIsDirect =
+      mode == 'direct' ||
+      _resolveTargetForCore(matchTarget, groups, names, names) == 'DIRECT';
+
+  if (resolvingIpRejectRules.isNotEmpty && fallbackIsDirect) {
+    return _invalid('IP 拒绝规则缺少 no-resolve 且兜底为直连，无法等价转换，请使用 Mihomo Smart 或原生配置。');
+  }
+  if (unsupportedRejectRules.isNotEmpty && fallbackIsDirect) {
+    return _invalid('存在无法转换的拒绝规则且兜底为直连，已阻止切换防泄漏，请使用 Mihomo Smart 或原生配置。');
+  }
+
   return (
     config: UnifiedProfileConfig(
       mixedPort: mixedPort,
       allowLan: allowLan,
       mode: mode,
       nodes: List.unmodifiable(nodes),
-      selectedNodeName: selectedNode,
+      groups: Map.unmodifiable(groups),
+      primaryTarget: primaryTarget,
+      selectedNodeName: _resolveTargetForCore(
+        primaryTarget,
+        groups,
+        names,
+        names,
+      ),
       rules: List.unmodifiable(rules),
       unsupportedRules: List.unmodifiable(unsupportedRules),
+      ignoredSections: List.unmodifiable(ignoredSections),
+      hasSkippedRejectRules:
+          unsupportedRejectRules.isNotEmpty || resolvingIpRejectRules.isNotEmpty,
     ),
     errors: const [],
   );
