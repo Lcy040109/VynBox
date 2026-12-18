@@ -566,6 +566,12 @@ class MessageLookup extends MessageLookupByLibrary {
     "copySuccess": MessageLookupByLibrary.simpleMessage("복사 성공"),
     "core": MessageLookupByLibrary.simpleMessage("코어"),
     "coreActiveSection": MessageLookupByLibrary.simpleMessage("Active Core"),
+    "coreCapabilityMatrix": MessageLookupByLibrary.simpleMessage(
+      "멀티 코어 기능 매트릭스",
+    ),
+    "coreCapabilityMatrixDesc": MessageLookupByLibrary.simpleMessage(
+      "5개 코어의 프로토콜, 전송, 라우팅, 누출 방지 및 플랫폼 지원 비교",
+    ),
     "coreCapabilityNotEffective": MessageLookupByLibrary.simpleMessage(
       "코어 권한 부여가 적용되지 않았습니다: 실행 중인 코어에 CAP_NET_ADMIN이 없어 TUN이 작동하지 않을 수 있습니다",
     ),
@@ -621,6 +627,31 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreManagement": MessageLookupByLibrary.simpleMessage("Core Management"),
     "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
       "Manage Mihomo / Mihomo Smart / sing-box / Xray-core switching & config mode",
+    ),
+    "coreMatrixCategoryAll": MessageLookupByLibrary.simpleMessage("전체"),
+    "coreMatrixCategoryPlatform": MessageLookupByLibrary.simpleMessage(
+      "플랫폼 및 보안",
+    ),
+    "coreMatrixCategoryProtocols": MessageLookupByLibrary.simpleMessage("프로토콜"),
+    "coreMatrixCategoryRouting": MessageLookupByLibrary.simpleMessage(
+      "라우팅 및 설정",
+    ),
+    "coreMatrixCategoryTransport": MessageLookupByLibrary.simpleMessage(
+      "보안 및 전송",
+    ),
+    "coreMatrixHonestBoundary": MessageLookupByLibrary.simpleMessage(
+      "정직한 경계 안내: 업스트림 네이티브 기능, VynBox 통합 자동 변환 범위 및 실기기 검증 대기 항목을 명확히 구분합니다.",
+    ),
+    "coreMatrixStatusExperimental": MessageLookupByLibrary.simpleMessage("실험적"),
+    "coreMatrixStatusLimited": MessageLookupByLibrary.simpleMessage("제한적"),
+    "coreMatrixStatusNativeOnly": MessageLookupByLibrary.simpleMessage(
+      "네이티브 JSON",
+    ),
+    "coreMatrixStatusSupported": MessageLookupByLibrary.simpleMessage("지원"),
+    "coreMatrixStatusUnsupported": MessageLookupByLibrary.simpleMessage("미지원"),
+    "coreMatrixStatusVariant": MessageLookupByLibrary.simpleMessage("파생 지원"),
+    "coreMatrixTapRowHint": MessageLookupByLibrary.simpleMessage(
+      "항목을 탭하여 5개 코어의 상세 설명을 확인하세요",
     ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "코어가 nosuid로 마운트된 파일 시스템에 있어 파일 capability와 setuid가 적용되지 않습니다",

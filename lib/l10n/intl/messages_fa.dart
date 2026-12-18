@@ -669,6 +669,12 @@ class MessageLookup extends MessageLookupByLibrary {
     "copySuccess": MessageLookupByLibrary.simpleMessage("با موفقیت کپی شد"),
     "core": MessageLookupByLibrary.simpleMessage("هسته"),
     "coreActiveSection": MessageLookupByLibrary.simpleMessage("Active Core"),
+    "coreCapabilityMatrix": MessageLookupByLibrary.simpleMessage(
+      "ماتریس قابلیت‌های چند هسته‌ای",
+    ),
+    "coreCapabilityMatrixDesc": MessageLookupByLibrary.simpleMessage(
+      "مقایسه پروتکل‌ها، انتقال، مسیریابی، جلوگیری از نشت و پشتیبانی پلتفرم در ۵ هسته",
+    ),
     "coreCapabilityNotEffective": MessageLookupByLibrary.simpleMessage(
       "مجوز هسته اعمال نشد: هسته در حال اجرا CAP_NET_ADMIN ندارد و TUN ممکن است کار نکند",
     ),
@@ -724,6 +730,39 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreManagement": MessageLookupByLibrary.simpleMessage("Core Management"),
     "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
       "Manage Mihomo / Mihomo Smart / sing-box / Xray-core switching & config mode",
+    ),
+    "coreMatrixCategoryAll": MessageLookupByLibrary.simpleMessage("همه"),
+    "coreMatrixCategoryPlatform": MessageLookupByLibrary.simpleMessage(
+      "پلتفرم و ایمنی",
+    ),
+    "coreMatrixCategoryProtocols": MessageLookupByLibrary.simpleMessage(
+      "پروتکل‌ها",
+    ),
+    "coreMatrixCategoryRouting": MessageLookupByLibrary.simpleMessage(
+      "مسیریابی و پیکربندی",
+    ),
+    "coreMatrixCategoryTransport": MessageLookupByLibrary.simpleMessage(
+      "امنیت و انتقال",
+    ),
+    "coreMatrixHonestBoundary": MessageLookupByLibrary.simpleMessage(
+      "شفافیت فنی: میان قابلیت بومی هسته، تبدیل خودکار VynBox و موارد در انتظار تست دستگاه واقعی تفکیک دقیق قائل می‌شود.",
+    ),
+    "coreMatrixStatusExperimental": MessageLookupByLibrary.simpleMessage(
+      "آزمایشی",
+    ),
+    "coreMatrixStatusLimited": MessageLookupByLibrary.simpleMessage("محدود"),
+    "coreMatrixStatusNativeOnly": MessageLookupByLibrary.simpleMessage(
+      "فقط JSON بومی",
+    ),
+    "coreMatrixStatusSupported": MessageLookupByLibrary.simpleMessage(
+      "پشتیبانی‌شده",
+    ),
+    "coreMatrixStatusUnsupported": MessageLookupByLibrary.simpleMessage(
+      "پشتیبانی‌نشده",
+    ),
+    "coreMatrixStatusVariant": MessageLookupByLibrary.simpleMessage("زیرشاخه"),
+    "coreMatrixTapRowHint": MessageLookupByLibrary.simpleMessage(
+      "برای مشاهده جزئیات هر ۵ هسته روی هر ردیف ضربه بزنید",
     ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "هسته روی سیستم فایلی با گزینه nosuid قرار دارد، بنابراین قابلیت‌های فایل و setuid اعمال نمی‌شوند",

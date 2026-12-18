@@ -1565,5 +1565,20 @@
   "coreConfigModeNative": "内核原生配置模式",
   "coreImportNativeConfig": "绑定原生配置文件 (JSON)",
   "coreImportNativeConfigDesc": "原生配置模式下直接加载并校验 sing-box / Xray-core 原生 JSON",
-  "coreOptionalBadge": "可选独立内核"
+  "coreOptionalBadge": "可选独立内核",
+  "coreCapabilityMatrix": "多内核能力矩阵",
+  "coreCapabilityMatrixDesc": "查看五大内核在协议、传输、路由、防泄漏与跨平台的完整能力对比",
+  "coreMatrixCategoryAll": "全部维度",
+  "coreMatrixCategoryProtocols": "协议与隧道",
+  "coreMatrixCategoryTransport": "安全与传输",
+  "coreMatrixCategoryRouting": "路由与配置",
+  "coreMatrixCategoryPlatform": "平台与治理",
+  "coreMatrixStatusSupported": "支持",
+  "coreMatrixStatusVariant": "变体支持",
+  "coreMatrixStatusNativeOnly": "原生模式",
+  "coreMatrixStatusLimited": "受限",
+  "coreMatrixStatusUnsupported": "不支持",
+  "coreMatrixStatusExperimental": "实验",
+  "coreMatrixTapRowHint": "点击任意能力项查看五大内核的逐项说明",
+  "coreMatrixHonestBoundary": "诚实边界说明：严格区分上游原生能力、VynBox 统一自动转换能力与待真机实测边界，不虚报未验证功能。"
 }

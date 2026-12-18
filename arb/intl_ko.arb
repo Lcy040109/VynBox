@@ -1565,5 +1565,20 @@
   "coreConfigModeNative": "Native Core Config",
   "coreImportNativeConfig": "Attach Native Config (JSON)",
   "coreImportNativeConfigDesc": "Load and validate native JSON directly for sing-box / Xray-core",
-  "coreOptionalBadge": "Optional Core"
+  "coreOptionalBadge": "Optional Core",
+  "coreCapabilityMatrix": "멀티 코어 기능 매트릭스",
+  "coreCapabilityMatrixDesc": "5개 코어의 프로토콜, 전송, 라우팅, 누출 방지 및 플랫폼 지원 비교",
+  "coreMatrixCategoryAll": "전체",
+  "coreMatrixCategoryProtocols": "프로토콜",
+  "coreMatrixCategoryTransport": "보안 및 전송",
+  "coreMatrixCategoryRouting": "라우팅 및 설정",
+  "coreMatrixCategoryPlatform": "플랫폼 및 보안",
+  "coreMatrixStatusSupported": "지원",
+  "coreMatrixStatusVariant": "파생 지원",
+  "coreMatrixStatusNativeOnly": "네이티브 JSON",
+  "coreMatrixStatusLimited": "제한적",
+  "coreMatrixStatusUnsupported": "미지원",
+  "coreMatrixStatusExperimental": "실험적",
+  "coreMatrixTapRowHint": "항목을 탭하여 5개 코어의 상세 설명을 확인하세요",
+  "coreMatrixHonestBoundary": "정직한 경계 안내: 업스트림 네이티브 기능, VynBox 통합 자동 변환 범위 및 실기기 검증 대기 항목을 명확히 구분합니다."
 }

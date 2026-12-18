@@ -1,0 +1,129 @@
+/* VynBox UI Design System Tokens (inherited from Bettbox v1.20.4 + VynBox extensions)
+ * Shared cross-platform schema: vynbox.theme.v1
+ * Zero external CDN dependencies — optimized for OpenWrt low-RAM routers.
+ */
+
+:root {
+  --vx-page: #f1f3f5;
+  --vx-surface: #f8f9fa;
+  --vx-card: #fcfcfd;
+  --vx-card-elevated: #ffffff;
+  --vx-section: #ffffff;
+  --vx-fg: #181a1f;
+  --vx-fg-muted: #5c6370;
+  --vx-outline: rgba(24, 26, 31, 0.14);
+  --vx-outline-subtle: rgba(24, 26, 31, 0.08);
+  --vx-primary: #1f6feb;
+  --vx-accent: #0ea5e9;
+  --vx-on-primary: #ffffff;
+  --vx-primary-container: color-mix(in srgb, var(--vx-primary) 14%, var(--vx-card));
+  --vx-on-primary-container: color-mix(in srgb, var(--vx-primary) 88%, #000000);
+  --vx-ok: #15803d;
+  --vx-ok-bg: rgba(22, 163, 74, 0.14);
+  --vx-warn: #b45309;
+  --vx-warn-bg: rgba(217, 119, 6, 0.15);
+  --vx-err: #b91c1c;
+  --vx-err-bg: rgba(220, 38, 38, 0.13);
+  --vx-exp: #6d28d9;
+  --vx-exp-bg: rgba(124, 58, 237, 0.13);
+
+  --vx-radius-card: 24px;
+  --vx-radius-section: 18px;
+  --vx-radius-fab: 20px;
+  --vx-radius-control: 14px;
+  --vx-radius-pill: 999px;
+  --vx-card-gap: 14px;
+  --vx-card-opacity: 1;
+  --vx-pad-card: 16px;
+
+  --vx-shadow-card: 0 0.5px 0 rgba(0, 0, 0, 0.05), 0 2px 4px rgba(0, 0, 0, 0.04), 0 10px 26px -6px rgba(0, 0, 0, 0.08);
+  --vx-shadow-subtle: 0 1.5px 3px rgba(0, 0, 0, 0.055);
+  --vx-press-down: 100ms;
+  --vx-press-up: 260ms;
+  --vx-anim-scale: 1;
+  --vx-font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+  --vx-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root[data-appearance="system"] {
+    --vx-page: #121316;
+    --vx-surface: #181a1f;
+    --vx-card: #1f2127;
+    --vx-card-elevated: #252830;
+    --vx-section: #1d1f25;
+    --vx-fg: #eef1f6;
+    --vx-fg-muted: #98a2b3;
+    --vx-outline: rgba(255, 255, 255, 0.14);
+    --vx-outline-subtle: rgba(255, 255, 255, 0.08);
+    --vx-on-primary-container: color-mix(in srgb, var(--vx-primary) 55%, #ffffff);
+    --vx-ok: #4ade80;
+    --vx-warn: #fbbf24;
+    --vx-err: #f87171;
+    --vx-exp: #c084fc;
+    --vx-shadow-card: 0 1px 0 rgba(0, 0, 0, 0.5), 0 8px 22px -6px rgba(0, 0, 0, 0.5);
+    --vx-shadow-subtle: 0 1.5px 3.5px rgba(0, 0, 0, 0.25);
+  }
+}
+
+:root[data-appearance="dark"] {
+  --vx-page: #121316;
+  --vx-surface: #181a1f;
+  --vx-card: #1f2127;
+  --vx-card-elevated: #252830;
+  --vx-section: #1d1f25;
+  --vx-fg: #eef1f6;
+  --vx-fg-muted: #98a2b3;
+  --vx-outline: rgba(255, 255, 255, 0.14);
+  --vx-outline-subtle: rgba(255, 255, 255, 0.08);
+  --vx-on-primary-container: color-mix(in srgb, var(--vx-primary) 55%, #ffffff);
+  --vx-ok: #4ade80;
+  --vx-warn: #fbbf24;
+  --vx-err: #f87171;
+  --vx-exp: #c084fc;
+  --vx-shadow-card: 0 1px 0 rgba(0, 0, 0, 0.5), 0 8px 22px -6px rgba(0, 0, 0, 0.5);
+  --vx-shadow-subtle: 0 1.5px 3.5px rgba(0, 0, 0, 0.25);
+}
+
+:root[data-appearance="pure-black"] {
+  --vx-page: #000000;
+  --vx-surface: #08090b;
+  --vx-card: #101216;
+  --vx-card-elevated: #161920;
+  --vx-section: #0d0f13;
+  --vx-fg: #f4f6fa;
+  --vx-fg-muted: #9ca3af;
+  --vx-outline: rgba(255, 255, 255, 0.16);
+  --vx-outline-subtle: rgba(255, 255, 255, 0.09);
+  --vx-on-primary-container: color-mix(in srgb, var(--vx-primary) 62%, #ffffff);
+  --vx-ok: #4ade80;
+  --vx-warn: #fbbf24;
+  --vx-err: #f87171;
+  --vx-exp: #c084fc;
+  --vx-shadow-card: none;
+  --vx-shadow-subtle: none;
+}
+
+:root[data-density="compact"] {
+  --vx-pad-card: 12px;
+  --vx-card-gap: 10px;
+}
+
+:root[data-density="low-resource"],
+:root[data-shadow="false"] {
+  --vx-shadow-card: none;
+  --vx-shadow-subtle: none;
+}
+
+:root[data-animations="false"],
+:root[data-density="low-resource"] {
+  --vx-press-down: 0ms;
+  --vx-press-up: 0ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --vx-press-down: 0ms;
+    --vx-press-up: 0ms;
+  }
+}

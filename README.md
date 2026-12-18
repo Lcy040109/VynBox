@@ -14,7 +14,7 @@
 [![Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20Windows%20%7C%20OpenWrt-333333?style=flat-square)](https://github.com/Lcy040109/VynBox/releases)
 [![Cores](https://img.shields.io/badge/Cores-Mihomo%20%7C%20Smart%20%7C%20sing--box%20%7C%20Xray-000000?style=flat-square)](#核心架构与内核矩阵)
 
-[立即下载 Releases](https://github.com/Lcy040109/VynBox/releases) · [内核能力矩阵](#核心架构与内核矩阵) · [全格式通用订阅](#全格式通用订阅导入) · [OpenWrt 路由组件](#openwrt-轻量路由组件) · [安全边界与合规](#安全设计与诚实边界)
+[立即下载 Releases](https://github.com/Lcy040109/VynBox/releases) · [完整能力矩阵](./docs/CORE_COMPATIBILITY_MATRIX.md) · [全格式通用订阅](#全格式通用订阅导入) · [OpenWrt 路由组件](#openwrt-轻量路由组件) · [安全边界与合规](#安全设计与诚实边界)
 
 </div>
 
@@ -42,6 +42,8 @@
 | **Xray-core** | `XTLS/Xray-core` | `v26.11.9` | MPL-2.0 | 随 APK 原生集成 | 独立按需导入/管理 | 专业协议引擎，支持 VLESS / REALITY / XHTTP / gRPC / WS / Trojan |
 | **Concord** | `concord-net/concord` | `v0.1.0+3` | GPL-3.0-or-later | 阶段六实验规划 | 阶段六实验规划 | Rust 架构实验内核，当前在管理页以只读方式诚实标注，不干扰主程序 |
 
+> **完整分层对比**：查看协议、安全层、传输层、策略组、防泄漏门禁与跨平台实测边界的逐项明细，请阅读 [**多内核能力与兼容矩阵（CORE_COMPATIBILITY_MATRIX.md）**](./docs/CORE_COMPATIBILITY_MATRIX.md)（App 内「更多 → 内核管理中心 → 多内核能力矩阵」亦可随时离线查阅）。
+>
 > **Android 单 VPN 安全架构**：同一时间仅由内置网络层唯一持有系统 `VpnService` 与 TUN 文件描述符；切至 Smart / sing-box / Xray 时，后端仅运行经 PackageManager 安装且通过 SHA-256 校验的原生库，通过随机本机回环认证端口安全协同，**不要求 Root、不关闭 SELinux、不执行应用可写目录动态代码**。
 
 ---

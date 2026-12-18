@@ -4,6 +4,7 @@ import 'package:bett_box/common/common.dart';
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/providers/core_manager.dart';
 import 'package:bett_box/state.dart';
+import 'package:bett_box/views/core_capability_matrix.dart';
 import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -196,6 +197,18 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
         .resetToBundledDefault();
     if (!mounted) return;
     globalState.showNotifier(result.message);
+  }
+
+  void _openCapabilityMatrix(BuildContext context) {
+    showExtend(
+      context,
+      props: const ExtendProps(forceFull: true),
+      builder: (_, type) => AdaptiveSheetScaffold(
+        type: type,
+        title: appLocalizations.coreCapabilityMatrix,
+        body: const CoreCapabilityMatrixView(),
+      ),
+    );
   }
 
   void _showCapabilityDetail(CoreCapability cap) {
@@ -408,6 +421,13 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
         title: Text(appLocalizations.coreCheckCompatibility),
         subtitle: Text(appLocalizations.coreCheckCompatibilityDesc),
         onTap: state.isBusy ? null : () => unawaited(_handleCompatibilityCheck()),
+      ),
+      ListItem(
+        leading: const AppIcon(Icons.grid_view_outlined),
+        title: Text(appLocalizations.coreCapabilityMatrix),
+        subtitle: Text(appLocalizations.coreCapabilityMatrixDesc),
+        trailing: const AppIcon(Icons.chevron_right),
+        onTap: () => _openCapabilityMatrix(context),
       ),
       if (state.configMode == CoreConfigMode.native) ...[
         for (final kind in const [CoreKind.singBox, CoreKind.xray])

@@ -1,0 +1,102 @@
+# VynBox 多内核能力与兼容矩阵（Core Compatibility Matrix）
+
+> **权威口径声明**：本矩阵基于 **VynBox v1.0.3+** 实际源码（`lib/cores/core_registry.dart`、`lib/cores/config_adapter.dart`、`lib/cores/node_translation.dart`、`lib/cores/subscription_converter.dart`）及各内核官方仓库核验结果编写。严格区分**「上游内核原生能力」**、**「VynBox 统一配置自动转换能力」**与**「待真机实测边界」**，不虚构任何未实现或未验证的兼容声明。
+
+---
+
+## 图例说明
+
+| 标记 | 含义 |
+| :--- | :--- |
+| **支持** | 上游原生支持，且在 VynBox 对应模式中已完整打通 |
+| **变体支持** | 继承 Mihomo 协议栈能力（属于 Mihomo 衍生变体，非独立协议体系） |
+| **原生模式** | 目标内核原生支持，但统一 YAML 自动转换暂未映射；请切换至「内核原生配置模式」加载原生 JSON |
+| **部分 / 受限** | 仅支持特定子集，或存在明确的平台/安全边界限制（见备注） |
+| **不支持** | 上游不支持或被安全门禁显式阻断，VynBox 会明确告警/拒绝，绝不静默丢弃 |
+| **实验 / 待测** | 尚未正式集成（阶段六），或受限于无实体真机/外网节点而尚未完成实机验收 |
+
+---
+
+## 1. 五大内核基础信息与集成定位
+
+| 维度 | Mihomo（普通版） | Mihomo Smart | sing-box | Xray-core | Concord（实验） |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **官方仓库** | `MetaCubeX/mihomo` | `vernesong/mihomo` | `SagerNet/sing-box` | `XTLS/Xray-core` | `concord-net/concord` |
+| **核验版本** | `v1.19.35`（稳定版） | `alpha-smart-1348c4d`（Prerelease） | `v1.14.9`（稳定版） | `v26.11.9`（稳定版） | `v0.1.0+3`（早期实验） |
+| **开源许可证** | GPL-3.0 | GPL-3.0 | GPL-3.0-or-later | MPL-2.0（进程/文件级边界隔离） | GPL-3.0-or-later |
+| **VynBox 定位** | **默认内置主内核**（开箱即用） | 可选 Mihomo 衍生变体 | 可选全协议高级路由内核 | 可选专业协议内核 | 阶段六实验研究（当前只读） |
+| **可切换状态** | 默认激活 | 支持切换 | 支持切换 | 支持切换 | **只读不可激活** |
+
+---
+
+## 2. 代理协议与隧道支持矩阵
+
+| 分类 | 协议 / 隧道 | Mihomo v1.19.35 | Mihomo Smart | sing-box v1.14.9 | Xray-core v26.11.9 | Concord（实验） |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 代理协议 | **SOCKS4 / SOCKS5** | 支持（SOCKS5） | 变体支持 | 支持（统一转换支持 SOCKS5，不含 TLS） | 支持（统一转换支持 SOCKS5，不含 TLS） | 待实测 |
+| 代理协议 | **HTTP / HTTPS Proxy** | 支持 | 变体支持 | 支持（统一转换支持 HTTP 与 HTTPS） | 部分支持（统一转换仅明文 HTTP，拒绝 TLS 降级） | 待实测 |
+| 代理协议 | **Shadowsocks** | 支持（含 SIP003） | 变体支持 | 支持（统一转换支持无 `plugin` 节点） | 支持（统一转换支持无 `plugin` 节点） | 待实测 |
+| 代理协议 | **Shadowsocks 2022** | 支持 | 变体支持 | 支持 | 支持 | 待实测 |
+| 代理协议 | **VMess** | 支持 | 变体支持 | 支持（统一转换含 TLS/WS/gRPC/HTTPUpgrade/H2） | 支持（统一转换含 TLS/WS/gRPC/HTTPUpgrade/XHTTP） | 待实测 |
+| 代理协议 | **VLESS** | 支持（含 Vision/REALITY） | 变体支持 | 支持（统一转换含 flow/REALITY/uTLS） | 支持（核心优势：Vision/REALITY/XHTTP） | 待实测 |
+| 代理协议 | **Trojan** | 支持 | 变体支持 | 支持（强制 TLS，含 WS/gRPC/H2） | 支持（强制 TLS，含 WS/gRPC/XHTTP） | 待实测 |
+| QUIC 协议 | **Hysteria2** | 支持（含 salamander） | 变体支持 | 支持（统一转换支持 password/obfs/TLS） | **不支持**（原生不支持，统一转换显式跳过并告警） | 待实测 |
+| QUIC 协议 | **TUIC** | 支持（TUIC v5） | 变体支持 | 支持（统一转换支持 uuid/congestion/udp_relay） | **不支持**（原生不支持，统一转换显式跳过并告警） | 待实测 |
+| 隧道协议 | **WireGuard** | 支持 | 变体支持 | 原生模式（内核支持，统一转换暂未自动映射） | 原生模式（内核支持，统一转换暂未自动映射） | 待实测 |
+| 扩展协议 | **AnyTLS** | 支持（以版本实测为准） | 变体支持 | 原生模式 | **不支持** | 待实测 |
+| 扩展协议 | **Mieru** | 支持（`go.mod` 含 `mieru/v3`） | 变体支持 | **不支持**（原生） | **不支持** | 待实测 |
+| 扩展协议 | **SSH Proxy** | 支持（`go.mod` 含 `ssh`） | 变体支持 | 原生模式 | **不支持** | 待实测 |
+| 扩展协议 | **NaiveProxy** | **不支持**（原生） | **不支持** | 受限（需上游特殊编译标签，默认官方包不含） | **不支持** | 待实测 |
+
+---
+
+## 3. 安全层与传输层矩阵
+
+| 分类 | 能力项 | Mihomo v1.19.35 | Mihomo Smart | sing-box v1.14.9 | Xray-core v26.11.9 | Concord（实验） |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| 安全层 | **TLS & uTLS (`client-fingerprint`)** | 支持 | 变体支持 | 支持（自动映射 `utls` / `alpn` / `server_name`） | 支持（自动映射 `tlsSettings.fingerprint`） | 待实测 |
+| 安全层 | **REALITY** | 支持 | 变体支持 | 支持（自动启用 `utls` + `reality`） | 支持（原厂协议，统一/原生全支持） | 待实测 |
+| 安全防降级 | **服务端证书固定 (`fingerprint`)** | 支持（SHA-256 证书固定） | 变体支持 | 受限（防误转拦截：拒绝误译为 uTLS 指纹） | 受限（防误转拦截：拒绝误译为 uTLS 指纹） | 待实测 |
+| 传输层 | **WebSocket / gRPC / HTTPUpgrade** | 支持 | 变体支持 | 支持（统一转换全支持，另支持 H2） | 支持（统一转换支持 WS/gRPC/HTTPUpgrade） | 待实测 |
+| 传输层 | **XHTTP (SplitHTTP)** | 待实测 | 待实测 | **不支持**（统一转换显式跳过） | **支持**（统一转换与原生模式全支持） | 不支持 |
+| 传输层 | **UDP / QUIC 转发** | 支持（桌面与 Android TUN） | 受限（桌面支持；Android 外部后端阻断无域名策略 UDP） | 受限（桌面支持；Android 外部后端阻断无域名策略 UDP） | 受限（桌面支持；Android 外部后端阻断无域名策略 UDP） | 待实测 |
+
+---
+
+## 4. 路由、策略组、订阅与配置模式矩阵
+
+| 维度 | Mihomo v1.19.35 | Mihomo Smart | sing-box v1.14.9 | Xray-core v26.11.9 | Concord（实验） |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **统一配置模式（YAML 自动适配）** | 原生执行 Clash YAML | 原生执行 Clash YAML（强制离线 `geodata-mode: false`） | 自动转 v1.14+ JSON（含 `MATCH,REJECT` 显式阻断） | 自动转 v26.x JSON（含 `blackhole` 拦截） | 未开放 |
+| **内核原生配置模式** | Clash YAML | Clash YAML（含 Smart 参数） | 直接绑定原生 JSON + `sing-box check -c` 预检 | 直接绑定原生 JSON + `xray run -test -c` 预检 | 未开放 |
+| **多格式通用订阅导入** | 支持（Clash / Base64 / URI / sing-box & Xray JSON） | 支持（共用统一导入转换器） | 支持（自动转统一或直接原生绑定） | 支持（自动转统一或直接原生绑定） | 未开放 |
+| **Smart 策略组（LightGBM）** | **不支持**（预检拦截并提示切 Smart） | **独有支持** | **不支持** | **不支持** | **不支持** |
+| **基础策略组（Select / URLTest / Fallback / LB）** | 完整支持 | 变体支持 + Smart | 兼容映射（支持多组穿透与主选节点保序） | 基础映射（复杂策略组建议使用原生配置） | 待实测 |
+| **Rule Providers / 外部规则集** | 完整支持 | 支持（自动同步内置 Mihomo 缓存的 `ruleset/`/`providers/`） | 安全降级检查（内联规则转换；丢弃 `REJECT` 若会漏入 `DIRECT` 直接拦截） | 安全降级检查（同左；完整规则集请用原生 JSON） | 待实测 |
+| **无 `no-resolve` 的 IP 拒绝规则** | 原生支持 | 变体支持 | **防绕过硬拦截**（防止域名解析后绕过 IP 拒绝） | **防绕过硬拦截**（防止域名解析后绕过 IP 拒绝） | 待实测 |
+| **链式代理** | 支持节点级 `dialer-proxy`（拒绝旧 `relay` 组） | 变体支持（阶段五做可视化编辑器） | 原生模式支持 `detour`（统一转换暂跳过 `dialer-proxy` 节点） | 原生模式支持 `dialerProxy`（统一转换暂跳过 `dialer-proxy` 节点） | 待实测 |
+
+---
+
+## 5. 跨平台运行架构与内核治理矩阵
+
+| 维度 | Mihomo v1.19.35 | Mihomo Smart | sing-box v1.14.9 | Xray-core v26.11.9 | Concord（实验） |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Android ARM64 集成** | 内建 FFI/JNI + 唯一 `VpnService` TUN 持有者 | 随正式签名 APK 内置 `libsmart.so`（16 KB 对齐） | 随 APK 内置 `libsingbox.so`（**上游 4 KB 页对齐，16 KB 页设备自动隐藏**） | 随正式签名 APK 内置 `libxray.so`（16 KB 对齐） | 无官方 Android 预编译资产 |
+| **Windows AMD64 集成** | 内置 `VynBoxCore.exe` + IPC + Helper 服务 | 可选独立二进制导入/替换 + SHA-256 校验 | `ExternalCoreRunner` 白名单独立进程 + 回环端口探测 | `ExternalCoreRunner` 白名单独立进程 + 回环端口探测 | 阶段六评估 |
+| **OpenWrt（ARM64 / AMD64）** | 已构建交付轻量守护进程与内嵌 Web 面板 | 按需替换 | 后续规划 | 后续规划 | 不支持 |
+| **版本锁定 / SHA-256 / 历史回滚** | 支持（桌面独立回滚；Android 随签名 APK 更新） | 支持（桌面独立管理；Android 遵循 W^X 随 APK 更新） | 支持（桌面独立管理；Android 随 APK 更新并校验哈希） | 支持（同左） | 只读锁定 |
+| **切换防争抢与失败恢复** | 单主核接管，绝不虚报已连接 | 切换期阻断新连接与 DNS，失败回滚并透传脱敏预检错误 | 切换前强制 `check` 预检 + 端口握手认证 + 退出清子进程 | 切换前强制 `-test` 预检 + 端口握手认证 + 退出清子进程 | 未启用 |
+
+---
+
+## 6. 当前真实测试边界（诚实声明）
+
+- **已在本机实测通过**：
+  - 全工程 `dart analyze` 零问题；
+  - 单元、组件、协议转换与安全回归测试通过（涵盖多策略组解析、防 `REJECT -> DIRECT` 泄漏、无 `no-resolve` IP 拒绝拦截、TLS 防降级、证书固定防误转、免责声明输入确认、多格式订阅转换与 Smart 离线 `geoip.metadb` 预检）；
+  - 真实官方二进制本地预检、本机回环代理转发与 `REJECT` 零泄漏验证（`Mihomo`、`Mihomo Smart`、`sing-box v1.14.9`、`Xray-core v26.11.9`）；
+  - Android ARM64 APK 正式发布签名（`CN=VynBox` RSA-4096 v2）、16 KB `zipalign` 与内置四核 ELF 校验，以及 OpenWrt ARM64/AMD64 静态 ELF 校验。
+- **明确尚未完成验证（不得以回环测试替代）**：
+  - Android 实体机四内核真实外网代理连通、Wi-Fi / 4G / 5G 网络切换、锁屏/后台长期运行、VPN 权限撤销与真机 DNS/IPv6 防泄漏观测；
+  - Windows 实体桌面图形化安装、系统代理接管与外网实测（本地无 VS C++ 工具链，原生宿主外壳暂复用已验 CI 基线）。
