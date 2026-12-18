@@ -167,6 +167,37 @@ class ExternalCoreRunner {
     );
   }
 
+  /// Extracts the real error/fatal line from core precheck output while ignoring
+  /// trailing bare `configuration file ... test failed` summary lines.
+  static String extractDiagnosticSummary(String output) {
+    final lines = output
+        .split('\n')
+        .map((l) => l.trim())
+        .where((l) => l.isNotEmpty)
+        .toList();
+    if (lines.isEmpty) return '';
+    final errors = <String>[];
+    String? summary;
+    for (final line in lines) {
+      final lower = line.toLowerCase();
+      if (lower.contains('configuration file') && lower.contains('test failed')) {
+        summary = line;
+        continue;
+      }
+      if (lower.contains('error') ||
+          lower.contains('fatal') ||
+          lower.contains('panic') ||
+          lower.contains('invalid') ||
+          lower.contains('failed')) {
+        if (!errors.contains(line) && errors.length < 3) {
+          errors.add(line);
+        }
+      }
+    }
+    if (errors.isNotEmpty) return errors.join(' | ');
+    return summary ?? lines.last;
+  }
+
   /// Validates config, stops any prior external core, starts the target core,
   /// and waits for [expectedListenPort] to accept TCP connections on loopback.
   /// If startup fails, cleans up the process before throwing (zero orphan processes).
@@ -188,8 +219,10 @@ class ExternalCoreRunner {
       workDir: workDir,
     );
     if (!check.valid) {
+      final detail = extractDiagnosticSummary(check.output);
       throw StateError(
-        '${kind.displayName} config pre-flight check failed (exit ${check.exitCode})',
+        '${kind.displayName} config pre-flight check failed (exit ${check.exitCode}, source: ${File(configPath).uri.pathSegments.last})'
+        '${detail.isNotEmpty ? ': $detail' : ''}',
       );
     }
 
@@ -333,11 +366,12 @@ class ExternalCoreRunner {
         workDir: workDir,
       );
       if (!check.valid) {
+        final detail = extractDiagnosticSummary(check.output);
         return ExternalReloadResult(
           ExternalReloadOutcome.rolledBack,
           error:
-              '${kind.displayName} 配置预检失败（exit ${check.exitCode}）'
-              '${check.output.isNotEmpty ? '：${check.output.split('\n').first}' : ''}',
+              '${kind.displayName} 配置预检失败（exit ${check.exitCode}，来源：${File(configPath).uri.pathSegments.last}）'
+              '${detail.isNotEmpty ? '：$detail' : ''}',
         );
       }
     } finally {
