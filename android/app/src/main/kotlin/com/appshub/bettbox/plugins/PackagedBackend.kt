@@ -97,7 +97,20 @@ object PackagedBackend {
         check(!alive(proc))
     }
 
+    private fun syncGeoAssets() {
+        val sources = listOf(app.filesDir, File(app.filesDir.parentFile, "app_flutter"))
+        val names = listOf("geoip.metadb", "GeoIP.dat", "GeoSite.dat", "ASN.mmdb", "Country.mmdb")
+        for (name in names) {
+            val dst = File(dir, name)
+            val src = sources.map { File(it, name) }.firstOrNull { it.isFile && it.length() > 0 } ?: continue
+            if (!dst.exists() || dst.length() != src.length() || dst.lastModified() < src.lastModified()) {
+                runCatching { src.copyTo(dst, overwrite = true) }
+            }
+        }
+    }
+
     private fun prepare(kind: String, source: String): Plan {
+        if (kind == "mihomo-smart") syncGeoAssets()
         val key = UUID.randomUUID().toString()
         val port = ServerSocket().use {
             it.bind(InetSocketAddress("127.0.0.1", 0))
@@ -116,8 +129,14 @@ object PackagedBackend {
                 config.put("inbounds", JSONArray().put(JSONObject().put("protocol","socks")
                     .put("tag","socks-in").put("listen","127.0.0.1").put("port",port).put("settings",settings)))
             }
-            "mihomo-smart" -> config.put("socks-port",port).put("allow-lan",false)
-                .put("authentication",JSONArray().put("vyn:$key"))
+            "mihomo-smart" -> {
+                for (drop in listOf("port", "mixed-port", "redir-port", "tproxy-port", "listeners", "tun", "external-controller", "external-controller-tls", "external-controller-unix", "external-ui", "secret", "bind-address")) {
+                    config.remove(drop)
+                }
+                config.optJSONObject("dns")?.remove("listen")
+                config.put("socks-port",port).put("allow-lan",false)
+                    .put("authentication",JSONArray().put("vyn:$key"))
+            }
             else -> error("Unknown core")
         }
         val file = File(dir, if (current?.file?.name == "a.json") "b.json" else "a.json")
@@ -208,7 +227,7 @@ object PackagedBackend {
         try {
             if (running) { check(Core.setBackend(-1,"")); stop() }
             selected = kind
-            if (running && changedOwner) rebind()
+            if (running && (changedOwner || recoveryFailed)) rebind()
             if (running && next != null) launch(next)
             if (!running && next != null) check(Core.setBackend(-1,""))
             if (next == null) check(Core.setBackend(0,""))
@@ -222,7 +241,7 @@ object PackagedBackend {
                 stop()
                 if (saved != null) file.writeText(saved)
                 check(prefs.edit().putString("kind",old).commit())
-                if (running && changedOwner) rebind()
+                if (running && (changedOwner || recoveryFailed)) rebind()
                 if (running && old != DEFAULT) launch(requireNotNull(previous))
                 if (old == DEFAULT) check(Core.setBackend(0,""))
                 recoveryFailed = false

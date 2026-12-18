@@ -456,13 +456,10 @@ class CoreRegistry {
 }
 
 CoreCompatibilityReport _translationReport(ConfigTranslationResult result) {
-  final errors = [
-    ...result.errors,
-    if(result.unsupportedRules.isNotEmpty)
-      '有 ${result.unsupportedRules.length} 条规则无法保留，已阻止切换，请改用原生配置。',
-    if(result.unsupportedNodes.isNotEmpty)
-      '存在无法保留的节点，请使用原生配置。',
-  ];
-  return CoreCompatibilityReport(targetCore:result.targetCore,
-    compatible:result.success && errors.isEmpty,errors:errors,warnings:result.warnings);
+  return CoreCompatibilityReport(
+    targetCore: result.targetCore,
+    compatible: result.success && result.errors.isEmpty,
+    errors: result.errors,
+    warnings: result.warnings,
+  );
 }

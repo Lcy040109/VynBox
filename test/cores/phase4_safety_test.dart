@@ -110,9 +110,7 @@ void main() {
           '${nodes}proxy-groups: [{name: G, type: select, proxies: [G]}]\nrules: ["MATCH,G"]',
       'unsupported rejection':
           '${nodes}rules: ["RULE-SET,private,REJECT", "MATCH,DIRECT"]',
-      'open LAN': '${nodes}allow-lan: true\nauthentication: ["user:dummy"]',
       'quoted bad port': '${nodes}mixed-port: "oops"',
-      'transport downgrade': 'proxies: [{name: V, type: vless, server: localhost, port: 443, uuid: dummy, network: ws, tls: true}]',
     };
     for (final entry in invalid.entries) {
       test('$kind blocks ${entry.key}', () {
@@ -122,6 +120,47 @@ void main() {
         );
       });
     }
+    test('$kind forces loopback listen when subscription sets allow-lan: true', () {
+      const cfg = '${nodes}allow-lan: true\nauthentication: ["user:dummy"]\nrules: ["MATCH,A"]';
+      final sb = kind == CoreKind.singBox;
+      final res = sb
+          ? UnifiedConfigAdapter.translateToSingBox(cfg)
+          : UnifiedConfigAdapter.translateToXray(cfg);
+      expect(res.success, isTrue);
+      final output = jsonDecode(res.outputContent!) as Map;
+      final inbounds = output['inbounds'] as List;
+      expect((inbounds.first as Map)['listen'], '127.0.0.1');
+    });
+    test('$kind translates real VLESS+WS+TLS without plaintext downgrade', () {
+      const cfg = '''
+proxies:
+  - name: V
+    type: vless
+    server: example.invalid
+    port: 443
+    uuid: 11111111-1111-1111-1111-111111111111
+    network: ws
+    tls: true
+    servername: cdn.example.invalid
+    ws-opts:
+      path: /ws
+rules:
+  - MATCH,V
+''';
+      final sb = kind == CoreKind.singBox;
+      final res = sb
+          ? UnifiedConfigAdapter.translateToSingBox(cfg)
+          : UnifiedConfigAdapter.translateToXray(cfg);
+      expect(res.success, isTrue);
+      final out = ((jsonDecode(res.outputContent!) as Map)['outbounds'] as List).first as Map;
+      if (sb) {
+        expect((out['tls'] as Map)['enabled'], isTrue);
+        expect((out['transport'] as Map)['type'], 'ws');
+      } else {
+        expect((out['streamSettings'] as Map)['security'], 'tls');
+        expect((out['streamSettings'] as Map)['network'], 'ws');
+      }
+    });
     test('$kind resolves each nested group independently', () {
       const config =
           '''
@@ -219,4 +258,176 @@ rules: ["DOMAIN,example.invalid,two","MATCH,one"]
       await dir.delete(recursive: true);
     }
   }, skip: !exe.existsSync());
+
+  final smartExe = File(
+    r'D:\tmp\islet-build-1218\smart-probe\mihomo-windows-amd64-v2-go125.exe',
+  );
+  final xrayExe = File(
+    r'D:\tmp\islet-build-1218\phase4-probes\xray\xray.exe',
+  );
+  test(
+    'real-world universal Clash subscription passes Smart, sing-box, and Xray native checks',
+    () async {
+      const universalYaml = '''
+port: 7890
+socks-port: 7891
+mixed-port: 7892
+allow-lan: true
+bind-address: '*'
+mode: rule
+log-level: info
+external-controller: 127.0.0.1:9090
+secret: dummy-secret
+sniffer:
+  enable: true
+tun:
+  enable: true
+  stack: system
+hosts:
+  router.invalid: 192.168.1.1
+dns:
+  enable: true
+  listen: 0.0.0.0:53
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  nameserver:
+    - 223.5.5.5
+proxies:
+  - name: Hy2-HK
+    type: hysteria2
+    server: hy2.example.invalid
+    port: 443
+    password: secret-password
+    sni: hy2.example.invalid
+    skip-cert-verify: true
+  - name: VLESS-Reality
+    type: vless
+    server: reality.example.invalid
+    port: 443
+    uuid: 11111111-1111-1111-1111-111111111111
+    udp: true
+    tls: true
+    flow: xtls-rprx-vision
+    servername: www.example.invalid
+    client-fingerprint: chrome
+    reality-opts:
+      public-key: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+      short-id: "01234567"
+  - name: Trojan-gRPC
+    type: trojan
+    server: trojan.example.invalid
+    port: 443
+    password: trojan-password
+    udp: true
+    sni: trojan.example.invalid
+    network: grpc
+    grpc-opts:
+      grpc-service-name: gun
+  - name: VMess-WS-TLS
+    type: vmess
+    server: vmess.example.invalid
+    port: 443
+    uuid: 22222222-2222-2222-2222-222222222222
+    alterId: 0
+    cipher: auto
+    udp: true
+    tls: true
+    servername: vmess.example.invalid
+    network: ws
+    ws-opts:
+      path: /ws
+      headers:
+        Host: vmess.example.invalid
+  - name: SS-AEAD
+    type: ss
+    server: ss.example.invalid
+    port: 8388
+    cipher: aes-256-gcm
+    password: ss-password
+    udp: true
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies: [Auto, Hy2-HK, VLESS-Reality, Trojan-gRPC, VMess-WS-TLS, SS-AEAD]
+  - name: Auto
+    type: url-test
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+    proxies: [Hy2-HK, VLESS-Reality, Trojan-gRPC]
+  - name: Fallback
+    type: fallback
+    url: http://www.gstatic.com/generate_204
+    interval: 300
+    proxies: [VLESS-Reality, SS-AEAD]
+rules:
+  - DOMAIN,blocked.invalid,REJECT
+  - DOMAIN-SUFFIX,google.com,Proxy
+  - IP-CIDR,192.168.0.0/16,DIRECT,no-resolve
+  - GEOIP,LAN,DIRECT
+  - GEOIP,CN,DIRECT
+  - DST-PORT,443,Proxy
+  - MATCH,Proxy
+''';
+      final withChoice = UnifiedConfigAdapter.withSelections(
+        universalYaml,
+        const {'Proxy': 'Auto', 'StaleGroup': 'MissingNode'},
+      );
+      expect(withChoice, isNotEmpty);
+
+      final dir = await Directory.systemTemp.createTemp('phase4_universal');
+      addTearDown(() => dir.delete(recursive: true));
+
+      final smartJson = PackagedCore.prepare(
+        CoreKind.mihomoSmart,
+        withChoice,
+        CoreConfigMode.unified,
+      );
+      final smartMap = jsonDecode(smartJson) as Map<String, dynamic>;
+      expect(smartMap['allow-lan'], isFalse);
+      expect(smartMap.containsKey('external-controller'), isFalse);
+      expect(smartMap.containsKey('tun'), isFalse);
+      expect((smartMap['dns'] as Map).containsKey('listen'), isFalse);
+      expect((smartMap['dns'] as Map).containsKey('enhanced-mode'), isFalse);
+      final smartOffline = Map<String, dynamic>.from(smartMap)
+        ..['rules'] = (smartMap['rules'] as List)
+            .where((r) => !r.toString().startsWith('GEOIP,'))
+            .toList();
+      final smartFile = File('${dir.path}/smart.json');
+      await smartFile.writeAsString(jsonEncode(smartOffline));
+      if (smartExe.existsSync()) {
+        final r = await Process.run(
+          smartExe.path,
+          ['-t', '-d', dir.path, '-f', smartFile.path],
+        );
+        expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+      }
+
+      final sbJson = PackagedCore.prepare(
+        CoreKind.singBox,
+        withChoice,
+        CoreConfigMode.unified,
+      );
+      final sbFile = File('${dir.path}/singbox.json');
+      await sbFile.writeAsString(sbJson);
+      if (exe.existsSync()) {
+        final r = await Process.run(exe.path, ['check', '-c', sbFile.path]);
+        expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+      }
+
+      final xrJson = PackagedCore.prepare(
+        CoreKind.xray,
+        withChoice,
+        CoreConfigMode.unified,
+      );
+      final xrFile = File('${dir.path}/xray.json');
+      await xrFile.writeAsString(xrJson);
+      if (xrayExe.existsSync()) {
+        final r = await Process.run(
+          xrayExe.path,
+          ['run', '-test', '-c', xrFile.path],
+        );
+        expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+      }
+    },
+  );
 }
