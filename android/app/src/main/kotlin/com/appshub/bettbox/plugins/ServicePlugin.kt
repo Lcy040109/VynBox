@@ -79,7 +79,11 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         if (call.method == "selectPackagedCore") VpnPlugin.selectBackend(requireNotNull(kind), source)
                         PackagedBackend.inventory()
                     }.onSuccess { value -> mainHandler.post { result.success(value) } }
-                     .onFailure { mainHandler.post { result.error("BACKEND", "内核校验或启动失败，请检查配置与 VPN 状态。", null) } }
+                     .onFailure { err ->
+                        val msg = err.message?.trim()?.take(180)?.takeIf { it.isNotEmpty() }
+                            ?: "内核校验或启动失败，请检查配置与 VPN 状态。"
+                        mainHandler.post { result.error("BACKEND", msg, null) }
+                    }
                 }.start()
             }
             "startVpn" -> handleStartVpn(call, result)

@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:bett_box/cores/packaged_core.dart';
 import 'package:bett_box/providers/state.dart';
+import 'package:flutter/services.dart';
 
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
@@ -120,7 +121,11 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       return CoreSwitchResult(
         success: false,
         activeCore: state.activeCore,
-        message: e is FormatException ? e.message : '切换未完成，请检查配置、内核及 VPN 状态。',
+        message: e is FormatException
+            ? e.message
+            : (e is PlatformException && (e.message?.trim().isNotEmpty ?? false)
+                ? e.message!.trim()
+                : '切换未完成，请检查配置、内核及 VPN 状态。'),
       );
     }
   }
@@ -161,7 +166,9 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     } catch (e) {
       final msg = e is FormatException
           ? e.message
-          : '${target.displayName} 配置校验失败，请检查订阅或在内核管理中心切换内核。';
+          : (e is PlatformException && (e.message?.trim().isNotEmpty ?? false)
+              ? e.message!.trim()
+              : '${target.displayName} 配置校验失败，请检查订阅或在内核管理中心切换内核。');
       globalState.showNotifier(msg);
       await _sync(mgr);
       return false;
