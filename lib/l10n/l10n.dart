@@ -13679,6 +13679,76 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `VynBox Presets & Cross-Platform Themes`
+  String get vynboxThemePresets {
+    return Intl.message(
+      'VynBox Presets & Cross-Platform Themes',
+      name: 'vynboxThemePresets',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Export Theme JSON (vynbox.theme.v1)`
+  String get vynboxThemeExport {
+    return Intl.message(
+      'Export Theme JSON (vynbox.theme.v1)',
+      name: 'vynboxThemeExport',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Copy portable visual theme JSON for Android, Windows & OpenWrt (no credentials)`
+  String get vynboxThemeExportDesc {
+    return Intl.message(
+      'Copy portable visual theme JSON for Android, Windows & OpenWrt (no credentials)',
+      name: 'vynboxThemeExportDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Import Theme JSON`
+  String get vynboxThemeImport {
+    return Intl.message(
+      'Import Theme JSON',
+      name: 'vynboxThemeImport',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Validate & apply a vynbox.theme.v1 theme safely`
+  String get vynboxThemeImportDesc {
+    return Intl.message(
+      'Validate & apply a vynbox.theme.v1 theme safely',
+      name: 'vynboxThemeImportDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Theme applied`
+  String get vynboxThemeApplied {
+    return Intl.message(
+      'Theme applied',
+      name: 'vynboxThemeApplied',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Theme JSON copied to clipboard`
+  String get vynboxThemeExported {
+    return Intl.message(
+      'Theme JSON copied to clipboard',
+      name: 'vynboxThemeExported',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

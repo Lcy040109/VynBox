@@ -80,6 +80,16 @@
             <div id="dashCfgPath" class="vx-card-value" style="font-size:15px">-</div>
             <div class="vx-card-meta">保存前自动校验并原子写入，旧配置保留 `.bak` 以防失联。</div>
           </div>
+
+          <div class="vx-card">
+            <div class="vx-card-head">
+              <span>路由器系统资源</span>
+              <span class="vx-pill info">真实采集</span>
+            </div>
+            <div id="dashSysArch" class="vx-card-value" style="font-size:16px">-</div>
+            <div id="dashSysMem" class="vx-card-meta">内存：-</div>
+            <div id="dashSysMeta" class="vx-card-meta">负载与防火墙检测中…</div>
+          </div>
         </div>
 
         <div class="vx-section-title" style="margin-top:12px">OpenWrt 路由状态与安全基线</div>
@@ -198,9 +208,12 @@
         </div>
       </section>
 
-      <!-- More / Honest Roadmap -->
+      <!-- More / Devices & Roadmap -->
       <section data-view-panel="more" class="vx-hidden">
-        <div class="vx-section-title">OpenWrt 架构分层与开源致谢</div>
+        <div class="vx-section-title">局域网设备（真实 ARP / DHCP 采集）</div>
+        <div id="deviceListWrap" class="vx-section"></div>
+
+        <div class="vx-section-title" style="margin-top:14px">OpenWrt 架构分层与开源致谢</div>
         <div class="vx-section">
           <div class="vx-list-item">
             <div class="vx-list-body">

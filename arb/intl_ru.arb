@@ -1584,5 +1584,12 @@
   "coreMatrixStatusUnsupported": "Не поддерживается",
   "coreMatrixStatusExperimental": "Эксперимент",
   "coreMatrixTapRowHint": "Нажмите на строку, чтобы увидеть подробности по всем 5 ядрам",
-  "coreMatrixHonestBoundary": "Прозрачные границы: различаются нативные возможности ядра, автоконвертация VynBox и функции, ожидающие проверки на реальных устройствах."
+  "coreMatrixHonestBoundary": "Прозрачные границы: различаются нативные возможности ядра, автоконвертация VynBox и функции, ожидающие проверки на реальных устройствах.",
+  "vynboxThemePresets": "Пресеты VynBox и обмен темами",
+  "vynboxThemeExport": "Экспорт темы JSON (vynbox.theme.v1)",
+  "vynboxThemeExportDesc": "Скопировать безопасный JSON темы для Android / Windows / OpenWrt (без секретов)",
+  "vynboxThemeImport": "Импорт темы JSON",
+  "vynboxThemeImportDesc": "Безопасно проверить и применить тему vynbox.theme.v1",
+  "vynboxThemeApplied": "Тема применена",
+  "vynboxThemeExported": "JSON темы скопирован в буфер обмена"
 }

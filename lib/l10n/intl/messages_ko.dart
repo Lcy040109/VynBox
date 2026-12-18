@@ -2538,6 +2538,23 @@ class MessageLookup extends MessageLookupByLibrary {
       "VpnService에 HTTP 프록시 연결",
     ),
     "vpnTip": MessageLookupByLibrary.simpleMessage("VPN 재시작 후 적용됩니다"),
+    "vynboxThemeApplied": MessageLookupByLibrary.simpleMessage("테마가 적용되었습니다"),
+    "vynboxThemeExport": MessageLookupByLibrary.simpleMessage(
+      "테마 JSON 내보내기 (vynbox.theme.v1)",
+    ),
+    "vynboxThemeExportDesc": MessageLookupByLibrary.simpleMessage(
+      "Android / Windows / OpenWrt 공용 테마 JSON 복사(자격 증명 미포함)",
+    ),
+    "vynboxThemeExported": MessageLookupByLibrary.simpleMessage(
+      "테마 JSON이 클립보드에 복사되었습니다",
+    ),
+    "vynboxThemeImport": MessageLookupByLibrary.simpleMessage("테마 JSON 가져오기"),
+    "vynboxThemeImportDesc": MessageLookupByLibrary.simpleMessage(
+      "vynbox.theme.v1 테마를 안전하게 검증 후 적용",
+    ),
+    "vynboxThemePresets": MessageLookupByLibrary.simpleMessage(
+      "VynBox 공식 프리셋 및 크로스 플랫폼 테마",
+    ),
     "wakelock": MessageLookupByLibrary.simpleMessage("화면 켜짐 고정"),
     "wakelockDescription": MessageLookupByLibrary.simpleMessage(
       "화면 자동 꺼짐을 방지하는 스크린 웨이크록을 활성화합니다. 백그라운드 작업을 유지할 때 유용합니다.",

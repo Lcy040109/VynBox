@@ -1580,5 +1580,12 @@
   "coreMatrixStatusUnsupported": "پشتیبانی‌نشده",
   "coreMatrixStatusExperimental": "آزمایشی",
   "coreMatrixTapRowHint": "برای مشاهده جزئیات هر ۵ هسته روی هر ردیف ضربه بزنید",
-  "coreMatrixHonestBoundary": "شفافیت فنی: میان قابلیت بومی هسته، تبدیل خودکار VynBox و موارد در انتظار تست دستگاه واقعی تفکیک دقیق قائل می‌شود."
+  "coreMatrixHonestBoundary": "شفافیت فنی: میان قابلیت بومی هسته، تبدیل خودکار VynBox و موارد در انتظار تست دستگاه واقعی تفکیک دقیق قائل می‌شود.",
+  "vynboxThemePresets": "پوسته های رسمی VynBox و همگام سازی",
+  "vynboxThemeExport": "خروجی JSON پوسته (vynbox.theme.v1)",
+  "vynboxThemeExportDesc": "کپی تنظیمات امن پوسته برای اندروید، ویندوز و OpenWrt (بدون رمز عبور)",
+  "vynboxThemeImport": "ورود JSON پوسته",
+  "vynboxThemeImportDesc": "بررسی امنیتی و اعمال پوسته vynbox.theme.v1",
+  "vynboxThemeApplied": "پوسته اعمال شد",
+  "vynboxThemeExported": "JSON پوسته در کلیپ‌بورد کپی شد"
 }

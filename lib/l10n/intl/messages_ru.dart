@@ -3153,6 +3153,27 @@ class MessageLookup extends MessageLookupByLibrary {
     "vpnTip": MessageLookupByLibrary.simpleMessage(
       "Перезапустите VPN для применения изменений",
     ),
+    "vynboxThemeApplied": MessageLookupByLibrary.simpleMessage(
+      "Тема применена",
+    ),
+    "vynboxThemeExport": MessageLookupByLibrary.simpleMessage(
+      "Экспорт темы JSON (vynbox.theme.v1)",
+    ),
+    "vynboxThemeExportDesc": MessageLookupByLibrary.simpleMessage(
+      "Скопировать безопасный JSON темы для Android / Windows / OpenWrt (без секретов)",
+    ),
+    "vynboxThemeExported": MessageLookupByLibrary.simpleMessage(
+      "JSON темы скопирован в буфер обмена",
+    ),
+    "vynboxThemeImport": MessageLookupByLibrary.simpleMessage(
+      "Импорт темы JSON",
+    ),
+    "vynboxThemeImportDesc": MessageLookupByLibrary.simpleMessage(
+      "Безопасно проверить и применить тему vynbox.theme.v1",
+    ),
+    "vynboxThemePresets": MessageLookupByLibrary.simpleMessage(
+      "Пресеты VynBox и обмен темами",
+    ),
     "wakelock": MessageLookupByLibrary.simpleMessage("Блокировка сна"),
     "wakelockDescription": MessageLookupByLibrary.simpleMessage(
       "Эта функция не требует специальных разрешений, так как использует только блокировку пробуждения экрана, а не CPU. Приложение остаётся активным в фоне, экран не гаснет автоматически, что полезно в некоторых сценариях.",

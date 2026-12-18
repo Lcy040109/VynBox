@@ -1,0 +1,28 @@
+{
+  "luci-app-vynbox": {
+    "description": "Grant least-privilege RPC and UCI access for VynBox on OpenWrt",
+    "read": {
+      "uci": [ "vynbox" ],
+      "ubus": {
+        "luci.vynbox": [
+          "status",
+          "capabilities",
+          "system_info",
+          "list_cores",
+          "list_devices"
+        ]
+      }
+    },
+    "write": {
+      "uci": [ "vynbox" ],
+      "ubus": {
+        "luci.vynbox": [
+          "start",
+          "stop",
+          "restart",
+          "set_core"
+        ]
+      }
+    }
+  }
+}

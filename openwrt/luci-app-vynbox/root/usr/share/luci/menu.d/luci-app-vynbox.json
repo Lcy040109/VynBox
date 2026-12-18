@@ -1,0 +1,13 @@
+{
+  "admin/services/vynbox": {
+    "title": "VynBox",
+    "order": 60,
+    "action": {
+      "type": "view",
+      "path": "vynbox/overview"
+    },
+    "depends": {
+      "acl": [ "luci-app-vynbox" ]
+    }
+  }
+}

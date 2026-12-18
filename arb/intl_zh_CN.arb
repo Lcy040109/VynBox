@@ -1580,5 +1580,12 @@
   "coreMatrixStatusUnsupported": "不支持",
   "coreMatrixStatusExperimental": "实验",
   "coreMatrixTapRowHint": "点击任意能力项查看五大内核的逐项说明",
-  "coreMatrixHonestBoundary": "诚实边界说明：严格区分上游原生能力、VynBox 统一自动转换能力与待真机实测边界，不虚报未验证功能。"
+  "coreMatrixHonestBoundary": "诚实边界说明：严格区分上游原生能力、VynBox 统一自动转换能力与待真机实测边界，不虚报未验证功能。",
+  "vynboxThemePresets": "VynBox 官方预设与跨平台主题",
+  "vynboxThemeExport": "导出跨平台主题 JSON (vynbox.theme.v1)",
+  "vynboxThemeExportDesc": "复制可共享给 Android / Windows / OpenWrt 的安全主题配置（不含敏感凭据）",
+  "vynboxThemeImport": "导入跨平台主题 JSON",
+  "vynboxThemeImportDesc": "安全校验并应用 vynbox.theme.v1 主题配置",
+  "vynboxThemeApplied": "主题已应用",
+  "vynboxThemeExported": "主题 JSON 已复制到剪贴板"
 }

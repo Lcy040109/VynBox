@@ -41,6 +41,9 @@
   const state = {
     view: 'dashboard',
     status: null,
+    system: null,
+    cores: [],
+    devices: null,
     logs: [],
     logPage: 0,
     logPageSize: 40,
@@ -95,18 +98,20 @@
     root.dataset.shadow = String(t.cardShadow !== false);
     root.dataset.animations = String(t.animationsEnabled !== false);
     root.dataset.glass = String(t.glassEffect === true);
-    root.style.setProperty('--vx-primary', isHexColor(t.primaryColor) ? t.primaryColor : '#1F6FEB');
-    root.style.setProperty('--vx-accent', isHexColor(t.accentColor) ? t.accentColor : '#0EA5E9');
+    root.style.setProperty('--vx-primary', isHexColor(t.primaryColor) ? t.primaryColor.trim().toUpperCase() : '#1F6FEB');
+    root.style.setProperty('--vx-accent', isHexColor(t.accentColor) ? t.accentColor.trim().toUpperCase() : '#0EA5E9');
     root.style.setProperty('--vx-radius-card', clamp(t.cardRadius, 8, 32, 24) + 'px');
     root.style.setProperty('--vx-card-opacity', String(clamp(t.cardOpacity, 0.55, 1.0, 1.0)));
     root.style.setProperty('--vx-card-gap', clamp(t.cardGap, 8, 24, 14) + 'px');
+    root.style.setProperty('--vx-anim-scale', String(clamp(t.animationScale, 0.5, 2.0, 1.0)));
   }
 
   function validateThemeJson(raw) {
     if (typeof raw !== 'string' || raw.trim() === '') {
       return { ok: false, error: '主题 JSON 不能为空' };
     }
-    if (raw.length > 65536) {
+    const byteLen = typeof TextEncoder !== 'undefined' ? new TextEncoder().encode(raw).length : raw.length;
+    if (byteLen > 65536) {
       return { ok: false, error: '主题文件超出 64 KiB 安全限制' };
     }
     let obj;
@@ -136,8 +141,8 @@
         name: String(obj.name || 'Custom Theme').replace(/[<>]/g, '').slice(0, 48),
         nameZh: String(obj.nameZh || obj.name || '自定义主题').replace(/[<>]/g, '').slice(0, 48),
         appearance: appearances.includes(obj.appearance) ? obj.appearance : 'system',
-        primaryColor: isHexColor(obj.primaryColor) ? obj.primaryColor.toUpperCase() : '#1F6FEB',
-        accentColor: isHexColor(obj.accentColor) ? obj.accentColor.toUpperCase() : '#0EA5E9',
+        primaryColor: isHexColor(obj.primaryColor) ? obj.primaryColor.trim().toUpperCase() : '#1F6FEB',
+        accentColor: isHexColor(obj.accentColor) ? obj.accentColor.trim().toUpperCase() : '#0EA5E9',
         cardRadius: clamp(obj.cardRadius, 8, 32, 24),
         cardOpacity: clamp(obj.cardOpacity, 0.55, 1.0, 1.0),
         cardShadow: typeof obj.cardShadow === 'boolean' ? obj.cardShadow : true,
@@ -205,11 +210,76 @@
     $('btnLogNext').disabled = state.logPage >= pages - 1;
   }
 
+  function renderSystem(sys) {
+    state.system = sys;
+    if (!sys) return;
+    const mem = sys.memory || {};
+    const memStr = mem.total_kb
+      ? `${Math.round((mem.used_kb || 0) / 1024)} / ${Math.round(mem.total_kb / 1024)} MiB`
+      : `守护进程 ${Math.max(1, Math.round((mem.go_alloc_kb || 0) / 1024))} MiB`;
+    $('dashSysArch').textContent = `${sys.goos}/${sys.goarch} · ${sys.num_cpu} 核`;
+    $('dashSysMem').textContent = `内存：${memStr}`;
+    const loadStr = Array.isArray(sys.loadavg) && sys.loadavg.length ? `负载 ${sys.loadavg.join(' / ')}` : '非 Linux 负载不可用';
+    const fwStr = sys.fw4_ready ? 'fw4 可用' : '未检测到 fw4';
+    $('dashSysMeta').textContent = `${loadStr} · ${fwStr} · 接口 ${(sys.interfaces || []).length} 个`;
+  }
+
+  function renderDevices(snap) {
+    state.devices = snap;
+    const wrap = $('deviceListWrap');
+    if (!wrap) return;
+    wrap.textContent = '';
+    if (!snap || !snap.supported) {
+      const item = document.createElement('div');
+      item.className = 'vx-list-item';
+      const body = document.createElement('div');
+      body.className = 'vx-list-body';
+      const title = document.createElement('div');
+      title.className = 'vx-list-title';
+      title.textContent = '当前主机不支持读取路由器 ARP 表';
+      const sub = document.createElement('div');
+      sub.className = 'vx-list-sub';
+      sub.textContent = (snap && snap.note) || '部署到 OpenWrt/Linux 路由器后自动读取真实局域网在线设备。';
+      body.append(title, sub);
+      item.appendChild(body);
+      wrap.appendChild(item);
+      return;
+    }
+    const list = Array.isArray(snap.devices) ? snap.devices : [];
+    if (!list.length) {
+      const item = document.createElement('div');
+      item.className = 'vx-list-item';
+      item.textContent = '暂无局域网 ARP 设备记录';
+      wrap.appendChild(item);
+      return;
+    }
+    for (const d of list.slice(0, 64)) {
+      const item = document.createElement('div');
+      item.className = 'vx-list-item';
+      const body = document.createElement('div');
+      body.className = 'vx-list-body';
+      const title = document.createElement('div');
+      title.className = 'vx-list-title';
+      title.textContent = d.hostname ? `${d.hostname} (${d.ip})` : d.ip;
+      const sub = document.createElement('div');
+      sub.className = 'vx-list-sub';
+      sub.textContent = `MAC: ${d.mac} · 接口: ${d.iface}`;
+      body.append(title, sub);
+      const badge = document.createElement('span');
+      badge.className = 'vx-pill ' + (d.online ? 'ok' : 'warn');
+      badge.textContent = d.online ? '在线' : '离线';
+      item.append(body, badge);
+      wrap.appendChild(item);
+    }
+  }
+
   function renderCoreCards() {
     const wrap = $('coreListWrap');
     wrap.textContent = '';
     const active = state.status ? state.status.core_type : '';
+    const invMap = new Map((state.cores || []).map((x) => [x.id, x]));
     for (const c of CORE_CARDS) {
+      const inv = invMap.get(c.id);
       const item = document.createElement('div');
       item.className = 'vx-list-item';
 
@@ -222,16 +292,40 @@
 
       const sub = document.createElement('div');
       sub.className = 'vx-list-sub';
-      sub.textContent = `${c.license} · ${c.role}`;
+      const installText = inv ? (inv.installed ? `已安装 (${inv.binary_path})` : '未安装二进制') : '';
+      sub.textContent = `${c.license} · ${c.role}${installText ? ' · ' + installText : ''}`;
 
       body.append(title, sub);
 
+      const right = document.createElement('div');
+      right.className = 'vx-row';
+      const isActive = (inv && inv.active) || (active && active === c.id);
       const badge = document.createElement('span');
-      const isActive = active && active === c.id;
       badge.className = 'vx-pill ' + (isActive ? 'ok' : c.tone);
       badge.textContent = isActive ? '当前守护内核' : c.tag;
+      right.appendChild(badge);
 
-      item.append(body, badge);
+      if (inv && inv.selectable && inv.installed && !isActive) {
+        const swBtn = document.createElement('button');
+        swBtn.type = 'button';
+        swBtn.className = 'vx-btn sec';
+        swBtn.textContent = '切换';
+        swBtn.addEventListener('click', async () => {
+          try {
+            renderStatus(await api('/api/cores/select', {
+              method: 'POST',
+              body: JSON.stringify({ core: c.id })
+            }));
+            showToast('已切换守护内核：' + c.name);
+            await refreshAll(false);
+          } catch (e) {
+            showToast('切换失败：' + e.message);
+          }
+        });
+        right.appendChild(swBtn);
+      }
+
+      item.append(body, right);
       wrap.appendChild(item);
     }
   }
@@ -319,9 +413,17 @@
 
   async function refreshAll(includeConfig = false) {
     try {
-      const s = await api('/api/status');
+      const [s, l, sys, coreRes, devRes] = await Promise.all([
+        api('/api/status'),
+        api('/api/logs'),
+        api('/api/system').catch(() => null),
+        api('/api/cores').catch(() => null),
+        api('/api/devices').catch(() => null)
+      ]);
+      if (coreRes && Array.isArray(coreRes.cores)) state.cores = coreRes.cores;
       renderStatus(s);
-      const l = await api('/api/logs');
+      renderSystem(sys);
+      renderDevices(devRes);
       state.logs = Array.isArray(l.logs) ? l.logs : [];
       renderLogs();
       if (includeConfig) {

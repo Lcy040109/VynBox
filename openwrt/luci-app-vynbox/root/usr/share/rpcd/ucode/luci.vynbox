@@ -1,0 +1,197 @@
+#!/usr/bin/ucode
+
+'use strict';
+
+import { access, readfile, stat } from 'fs';
+import { cursor } from 'uci';
+
+const ALLOWED_CORES = {
+  'mihomo':       '/usr/bin/mihomo',
+  'mihomo-smart': '/usr/bin/mihomo-smart',
+  'sing-box':     '/usr/bin/sing-box',
+  'xray':         '/usr/bin/xray'
+};
+
+const CORE_META = [
+  { id: 'mihomo',       name: 'Mihomo',       license: 'GPL-3.0',          selectable: true  },
+  { id: 'mihomo-smart', name: 'Mihomo Smart', license: 'GPL-3.0',          selectable: true  },
+  { id: 'sing-box',     name: 'sing-box',     license: 'GPL-3.0-or-later', selectable: true  },
+  { id: 'xray',         name: 'Xray-core',    license: 'MPL-2.0',          selectable: true  },
+  { id: 'concord',      name: 'Concord',      license: 'GPL-3.0-or-later', selectable: false }
+];
+
+function uci_get(opt, fallback) {
+  let c = cursor();
+  c.load('vynbox');
+  let v = c.get('vynbox', 'main', opt);
+  return (v !== null && v !== undefined && v !== '') ? v : fallback;
+}
+
+function read_meminfo() {
+  let raw = readfile('/proc/meminfo') || '';
+  let total = 0;
+  let avail = 0;
+  for (let line in split(raw, '\n')) {
+    let m1 = match(line, /^MemTotal:\s+(\d+)/);
+    if (m1) total = int(m1[1]);
+    let m2 = match(line, /^MemAvailable:\s+(\d+)/);
+    if (m2) avail = int(m2[1]);
+  }
+  return { total_kb: total, available_kb: avail, used_kb: total > avail ? total - avail : 0 };
+}
+
+function read_uptime() {
+  let raw = trim(readfile('/proc/uptime') || '');
+  let parts = split(raw, /\s+/);
+  return parts[0] ? int(parts[0]) : 0;
+}
+
+function read_loadavg() {
+  let raw = trim(readfile('/proc/loadavg') || '');
+  let parts = split(raw, /\s+/);
+  return slice(parts, 0, 3);
+}
+
+function read_lan_devices() {
+  let leases = {};
+  let leaseRaw = readfile('/tmp/dhcp.leases') || '';
+  for (let line in split(leaseRaw, '\n')) {
+    let f = split(trim(line), /\s+/);
+    if (length(f) >= 4) {
+      leases[lc(f[1])] = { ip: f[2], host: f[3] == '*' ? '' : f[3] };
+    }
+  }
+
+  let devices = [];
+  let arpRaw = readfile('/proc/net/arp') || '';
+  let idx = 0;
+  for (let line in split(arpRaw, '\n')) {
+    idx++;
+    if (idx == 1) continue;
+    let f = split(trim(line), /\s+/);
+    if (length(f) < 6) continue;
+    let ip = f[0];
+    let flags = f[2];
+    let mac = lc(f[3]);
+    let iface = f[5];
+    if (mac == '00:00:00:00:00:00') continue;
+    let info = leases[mac] || {};
+    push(devices, {
+      ip: ip,
+      mac: mac,
+      hostname: info.host || '',
+      iface: iface,
+      online: flags != '0x0'
+    });
+  }
+  return devices;
+}
+
+function service_action(action) {
+  if (action != 'start' && action != 'stop' && action != 'restart') {
+    return { ok: false, error: 'unsupported action' };
+  }
+  if (!access('/etc/init.d/vynbox', 'x')) {
+    return { ok: false, error: '/etc/init.d/vynbox not executable' };
+  }
+  let rc = system(['/etc/init.d/vynbox', action]);
+  return { ok: rc == 0, exit_code: rc };
+}
+
+const methods = {
+  status: {
+    call: function() {
+      let enabled = uci_get('enabled', '0') == '1';
+      let core = uci_get('core', 'mihomo');
+      let listen = uci_get('listen', '127.0.0.1:9099');
+      let running = system(['pgrep', '-f', '/usr/bin/vynbox-router']) == 0;
+      return {
+        version: '1.0.4',
+        enabled: enabled,
+        running: running,
+        core: core,
+        listen: listen,
+        clashoo_detected: !!access('/usr/share/rpcd/ucode/luci.clashoo', 'r'),
+        fw4_available: !!access('/sbin/fw4', 'x') || !!access('/usr/sbin/nft', 'x')
+      };
+    }
+  },
+
+  capabilities: {
+    call: function() {
+      return {
+        version: '1.0.4',
+        schema: 'vynbox.openwrt.v1',
+        single_primary_core: true,
+        clashoo_backend: !!access('/usr/share/rpcd/ucode/luci.clashoo', 'r'),
+        nftables_fw4: !!access('/sbin/fw4', 'x') || !!access('/usr/sbin/nft', 'x'),
+        cores: keys(ALLOWED_CORES)
+      };
+    }
+  },
+
+  system_info: {
+    call: function() {
+      return {
+        uptime_sec: read_uptime(),
+        loadavg: read_loadavg(),
+        memory: read_meminfo(),
+        fw4: !!access('/sbin/fw4', 'x') || !!access('/usr/sbin/nft', 'x')
+      };
+    }
+  },
+
+  list_cores: {
+    call: function() {
+      let active = uci_get('core', 'mihomo');
+      let out = [];
+      for (let item in CORE_META) {
+        let bin = ALLOWED_CORES[item.id] || '';
+        let st = bin ? stat(bin) : null;
+        push(out, {
+          id: item.id,
+          name: item.name,
+          license: item.license,
+          selectable: item.selectable,
+          installed: !!(st && st.type == 'file'),
+          size_bytes: st ? st.size : 0,
+          binary_path: bin,
+          active: active == item.id
+        });
+      }
+      return { active: active, cores: out };
+    }
+  },
+
+  set_core: {
+    args: { core: 'mihomo' },
+    call: function(req) {
+      let target = req.args?.core || '';
+      let bin = ALLOWED_CORES[target];
+      if (!bin) {
+        return { ok: false, error: 'unsupported or read-only core: ' + target };
+      }
+      if (!access(bin, 'x')) {
+        return { ok: false, error: 'core binary not installed: ' + bin };
+      }
+      let c = cursor();
+      c.load('vynbox');
+      c.set('vynbox', 'main', 'core', target);
+      c.set('vynbox', 'main', 'core_bin', bin);
+      c.commit('vynbox');
+      return { ok: true, core: target, binary_path: bin };
+    }
+  },
+
+  list_devices: {
+    call: function() {
+      return { devices: read_lan_devices() };
+    }
+  },
+
+  start:   { call: function() { return service_action('start'); } },
+  stop:    { call: function() { return service_action('stop'); } },
+  restart: { call: function() { return service_action('restart'); } }
+};
+
+return { 'luci.vynbox': methods };
