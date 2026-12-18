@@ -14,11 +14,11 @@ import 'package:bett_box/plugins/app.dart';
 import 'package:bett_box/plugins/service.dart' as vpn_service;
 import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/state.dart';
-import 'package:bett_box/widgets/dialog.dart';
 import 'package:bett_box/widgets/input.dart';
 import 'package:collection/collection.dart';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:crypto/crypto.dart';
+import 'package:bett_box/widgets/disclaimer_dialog.dart';
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -2603,47 +2603,27 @@ class AppController {
         requireAccept || !_ref.read(appSettingProvider).disclaimerAccepted;
     return await globalState.showCommonDialog<bool>(
       dismissible: !mustAccept,
-      child: Builder(
-        builder: (dialogContext) => CommonDialog(
-          title: appLocalizations.disclaimer,
-          canPop: !mustAccept,
-          actions: [
-            TextButton(
-              style: mustAccept
-                  ? null
-                  : TextButton.styleFrom(
-                      foregroundColor: dialogContext.colorScheme.error,
-                    ),
-              onPressed: () {
-                if (!mustAccept) {
-                  _ref
-                      .read(appSettingProvider.notifier)
-                      .updateState(
-                        (state) => state.copyWith(disclaimerAccepted: false),
-                      );
-                }
-                Navigator.of(dialogContext).pop<bool>(false);
-              },
-              child: Text(appLocalizations.exit),
-            ),
-            TextButton(
-              onPressed: () {
-                if (mustAccept) {
-                  _ref
-                      .read(appSettingProvider.notifier)
-                      .updateState(
-                        (state) => state.copyWith(disclaimerAccepted: true),
-                      );
-                }
-                Navigator.of(dialogContext).pop<bool>(true);
-              },
-              child: Text(
-                mustAccept ? appLocalizations.agree : appLocalizations.close,
-              ),
-            ),
-          ],
-          child: SelectableText(appLocalizations.disclaimerDesc),
-        ),
+      child: DisclaimerConfirmDialog(
+        title: appLocalizations.disclaimer,
+        disclaimerText: appLocalizations.disclaimerDesc,
+        mustAccept: mustAccept,
+        exitLabel: appLocalizations.exit,
+        agreeLabel: appLocalizations.agree,
+        closeLabel: appLocalizations.close,
+        onRevoke: () {
+          _ref
+              .read(appSettingProvider.notifier)
+              .updateState(
+                (state) => state.copyWith(disclaimerAccepted: false),
+              );
+        },
+        onAccept: () {
+          _ref
+              .read(appSettingProvider.notifier)
+              .updateState(
+                (state) => state.copyWith(disclaimerAccepted: true),
+              );
+        },
       ),
     );
   }
