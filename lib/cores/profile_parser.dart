@@ -89,6 +89,49 @@ bool _hasValidReference(
   return false;
 }
 
+({bool blocked, bool warnOnly}) _checkSkippedRejectLeak({
+  required UnifiedProfileConfig cfg,
+  required Set<String> allNames,
+  required Set<String> allowed,
+  required Map<int, String> resolvedTargetsByIndex,
+  required bool effectiveFinalIsDirect,
+}) {
+  var warnOnly = false;
+  for (final item in cfg.unsupportedRuleItems) {
+    final resolvedAll = _resolveTargetForCore(
+      item.target,
+      cfg.groups,
+      allNames,
+      allNames,
+    );
+    final resolvedCore = _resolveTargetForCore(
+      item.target,
+      cfg.groups,
+      allNames,
+      allowed,
+    );
+    final isReject =
+        _isRejectTarget(item.target) ||
+        (resolvedAll != null && _isRejectTarget(resolvedAll)) ||
+        (resolvedCore != null && _isRejectTarget(resolvedCore));
+    if (!isReject) continue;
+
+    var canHitDirect = effectiveFinalIsDirect;
+    if (!canHitDirect) {
+      for (var i = item.afterRuleIndex; i < cfg.rules.length; i++) {
+        final subsequent = resolvedTargetsByIndex[i];
+        if (subsequent != null && _isDirectTarget(subsequent)) {
+          canHitDirect = true;
+          break;
+        }
+      }
+    }
+    if (canHitDirect) return (blocked: true, warnOnly: false);
+    warnOnly = true;
+  }
+  return (blocked: false, warnOnly: warnOnly);
+}
+
 _ParseResult _parseProfile(String yamlContent) {
   final trimmed = yamlContent.trim();
   if (trimmed.isEmpty) {
@@ -174,6 +217,7 @@ _ParseResult _parseProfile(String yamlContent) {
 
   final groups = <String, List<String>>{};
   final groupOrder = <String>[];
+  final providerBackedGroups = <String>[];
   final rawGroups = doc['proxy-groups'] ?? const [];
   if (rawGroups is! List) return _invalid('策略组格式错误。');
   for (final g in rawGroups) {
@@ -191,8 +235,9 @@ _ParseResult _parseProfile(String yamlContent) {
         : <String>[];
     if (members.isEmpty) {
       if (g.containsKey('use')) {
-        // Subscription provider-backed group without inline proxies: fallback to all inline nodes.
+        // Subscription provider-backed group without inline proxies: fallback to all inline nodes with warning.
         groups[name] = nodes.map((n) => n.name).toList();
+        providerBackedGroups.add(name);
       } else {
         return _invalid('策略组 "$name" 缺少有效成员。');
       }
@@ -209,7 +254,7 @@ _ParseResult _parseProfile(String yamlContent) {
 
   final rules = <UnifiedRoutingRule>[];
   final unsupportedRules = <String>[];
-  final unsupportedRejectRules = <String>[];
+  final unsupportedRuleItems = <UnifiedUnsupportedRule>[];
   final resolvingIpRejectRules = <String>[];
   final rawRules = doc['rules'];
   if (rawRules != null && rawRules is! List) return _invalid('规则列表格式错误。');
@@ -245,6 +290,7 @@ _ParseResult _parseProfile(String yamlContent) {
         final target = parts[2];
         final extra = parts.length >= 4 ? parts[3].toLowerCase() : '';
         final targetIsKnown = _hasValidReference(target, groups, names);
+        final resolvedAll = _resolveTargetForCore(target, groups, names, names);
 
         if (const {'DOMAIN', 'DOMAIN-SUFFIX', 'DOMAIN-KEYWORD'}.contains(kind) &&
             parts.length == 3) {
@@ -268,7 +314,9 @@ _ParseResult _parseProfile(String yamlContent) {
             return _invalid('分流规则无效或出口不存在。');
           }
           final hasNoResolve = parts.length == 4 && extra == 'no-resolve';
-          if (!hasNoResolve && _isRejectTarget(target)) {
+          if (!hasNoResolve &&
+              (_isRejectTarget(target) ||
+                  (resolvedAll != null && _isRejectTarget(resolvedAll)))) {
             resolvingIpRejectRules.add(line);
           }
           rules.add(
@@ -318,14 +366,24 @@ _ParseResult _parseProfile(String yamlContent) {
         }
 
         // Unsupported rule type (GEOSITE, GEOIP,CN, RULE-SET, PROCESS-NAME, etc.).
-        if (_isRejectTarget(target)) {
-          unsupportedRejectRules.add(line);
-        }
         unsupportedRules.add(line);
+        unsupportedRuleItems.add(
+          UnifiedUnsupportedRule(
+            rawLine: line,
+            target: target,
+            afterRuleIndex: rules.length,
+          ),
+        );
       } else {
         unsupportedRules.add(line);
       }
     }
+  }
+
+  // Always block IP-CIDR/IP-CIDR6 REJECT rules lacking no-resolve because
+  // neither sing-box nor Xray AsIs resolves domains for IP rules, allowing bypass.
+  if (resolvingIpRejectRules.isNotEmpty) {
+    return _invalid('IP 拒绝规则缺少 no-resolve，域名访问可绕过拦截，请添加 no-resolve 或使用 Mihomo Smart / 原生配置。');
   }
 
   // If no MATCH rule exists in a simple config, synthesize default fallback safely.
@@ -338,22 +396,6 @@ _ParseResult _parseProfile(String yamlContent) {
         rawLine: 'MATCH,$primaryTarget',
       ),
     );
-  }
-
-  // Fail-closed safety check: never silently drop REJECT rules when default
-  // fallback can resolve to DIRECT (would leak blocked traffic to DIRECT!).
-  final matchTarget = rules.isNotEmpty && rules.last.kind == 'MATCH'
-      ? rules.last.target
-      : primaryTarget;
-  final fallbackIsDirect =
-      mode == 'direct' ||
-      _resolveTargetForCore(matchTarget, groups, names, names) == 'DIRECT';
-
-  if (resolvingIpRejectRules.isNotEmpty && fallbackIsDirect) {
-    return _invalid('IP 拒绝规则缺少 no-resolve 且兜底为直连，无法等价转换，请使用 Mihomo Smart 或原生配置。');
-  }
-  if (unsupportedRejectRules.isNotEmpty && fallbackIsDirect) {
-    return _invalid('存在无法转换的拒绝规则且兜底为直连，已阻止切换防泄漏，请使用 Mihomo Smart 或原生配置。');
   }
 
   return (
@@ -372,9 +414,9 @@ _ParseResult _parseProfile(String yamlContent) {
       ),
       rules: List.unmodifiable(rules),
       unsupportedRules: List.unmodifiable(unsupportedRules),
+      unsupportedRuleItems: List.unmodifiable(unsupportedRuleItems),
       ignoredSections: List.unmodifiable(ignoredSections),
-      hasSkippedRejectRules:
-          unsupportedRejectRules.isNotEmpty || resolvingIpRejectRules.isNotEmpty,
+      providerBackedGroups: List.unmodifiable(providerBackedGroups),
     ),
     errors: const [],
   );

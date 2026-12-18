@@ -430,4 +430,92 @@ rules:
       }
     },
   );
+
+  test('blocks REJECT rules hidden behind strategy groups or core fallback to DIRECT', () {
+    const groupRejectDirect = '''
+${nodes}proxy-groups:
+  - {name: AdBlock, type: select, proxies: [REJECT, DIRECT]}
+rules:
+  - RULE-SET,ads,AdBlock
+  - MATCH,DIRECT
+''';
+    const groupIpRejectNoResolve = '''
+${nodes}proxy-groups:
+  - {name: AdBlock, type: select, proxies: [REJECT, DIRECT]}
+rules:
+  - IP-CIDR,127.0.0.0/8,AdBlock
+  - DOMAIN-SUFFIX,example.com,DIRECT
+  - MATCH,A
+''';
+    const xrayFallbackDirect = '''
+proxies:
+  - {name: Hy2-HK, type: hysteria2, server: hy2.example.invalid, port: 443, password: pw}
+  - {name: SS-Backup, type: ss, server: ss.example.invalid, port: 8388, cipher: aes-256-gcm, password: pw}
+proxy-groups:
+  - {name: Proxy, type: select, proxies: [Hy2-HK, DIRECT]}
+rules:
+  - RULE-SET,private,REJECT
+  - MATCH,Proxy
+''';
+    for (final kind in [CoreKind.singBox, CoreKind.xray]) {
+      final adapter = CoreRegistry.adapterFor(kind);
+      expect(adapter.checkConfigCompatibility(groupRejectDirect).compatible, isFalse);
+      expect(adapter.checkConfigCompatibility(groupIpRejectNoResolve).compatible, isFalse);
+    }
+    expect(
+      CoreRegistry.adapterFor(CoreKind.xray)
+          .checkConfigCompatibility(xrayFallbackDirect)
+          .compatible,
+      isFalse,
+    );
+  });
+
+  test('mode global never substitutes unrelated node and sing-box handles global REJECT', () {
+    const globalUnsupportedPrimary = '''
+mode: global
+proxies:
+  - {name: Unrelated-HTTP, type: http, server: 127.0.0.1, port: 8080}
+  - {name: Chosen-Hy2, type: hysteria2, server: hy2.example.invalid, port: 443, password: pw}
+proxy-groups:
+  - {name: Main, type: select, proxies: [Chosen-Hy2]}
+rules:
+  - MATCH,Main
+''';
+    expect(
+      UnifiedConfigAdapter.translateToXray(globalUnsupportedPrimary).success,
+      isFalse,
+    );
+
+    const globalReject = '''
+mode: global
+${nodes}proxy-groups:
+  - {name: Main, type: select, proxies: [REJECT]}
+''';
+    final sb = UnifiedConfigAdapter.translateToSingBox(globalReject);
+    expect(sb.success, isTrue);
+    final decoded = jsonDecode(sb.outputContent!) as Map<String, dynamic>;
+    final route = decoded['route'] as Map<String, dynamic>;
+    expect(route['final'], 'direct');
+    expect(
+      (route['rules'] as List).any((r) => (r as Map)['action'] == 'reject'),
+      isTrue,
+    );
+  });
+
+  test('server cert pinning fingerprint is not misread as uTLS client-fingerprint', () {
+    const pinnedNode = '''
+proxies:
+  - name: Pinned
+    type: vless
+    server: example.invalid
+    port: 443
+    uuid: 11111111-1111-1111-1111-111111111111
+    tls: true
+    fingerprint: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+rules:
+  - MATCH,Pinned
+''';
+    expect(UnifiedConfigAdapter.translateToSingBox(pinnedNode).success, isFalse);
+    expect(UnifiedConfigAdapter.translateToXray(pinnedNode).success, isFalse);
+  });
 }

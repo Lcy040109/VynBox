@@ -55,6 +55,21 @@ class UnifiedRoutingRule {
   });
 }
 
+/// Metadata for an unsupported Clash rule (e.g. RULE-SET/GEOSITE/GEOIP) so
+/// per-core translation can verify whether dropping it risks leaking to DIRECT.
+@immutable
+class UnifiedUnsupportedRule {
+  final String rawLine;
+  final String target;
+  final int afterRuleIndex;
+
+  const UnifiedUnsupportedRule({
+    required this.rawLine,
+    required this.target,
+    required this.afterRuleIndex,
+  });
+}
+
 /// Unified profile model parsed from Mihomo/Clash YAML before core-specific translation.
 @immutable
 class UnifiedProfileConfig {
@@ -67,8 +82,9 @@ class UnifiedProfileConfig {
   final String? selectedNodeName;
   final List<UnifiedRoutingRule> rules;
   final List<String> unsupportedRules;
+  final List<UnifiedUnsupportedRule> unsupportedRuleItems;
   final List<String> ignoredSections;
-  final bool hasSkippedRejectRules;
+  final List<String> providerBackedGroups;
 
   const UnifiedProfileConfig({
     required this.mixedPort,
@@ -80,8 +96,9 @@ class UnifiedProfileConfig {
     required this.selectedNodeName,
     required this.rules,
     this.unsupportedRules = const [],
+    this.unsupportedRuleItems = const [],
     this.ignoredSections = const [],
-    this.hasSkippedRejectRules = false,
+    this.providerBackedGroups = const [],
   });
 }
 
@@ -308,26 +325,54 @@ class UnifiedConfigAdapter {
       );
     }
 
-    final defaultProxyTag =
-        (cfg.primaryTarget != null
-            ? _resolveTargetForCore(
-                cfg.primaryTarget!,
-                cfg.groups,
-                allNames,
-                allowed,
-              )
-            : null) ??
-        translatedNames.first;
+    final defaultProxyTag = cfg.primaryTarget != null
+        ? _resolveTargetForCore(
+            cfg.primaryTarget!,
+            cfg.groups,
+            allNames,
+            allowed,
+          )
+        : null;
+
+    if ((cfg.mode == 'global' || cfg.rules.isEmpty) &&
+        cfg.mode != 'direct' &&
+        defaultProxyTag == null) {
+      return ConfigTranslationResult(
+        targetCore: CoreKind.singBox,
+        configMode: CoreConfigMode.unified,
+        success: false,
+        errors: ['sing-box 无法转换主出口 "${cfg.primaryTarget}"，请更换节点或使用原生配置。'],
+        unsupportedNodes: List.unmodifiable(unsupportedNodes),
+        unsupportedRules: cfg.unsupportedRules,
+      );
+    }
 
     outbounds.add({'type': 'direct', 'tag': 'direct'});
 
     final routeRules = <Map<String, Object?>>[];
-    var finalOutbound = cfg.mode == 'direct'
-        ? 'direct'
-        : (_isDirectTarget(defaultProxyTag) ? 'direct' : defaultProxyTag);
+    final resolvedTargetsByIndex = <int, String>{};
+    late String finalOutbound;
 
-    if (cfg.mode == 'rule') {
-      for (final rule in cfg.rules) {
+    if (cfg.mode == 'direct') {
+      finalOutbound = 'direct';
+    } else if (cfg.mode == 'global' || cfg.rules.isEmpty) {
+      if (_isRejectTarget(defaultProxyTag!)) {
+        routeRules.add({
+          'network': ['tcp', 'udp'],
+          'action': 'reject',
+        });
+        finalOutbound = 'direct';
+      } else {
+        finalOutbound = _isDirectTarget(defaultProxyTag)
+            ? 'direct'
+            : defaultProxyTag;
+      }
+    } else {
+      finalOutbound = defaultProxyTag == null || _isDirectTarget(defaultProxyTag)
+          ? 'direct'
+          : defaultProxyTag;
+      for (var i = 0; i < cfg.rules.length; i++) {
+        final rule = cfg.rules[i];
         final resolved = _resolveTargetForCore(
           rule.target,
           cfg.groups,
@@ -344,6 +389,7 @@ class UnifiedConfigAdapter {
             unsupportedRules: cfg.unsupportedRules,
           );
         }
+        resolvedTargetsByIndex[i] = resolved;
         final isReject = _isRejectTarget(resolved);
         final isDirect = _isDirectTarget(resolved);
         final resolvedTarget = isDirect ? 'direct' : resolved;
@@ -384,6 +430,34 @@ class UnifiedConfigAdapter {
         }
         routeRules.add(r);
       }
+
+      // Per-core fail-closed check: never drop an unsupported REJECT rule
+      // (directly or via strategy group) if ANY subsequent rule or fallback
+      // actually resolves to DIRECT under this core's supported nodes.
+      final skippedRejectCheck = _checkSkippedRejectLeak(
+        cfg: cfg,
+        allNames: allNames,
+        allowed: allowed,
+        resolvedTargetsByIndex: resolvedTargetsByIndex,
+        effectiveFinalIsDirect:
+            finalOutbound == 'direct' &&
+            !(cfg.rules.isNotEmpty &&
+                cfg.rules.last.kind == 'MATCH' &&
+                _isRejectTarget(resolvedTargetsByIndex[cfg.rules.length - 1] ?? '')),
+      );
+      if (skippedRejectCheck.blocked) {
+        return ConfigTranslationResult(
+          targetCore: CoreKind.singBox,
+          configMode: CoreConfigMode.unified,
+          success: false,
+          errors: const ['存在无法转换的拒绝规则且后续可命中直连出口，已阻止切换防泄漏，请使用 Mihomo Smart 或原生配置。'],
+          unsupportedNodes: List.unmodifiable(unsupportedNodes),
+          unsupportedRules: cfg.unsupportedRules,
+        );
+      }
+      if (skippedRejectCheck.warnOnly) {
+        warnings.add('部分规则集拒绝规则无法转换，当前将交由默认代理出口处理；如需完整规则集拦截请使用 Mihomo Smart。');
+      }
     }
 
     if (cfg.allowLan) {
@@ -392,6 +466,11 @@ class UnifiedConfigAdapter {
     if (cfg.ignoredSections.isNotEmpty) {
       warnings.add(
         '统一模式已忽略 Clash 专用区块（${cfg.ignoredSections.join(", ")}），需要完整特性请改用 Mihomo Smart 或原生配置。',
+      );
+    }
+    if (cfg.providerBackedGroups.isNotEmpty) {
+      warnings.add(
+        '仅使用订阅提供器的策略组（${cfg.providerBackedGroups.join(", ")}）已回退映射至内联节点，完整提供器请使用 Mihomo Smart。',
       );
     }
     if (unsupportedNodes.isNotEmpty) {
@@ -403,9 +482,6 @@ class UnifiedConfigAdapter {
       warnings.add(
         'Skipped ${cfg.unsupportedRules.length} non-portable rule(s) (e.g. GEOSITE/GEOIP/RULE-SET; traffic falls through to default proxy).',
       );
-    }
-    if (cfg.hasSkippedRejectRules) {
-      warnings.add('部分规则集/需解析 IP 的拒绝规则已交由默认代理出口处理；如需完整规则集拦截请使用 Mihomo Smart。');
     }
 
     final singBoxJson = <String, Object?>{
@@ -494,18 +570,29 @@ class UnifiedConfigAdapter {
       );
     }
 
-    final defaultProxyTag =
-        (cfg.primaryTarget != null
-            ? _resolveTargetForCore(
-                cfg.primaryTarget!,
-                cfg.groups,
-                allNames,
-                allowed,
-              )
-            : null) ??
-        translatedNames.first;
+    final defaultProxyTag = cfg.primaryTarget != null
+        ? _resolveTargetForCore(
+            cfg.primaryTarget!,
+            cfg.groups,
+            allNames,
+            allowed,
+          )
+        : null;
 
-    if (translatedNames.contains(defaultProxyTag)) {
+    if ((cfg.mode == 'global' || cfg.rules.isEmpty) &&
+        cfg.mode != 'direct' &&
+        defaultProxyTag == null) {
+      return ConfigTranslationResult(
+        targetCore: CoreKind.xray,
+        configMode: CoreConfigMode.unified,
+        success: false,
+        errors: ['Xray-core 无法转换主出口 "${cfg.primaryTarget}"，请更换节点或改用 sing-box / Mihomo Smart。'],
+        unsupportedNodes: List.unmodifiable(unsupportedNodes),
+        unsupportedRules: cfg.unsupportedRules,
+      );
+    }
+
+    if (defaultProxyTag != null && translatedNames.contains(defaultProxyTag)) {
       final idx = outbounds.indexWhere((o) => o['tag'] == defaultProxyTag);
       if (idx > 0) {
         final chosen = outbounds.removeAt(idx);
@@ -517,22 +604,24 @@ class UnifiedConfigAdapter {
     outbounds.add({'protocol': 'blackhole', 'tag': 'block'});
 
     final routingRules = <Map<String, Object?>>[];
+    final resolvedTargetsByIndex = <int, String>{};
     if (cfg.mode == 'direct') {
       routingRules.add({
         'type': 'field',
         'port': '0-65535',
         'outboundTag': 'direct',
       });
-    } else if (cfg.mode == 'global') {
+    } else if (cfg.mode == 'global' || cfg.rules.isEmpty) {
       routingRules.add({
         'type': 'field',
         'port': '0-65535',
-        'outboundTag': _isDirectTarget(defaultProxyTag)
+        'outboundTag': _isDirectTarget(defaultProxyTag!)
             ? 'direct'
             : (_isRejectTarget(defaultProxyTag) ? 'block' : defaultProxyTag),
       });
     } else {
-      for (final rule in cfg.rules) {
+      for (var i = 0; i < cfg.rules.length; i++) {
+        final rule = cfg.rules[i];
         final resolved = _resolveTargetForCore(
           rule.target,
           cfg.groups,
@@ -549,6 +638,7 @@ class UnifiedConfigAdapter {
             unsupportedRules: cfg.unsupportedRules,
           );
         }
+        resolvedTargetsByIndex[i] = resolved;
         final resolvedTag = _isRejectTarget(resolved)
             ? 'block'
             : (_isDirectTarget(resolved) ? 'direct' : resolved);
@@ -599,6 +689,31 @@ class UnifiedConfigAdapter {
             });
         }
       }
+
+      final matchResolved = cfg.rules.isNotEmpty && cfg.rules.last.kind == 'MATCH'
+          ? resolvedTargetsByIndex[cfg.rules.length - 1]
+          : defaultProxyTag;
+      final skippedRejectCheck = _checkSkippedRejectLeak(
+        cfg: cfg,
+        allNames: allNames,
+        allowed: allowed,
+        resolvedTargetsByIndex: resolvedTargetsByIndex,
+        effectiveFinalIsDirect:
+            matchResolved != null && _isDirectTarget(matchResolved),
+      );
+      if (skippedRejectCheck.blocked) {
+        return ConfigTranslationResult(
+          targetCore: CoreKind.xray,
+          configMode: CoreConfigMode.unified,
+          success: false,
+          errors: const ['存在无法转换的拒绝规则且后续可命中直连出口，已阻止切换防泄漏，请使用 Mihomo Smart 或原生配置。'],
+          unsupportedNodes: List.unmodifiable(unsupportedNodes),
+          unsupportedRules: cfg.unsupportedRules,
+        );
+      }
+      if (skippedRejectCheck.warnOnly) {
+        warnings.add('部分规则集拒绝规则无法转换，当前将交由默认代理出口处理；如需完整规则集拦截请使用 Mihomo Smart。');
+      }
     }
 
     if (cfg.allowLan) {
@@ -607,6 +722,11 @@ class UnifiedConfigAdapter {
     if (cfg.ignoredSections.isNotEmpty) {
       warnings.add(
         '统一模式已忽略 Clash 专用区块（${cfg.ignoredSections.join(", ")}），需要完整特性请改用 Mihomo Smart 或原生配置。',
+      );
+    }
+    if (cfg.providerBackedGroups.isNotEmpty) {
+      warnings.add(
+        '仅使用订阅提供器的策略组（${cfg.providerBackedGroups.join(", ")}）已回退映射至内联节点，完整提供器请使用 Mihomo Smart。',
       );
     }
     if (unsupportedNodes.isNotEmpty) {
@@ -618,9 +738,6 @@ class UnifiedConfigAdapter {
       warnings.add(
         'Skipped ${cfg.unsupportedRules.length} non-portable rule(s) for Xray-core.',
       );
-    }
-    if (cfg.hasSkippedRejectRules) {
-      warnings.add('部分规则集/需解析 IP 的拒绝规则已交由默认代理出口处理；如需完整规则集拦截请使用 Mihomo Smart。');
     }
 
     final xrayJson = <String, Object?>{
