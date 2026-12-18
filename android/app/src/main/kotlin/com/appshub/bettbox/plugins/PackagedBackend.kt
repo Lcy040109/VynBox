@@ -130,10 +130,22 @@ object PackagedBackend {
                     .put("tag","socks-in").put("listen","127.0.0.1").put("port",port).put("settings",settings)))
             }
             "mihomo-smart" -> {
-                for (drop in listOf("port", "mixed-port", "redir-port", "tproxy-port", "listeners", "tun", "external-controller", "external-controller-tls", "external-controller-unix", "external-ui", "secret", "bind-address")) {
+                for (drop in listOf(
+                    "port", "mixed-port", "redir-port", "tproxy-port", "listeners", "tun",
+                    "external-controller", "external-controller-tls", "external-controller-unix",
+                    "external-controller-pipe", "external-ui", "external-ui-name", "external-ui-url",
+                    "secret", "bind-address"
+                )) {
                     config.remove(drop)
                 }
-                config.optJSONObject("dns")?.remove("listen")
+                config.optJSONObject("dns")?.let { dns ->
+                    dns.remove("listen")
+                    if (dns.optString("enhanced-mode").equals("fake-ip", ignoreCase = true)) {
+                        dns.remove("enhanced-mode")
+                        dns.remove("fake-ip-range")
+                        dns.remove("fake-ip-filter")
+                    }
+                }
                 config.put("socks-port",port).put("allow-lan",false)
                     .put("authentication",JSONArray().put("vyn:$key"))
             }

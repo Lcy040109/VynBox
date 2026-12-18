@@ -36,6 +36,11 @@ Map<String, Object?>? _buildSingBoxTls(
   Map<String, Object?> r, {
   required bool forceEnabled,
 }) {
+  // Clash `fingerprint` is a server TLS cert SHA-256 pin (NOT uTLS).
+  // Refuse conversion rather than stripping cert pinning or emitting invalid uTLS.
+  if (r['fingerprint'] != null && r['fingerprint'].toString().trim().isNotEmpty) {
+    return null;
+  }
   final realityOpts = r['reality-opts'] is Map
       ? (r['reality-opts'] as Map).cast<String, Object?>()
       : null;
@@ -44,7 +49,7 @@ Map<String, Object?>? _buildSingBoxTls(
 
   final sni = _firstNonEmpty(r, const ['sni', 'servername']);
   final alpn = _stringList(r['alpn']);
-  final fp = _firstNonEmpty(r, const ['client-fingerprint', 'fingerprint']);
+  final fp = _firstNonEmpty(r, const ['client-fingerprint']);
 
   final tls = <String, Object?>{
     'enabled': true,
@@ -287,6 +292,10 @@ Map<String, Object?>? _buildXrayStreamSettings(
   Map<String, Object?> r, {
   required bool forceTls,
 }) {
+  // Clash `fingerprint` is a server TLS cert SHA-256 pin (NOT uTLS).
+  if (r['fingerprint'] != null && r['fingerprint'].toString().trim().isNotEmpty) {
+    return null;
+  }
   final net = r['network']?.toString().trim().toLowerCase() ?? 'tcp';
   final realityOpts = r['reality-opts'] is Map
       ? (r['reality-opts'] as Map).cast<String, Object?>()
@@ -344,7 +353,7 @@ Map<String, Object?>? _buildXrayStreamSettings(
 
   final sni = _firstNonEmpty(r, const ['sni', 'servername']);
   final alpn = _stringList(r['alpn']);
-  final fp = _firstNonEmpty(r, const ['client-fingerprint', 'fingerprint']);
+  final fp = _firstNonEmpty(r, const ['client-fingerprint']);
 
   if (realityOpts != null) {
     final pubKey = _firstNonEmpty(realityOpts, const ['public-key', 'publicKey']);
