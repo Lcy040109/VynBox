@@ -238,6 +238,7 @@ const _$GroupTypeEnumMap = {
   GroupType.URLTest: 'URLTest',
   GroupType.Fallback: 'Fallback',
   GroupType.LoadBalance: 'LoadBalance',
+  GroupType.Smart: 'Smart',
 };
 
 _IpRiskCheck _$IpRiskCheckFromJson(Map<String, dynamic> json) => _IpRiskCheck(

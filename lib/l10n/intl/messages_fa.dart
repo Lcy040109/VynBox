@@ -668,16 +668,78 @@ class MessageLookup extends MessageLookupByLibrary {
     "copyLink": MessageLookupByLibrary.simpleMessage("کپی لینک"),
     "copySuccess": MessageLookupByLibrary.simpleMessage("با موفقیت کپی شد"),
     "core": MessageLookupByLibrary.simpleMessage("هسته"),
+    "coreActiveSection": MessageLookupByLibrary.simpleMessage("Active Core"),
     "coreCapabilityNotEffective": MessageLookupByLibrary.simpleMessage(
       "مجوز هسته اعمال نشد: هسته در حال اجرا CAP_NET_ADMIN ندارد و TUN ممکن است کار نکند",
     ),
+    "coreChannel": MessageLookupByLibrary.simpleMessage("Release Channel"),
+    "coreChannelBeta": MessageLookupByLibrary.simpleMessage("Beta"),
+    "coreChannelStable": MessageLookupByLibrary.simpleMessage("Stable"),
+    "coreCheckCompatibility": MessageLookupByLibrary.simpleMessage(
+      "Profile Compatibility Check",
+    ),
+    "coreCheckCompatibilityDesc": MessageLookupByLibrary.simpleMessage(
+      "Inspect active profile for Smart or removed Relay groups",
+    ),
     "coreConnected": MessageLookupByLibrary.simpleMessage("متصل شد"),
+    "coreControlSection": MessageLookupByLibrary.simpleMessage(
+      "Version Control & Safety",
+    ),
+    "coreCurrentInUse": MessageLookupByLibrary.simpleMessage("Active"),
+    "coreDefaultBadge": MessageLookupByLibrary.simpleMessage(
+      "Default Built-in",
+    ),
+    "coreDualSection": MessageLookupByLibrary.simpleMessage(
+      "Supported Cores (Dual-Core)",
+    ),
+    "coreExperimentalBadge": MessageLookupByLibrary.simpleMessage(
+      "Experimental (Not Integrated)",
+    ),
+    "coreHistorySection": MessageLookupByLibrary.simpleMessage(
+      "History & Rollback",
+    ),
+    "coreImportBinary": MessageLookupByLibrary.simpleMessage(
+      "Import Local Core Binary",
+    ),
+    "coreImportBinaryDesc": MessageLookupByLibrary.simpleMessage(
+      "Verify SHA-256 and archive previous binary for rollback",
+    ),
     "coreInfo": MessageLookupByLibrary.simpleMessage("اطلاعات هسته"),
+    "coreInstalled": MessageLookupByLibrary.simpleMessage("Ready"),
+    "coreManagement": MessageLookupByLibrary.simpleMessage("Core Management"),
+    "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
+      "Manage Mihomo / Mihomo Smart switching, lock & rollback",
+    ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "هسته روی سیستم فایلی با گزینه nosuid قرار دارد، بنابراین قابلیت‌های فایل و setuid اعمال نمی‌شوند",
     ),
+    "coreNoHistory": MessageLookupByLibrary.simpleMessage(
+      "No historical backup versions yet",
+    ),
+    "coreNotInstalled": MessageLookupByLibrary.simpleMessage(
+      "Binary not imported",
+    ),
+    "corePlannedBadge": MessageLookupByLibrary.simpleMessage("Planned"),
+    "coreResetDefault": MessageLookupByLibrary.simpleMessage(
+      "Restore Built-in Mihomo",
+    ),
+    "coreResetDefaultDesc": MessageLookupByLibrary.simpleMessage(
+      "Switch back to the bundled default stable Mihomo core",
+    ),
+    "coreRollbackAction": MessageLookupByLibrary.simpleMessage("Rollback"),
     "coreStatus": MessageLookupByLibrary.simpleMessage("وضعیت هسته"),
     "coreSuspended": MessageLookupByLibrary.simpleMessage("معلق شد"),
+    "coreSwitchAction": MessageLookupByLibrary.simpleMessage("Switch Core"),
+    "coreUpcomingSection": MessageLookupByLibrary.simpleMessage(
+      "Multi-Core Capability Matrix (Planned)",
+    ),
+    "coreVariantBadge": MessageLookupByLibrary.simpleMessage("Mihomo Variant"),
+    "coreVersionLock": MessageLookupByLibrary.simpleMessage(
+      "Lock Core Version",
+    ),
+    "coreVersionLockDesc": MessageLookupByLibrary.simpleMessage(
+      "Block switching, importing, or replacing core binaries",
+    ),
     "country": MessageLookupByLibrary.simpleMessage("منطقه"),
     "countryOrRegion": MessageLookupByLibrary.simpleMessage("کشور / منطقه"),
     "crashTest": MessageLookupByLibrary.simpleMessage("تست خرابی"),

@@ -1,0 +1,877 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:path/path.dart' as p;
+
+import 'core_registry.dart';
+import 'core_types.dart';
+
+typedef CoreApplyCallback =
+    Future<void> Function(CoreKind targetCore, String executablePath);
+
+/// Manages VynBox multi-core binaries, SHA-256 verification, version locking,
+/// history snapshots, safe switching, and automatic rollback on failure.
+class CoreManager {
+  static CoreManager? _instance;
+  static Future<CoreManager>? _initFuture;
+
+  static const int maxHistoryPerCore = 5;
+  static const String stateFileName = 'core_state.json';
+
+  final String storageRootDir;
+  final String bundledMihomoPath;
+  final String bundledMihomoVersion;
+  final bool isAndroid;
+  final bool? isWindowsOverride;
+  final bool? isLinuxOverride;
+  final bool? isMacOSOverride;
+
+  CoreManagerState _state;
+  bool _initialized = false;
+
+  CoreManager({
+    required this.storageRootDir,
+    required this.bundledMihomoPath,
+    this.bundledMihomoVersion = 'v1.19.35',
+    required this.isAndroid,
+    this.isWindowsOverride,
+    this.isLinuxOverride,
+    this.isMacOSOverride,
+  }) : _state = CoreManagerState(
+         isDesktopDynamicSwitchSupported: !isAndroid,
+         platformRestrictionNote: isAndroid
+             ? 'Android 平台受系统安全策略限制，当前使用随安装包内建的 Mihomo (libmeta.so)；桌面端支持双内核自由切换与导入。'
+             : '',
+       );
+
+  static CoreManager? get maybeInstance => _instance;
+
+  static void attachGlobalInstance(CoreManager manager) {
+    _instance = manager;
+  }
+
+  /// Resets the global singleton (for isolated unit tests).
+  static void resetGlobalInstanceForTest() {
+    _instance = null;
+    _initFuture = null;
+  }
+
+  /// Concurrency-safe global cold-start initializer used by both ClashService
+  /// and CoreManagerNotifier so desktop startup always honors persisted core state.
+  static Future<CoreManager> ensureGlobalInitialized({
+    required String storageRootDir,
+    required String bundledMihomoPath,
+    required bool isAndroid,
+    String bundledMihomoVersion = 'v1.19.35',
+    bool? isWindowsOverride,
+    bool? isLinuxOverride,
+    bool? isMacOSOverride,
+  }) {
+    final existing = _instance;
+    if (existing != null &&
+        existing.isInitialized &&
+        p.equals(p.normalize(existing.storageRootDir), p.normalize(storageRootDir))) {
+      return Future.value(existing);
+    }
+    return _initFuture ??= () async {
+      try {
+        final mgr = CoreManager(
+          storageRootDir: storageRootDir,
+          bundledMihomoPath: bundledMihomoPath,
+          bundledMihomoVersion: bundledMihomoVersion,
+          isAndroid: isAndroid,
+          isWindowsOverride: isWindowsOverride,
+          isLinuxOverride: isLinuxOverride,
+          isMacOSOverride: isMacOSOverride,
+        );
+        await mgr.initialize();
+        _instance = mgr;
+        return mgr;
+      } finally {
+        _initFuture = null;
+      }
+    }();
+  }
+
+  CoreManagerState get state => _state;
+
+  bool get isInitialized => _initialized;
+
+  String get _stateFilePath => p.join(storageRootDir, stateFileName);
+  String get _binDirPath => p.join(storageRootDir, 'bin');
+  String get _historyDirPath => p.join(storageRootDir, 'history');
+
+  /// Computes lowercase 64-hex SHA-256 digest of [filePath].
+  static Future<String> computeFileSha256(String filePath) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw FileSystemException('Core binary does not exist', filePath);
+    }
+    final digest = await sha256.bind(file.openRead()).first;
+    return digest.toString().toLowerCase();
+  }
+
+  Future<void> initialize() async {
+    await Directory(storageRootDir).create(recursive: true);
+    if (!isAndroid) {
+      await Directory(_binDirPath).create(recursive: true);
+      await Directory(_historyDirPath).create(recursive: true);
+    }
+
+    var activeCore = CoreKind.mihomo;
+    var channel = CoreChannel.stable;
+    var versionLocked = false;
+    final installed = <CoreKind, CoreBinaryRecord>{};
+    final history = <CoreBinaryRecord>[];
+
+    final stateFile = File(_stateFilePath);
+    if (await stateFile.exists()) {
+      try {
+        final raw = json.decode(await stateFile.readAsString());
+        if (raw is Map<String, dynamic>) {
+          activeCore =
+              CoreKind.fromId(raw['activeCore'] as String?) ?? CoreKind.mihomo;
+          channel = CoreChannel.fromId(raw['channel'] as String?);
+          versionLocked = raw['versionLocked'] == true;
+          final rawInstalled = raw['installed'];
+          if (rawInstalled is Map) {
+            for (final entry in rawInstalled.entries) {
+              if (entry.value is Map) {
+                final rec = CoreBinaryRecord.fromJson(
+                  Map<String, dynamic>.from(entry.value as Map),
+                );
+                if (await File(rec.filePath).exists()) {
+                  installed[rec.kind] = rec;
+                }
+              }
+            }
+          }
+          final rawHistory = raw['history'];
+          if (rawHistory is List) {
+            for (final item in rawHistory) {
+              if (item is Map) {
+                final rec = CoreBinaryRecord.fromJson(
+                  Map<String, dynamic>.from(item),
+                );
+                if (await File(rec.filePath).exists()) {
+                  history.add(rec);
+                }
+              }
+            }
+          }
+        }
+      } catch (_) {
+        // Corrupted state file falls back cleanly to bundled default Mihomo.
+      }
+    }
+
+    // Always ensure bundled Mihomo record is registered and verified when present.
+    if (isAndroid) {
+      activeCore = CoreKind.mihomo;
+      installed[CoreKind.mihomo] = CoreBinaryRecord(
+        id: 'bundled-android-mihomo',
+        kind: CoreKind.mihomo,
+        version: bundledMihomoVersion,
+        channel: CoreChannel.stable,
+        filePath: 'libmeta.so (APK JNI/FFI)',
+        sha256: 'bundled-apk-verified',
+        sizeBytes: 0,
+        installedAt: DateTime.now().toUtc(),
+        isBundled: true,
+        sourceNote: 'Built-in Android native library',
+      );
+    } else if (await File(bundledMihomoPath).exists()) {
+      final bundledSha = await computeFileSha256(bundledMihomoPath);
+      final stat = await File(bundledMihomoPath).stat();
+      final existingDefault = installed[CoreKind.mihomo];
+      if (existingDefault == null || existingDefault.isBundled) {
+        installed[CoreKind.mihomo] = CoreBinaryRecord(
+          id: 'bundled-mihomo-$bundledMihomoVersion',
+          kind: CoreKind.mihomo,
+          version: bundledMihomoVersion,
+          channel: CoreChannel.stable,
+          filePath: bundledMihomoPath,
+          sha256: bundledSha,
+          sizeBytes: stat.size,
+          installedAt: stat.modified.toUtc(),
+          isBundled: true,
+          sourceNote: 'Bundled default Mihomo core',
+        );
+      }
+    }
+
+    // Never leave activeCore pointing at a missing/uninstalled core.
+    if (!installed.containsKey(activeCore)) {
+      activeCore = CoreKind.mihomo;
+    }
+
+    _state = _state.copyWith(
+      activeCore: activeCore,
+      channel: channel,
+      versionLocked: versionLocked,
+      installed: Map.unmodifiable(installed),
+      history: List.unmodifiable(history),
+      clearLastError: true,
+    );
+    _initialized = true;
+    await verifyActiveBinaryOrFallback();
+    await _persist();
+  }
+
+  /// Verifies the currently active desktop binary on disk (existence + SHA-256).
+  /// If a non-bundled binary is missing or tampered, safely falls back to the
+  /// bundled default Mihomo binary and records an explicit error so UI & process
+  /// state never diverge.
+  Future<bool> verifyActiveBinaryOrFallback() async {
+    if (isAndroid) return true;
+    final rec = _state.activeRecord;
+    if (rec == null || rec.isBundled) return true;
+
+    String? failureReason;
+    final file = File(rec.filePath);
+    if (!await file.exists()) {
+      failureReason = '已选内核 ${rec.kind.displayName} 文件缺失，启动时已自动回退至内置默认 Mihomo。';
+    } else {
+      final liveSha = await computeFileSha256(rec.filePath);
+      if (liveSha != rec.sha256) {
+        failureReason =
+            '已选内核 ${rec.kind.displayName} SHA-256 完整性校验失败，启动时已自动回退至内置默认 Mihomo。';
+      }
+    }
+    if (failureReason == null) return true;
+
+    final updatedInstalled = Map<CoreKind, CoreBinaryRecord>.from(
+      _state.installed,
+    );
+    if (await File(bundledMihomoPath).exists()) {
+      final bundledSha = await computeFileSha256(bundledMihomoPath);
+      final stat = await File(bundledMihomoPath).stat();
+      updatedInstalled[CoreKind.mihomo] = CoreBinaryRecord(
+        id: 'bundled-mihomo-$bundledMihomoVersion',
+        kind: CoreKind.mihomo,
+        version: bundledMihomoVersion,
+        channel: CoreChannel.stable,
+        filePath: bundledMihomoPath,
+        sha256: bundledSha,
+        sizeBytes: stat.size,
+        installedAt: stat.modified.toUtc(),
+        isBundled: true,
+        sourceNote: 'Bundled default Mihomo core',
+      );
+    }
+    _state = _state.copyWith(
+      activeCore: CoreKind.mihomo,
+      installed: Map.unmodifiable(updatedInstalled),
+      lastError: failureReason,
+    );
+    await _persist();
+    return false;
+  }
+
+  /// Resolves the actual executable path ClashService should spawn on desktop.
+  String resolveActiveExecutablePath({required String fallbackBundledPath}) {
+    if (isAndroid) return fallbackBundledPath;
+    final rec = _state.activeRecord;
+    if (rec != null &&
+        rec.filePath.isNotEmpty &&
+        File(rec.filePath).existsSync()) {
+      return rec.filePath;
+    }
+    return fallbackBundledPath;
+  }
+
+  /// Whether the currently active core is the exact default bundled executable.
+  bool get isUsingBundledDefaultCore {
+    if (isAndroid) return true;
+    final rec = _state.activeRecord;
+    if (rec == null) return true;
+    return rec.isBundled &&
+        p.equals(p.normalize(rec.filePath), p.normalize(bundledMihomoPath));
+  }
+
+  Future<void> setVersionLocked(bool locked) async {
+    _state = _state.copyWith(versionLocked: locked, clearLastError: true);
+    await _persist();
+  }
+
+  Future<void> setChannel(CoreChannel channel) async {
+    _state = _state.copyWith(channel: channel, clearLastError: true);
+    await _persist();
+  }
+
+  /// Runs real YAML compatibility check against [targetCore].
+  CoreCompatibilityReport checkProfileCompatibility(
+    String yamlContent, {
+    CoreKind? targetCore,
+  }) {
+    final target = targetCore ?? _state.activeCore;
+    final report = CoreRegistry.adapterFor(
+      target,
+    ).checkConfigCompatibility(yamlContent);
+    _state = _state.copyWith(lastCompatibilityReport: report);
+    return report;
+  }
+
+  /// Imports and verifies a local desktop core binary (Mihomo or Mihomo Smart),
+  /// archiving the previous binary into history for one-click rollback.
+  Future<CoreBinaryRecord> importCoreBinary({
+    required CoreKind kind,
+    required String sourceFilePath,
+    required String versionLabel,
+    CoreChannel? channel,
+    String sourceNote = 'User imported binary',
+  }) async {
+    if (isAndroid) {
+      throw StateError(
+        'Android 平台受系统 W^X 策略限制，不支持导入外部二进制内核。',
+      );
+    }
+    if (_state.versionLocked) {
+      throw StateError('当前已开启内核版本锁定，请先解除锁定再导入或更换内核。');
+    }
+    final adapter = CoreRegistry.adapterFor(kind);
+    if (!adapter.capability.isSelectableInPhase3) {
+      throw UnsupportedError(
+        adapter.activationBlocker(isAndroid: isAndroid) ??
+            'Core ${kind.displayName} is not yet supported.',
+      );
+    }
+
+    final src = File(sourceFilePath);
+    if (!await src.exists()) {
+      throw FileSystemException('Source binary not found', sourceFilePath);
+    }
+    final stat = await src.stat();
+    if (stat.size < 64) {
+      throw const FormatException(
+        'Selected file is too small to be a valid core binary.',
+      );
+    }
+
+    final header = await src.openRead(0, 16).fold<List<int>>(
+      <int>[],
+      (acc, chunk) => acc..addAll(chunk),
+    );
+    if (!CoreRegistry.hasValidExecutableMagic(
+      header,
+      isWindows: isWindowsOverride,
+      isLinux: isLinuxOverride,
+      isMacOS: isMacOSOverride,
+    )) {
+      throw const FormatException(
+        'Selected file is not a valid native executable for this operating system.',
+      );
+    }
+
+    final digest = await computeFileSha256(sourceFilePath);
+    final ext = (isWindowsOverride ?? Platform.isWindows) ? '.exe' : '';
+    final stamp = DateTime.now().toUtc().millisecondsSinceEpoch;
+    final destName = 'vynbox-${kind.id}-$stamp$ext';
+    final destPath = p.join(_binDirPath, destName);
+    final tmpPath = '$destPath.tmp';
+
+    await Directory(_binDirPath).create(recursive: true);
+    await src.copy(tmpPath);
+    if (!(isWindowsOverride ?? Platform.isWindows)) {
+      await Process.run('chmod', ['0755', tmpPath]);
+    }
+    await File(tmpPath).rename(destPath);
+
+    // Verify copied file matches computed SHA-256.
+    final verifiedSha = await computeFileSha256(destPath);
+    if (verifiedSha != digest) {
+      await File(destPath).delete().catchError((_) => File(destPath));
+      throw StateError('SHA-256 verification failed after copying binary.');
+    }
+
+    final newRecord = CoreBinaryRecord(
+      id: '${kind.id}-$stamp',
+      kind: kind,
+      version: versionLabel.trim().isEmpty ? 'custom-$stamp' : versionLabel.trim(),
+      channel: channel ?? _state.channel,
+      filePath: destPath,
+      sha256: verifiedSha,
+      sizeBytes: stat.size,
+      installedAt: DateTime.now().toUtc(),
+      isBundled: false,
+      sourceNote: sourceNote,
+    );
+
+    final updatedHistory = List<CoreBinaryRecord>.from(_state.history);
+    final previous = _state.installed[kind];
+    if (previous != null && previous.sha256 != verifiedSha) {
+      final archived = await _archiveToHistory(previous);
+      if (archived != null) {
+        updatedHistory.insert(0, archived);
+      }
+    }
+
+    final prunedHistory = await _pruneHistory(updatedHistory);
+    final updatedInstalled = Map<CoreKind, CoreBinaryRecord>.from(
+      _state.installed,
+    );
+    updatedInstalled[kind] = newRecord;
+
+    _state = _state.copyWith(
+      installed: Map.unmodifiable(updatedInstalled),
+      history: List.unmodifiable(prunedHistory),
+      clearLastError: true,
+    );
+    await _persist();
+    return newRecord;
+  }
+
+  /// Switches the active core to [targetCore] with pre-switch compatibility check,
+  /// SHA-256 integrity verification, and automatic rollback if [onApplyCore] fails.
+  Future<CoreSwitchResult> switchCore(
+    CoreKind targetCore, {
+    String? activeProfileYaml,
+    bool forceIgnoreCompatibilityWarnings = false,
+    CoreApplyCallback? onApplyCore,
+  }) async {
+    if (_state.versionLocked) {
+      const msg = '当前已锁定内核版本，无法切换内核。请先关闭“版本锁定”。';
+      _state = _state.copyWith(lastError: msg);
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: msg,
+      );
+    }
+
+    final adapter = CoreRegistry.adapterFor(targetCore);
+    final blocker = adapter.activationBlocker(isAndroid: isAndroid);
+    if (blocker != null) {
+      _state = _state.copyWith(lastError: blocker);
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: blocker,
+      );
+    }
+
+    final targetRecord = _state.installed[targetCore];
+    if (targetRecord == null) {
+      final msg = '${targetCore.displayName} 尚未安装本地二进制文件，请先导入对应内核文件。';
+      _state = _state.copyWith(lastError: msg);
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: msg,
+      );
+    }
+
+    CoreCompatibilityReport? compat;
+    if (activeProfileYaml != null && activeProfileYaml.trim().isNotEmpty) {
+      compat = adapter.checkConfigCompatibility(activeProfileYaml);
+      _state = _state.copyWith(lastCompatibilityReport: compat);
+      if (!compat.compatible && !forceIgnoreCompatibilityWarnings) {
+        final msg = '配置兼容性预检未通过：${compat.errors.first}';
+        _state = _state.copyWith(lastError: msg);
+        return CoreSwitchResult(
+          success: false,
+          activeCore: _state.activeCore,
+          message: msg,
+          compatibility: compat,
+        );
+      }
+    }
+
+    // Integrity check before switching on desktop.
+    if (!isAndroid) {
+      if (!await File(targetRecord.filePath).exists()) {
+        final msg = '目标内核文件已缺失：${targetRecord.filePath}';
+        _state = _state.copyWith(lastError: msg);
+        return CoreSwitchResult(
+          success: false,
+          activeCore: _state.activeCore,
+          message: msg,
+        );
+      }
+      final liveSha = await computeFileSha256(targetRecord.filePath);
+      if (liveSha != targetRecord.sha256) {
+        const msg =
+            '内核完整性校验失败（SHA-256 不匹配），已阻止切换以防损坏或篡改。';
+        _state = _state.copyWith(lastError: msg);
+        return CoreSwitchResult(
+          success: false,
+          activeCore: _state.activeCore,
+          message: msg,
+        );
+      }
+    }
+
+    final previousCore = _state.activeCore;
+    final previousRecord = _state.activeRecord;
+
+    _state = _state.copyWith(
+      activeCore: targetCore,
+      isBusy: true,
+      clearLastError: true,
+    );
+    await _persist();
+
+    if (onApplyCore != null) {
+      try {
+        await onApplyCore(targetCore, targetRecord.filePath);
+      } catch (e) {
+        // Automatic rollback to previous working core.
+        _state = _state.copyWith(
+          activeCore: previousCore,
+          isBusy: false,
+          lastError:
+              '切换到 ${targetCore.displayName} 启动失败，已自动回滚到 ${previousCore.displayName}：$e',
+        );
+        await _persist();
+        if (previousRecord != null) {
+          try {
+            await onApplyCore(previousCore, previousRecord.filePath);
+          } catch (_) {
+            // Preserve rollback state even if previous core restart reports secondary error.
+          }
+        }
+        return CoreSwitchResult(
+          success: false,
+          rolledBack: true,
+          activeCore: previousCore,
+          message: _state.lastError!,
+          compatibility: compat,
+        );
+      }
+    }
+
+    _state = _state.copyWith(isBusy: false, clearLastError: true);
+    await _persist();
+    return CoreSwitchResult(
+      success: true,
+      activeCore: targetCore,
+      message: '已成功切换至 ${targetCore.displayName}（${targetRecord.version}）',
+      compatibility: compat,
+    );
+  }
+
+  /// Manually rolls back to a historical binary record after compatibility and
+  /// SHA-256 verification. History is mutated only after [onApplyCore] succeeds;
+  /// on failure, the previous working core is re-launched and original state is restored.
+  Future<CoreSwitchResult> rollbackToHistory(
+    String historyId, {
+    String? activeProfileYaml,
+    bool forceIgnoreCompatibilityWarnings = false,
+    CoreApplyCallback? onApplyCore,
+  }) async {
+    if (isAndroid) {
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: 'Android 平台使用随安装包内建内核，不支持本地二进制回滚。',
+      );
+    }
+    if (_state.versionLocked) {
+      const msg = '当前已锁定内核版本，请先解除锁定再执行历史回滚。';
+      _state = _state.copyWith(lastError: msg);
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: msg,
+      );
+    }
+
+    final idx = _state.history.indexWhere((r) => r.id == historyId);
+    if (idx == -1) {
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: '未找到指定的历史版本记录。',
+      );
+    }
+
+    final target = _state.history[idx];
+    if (!await File(target.filePath).exists()) {
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: '历史内核文件已不存在，无法回滚。',
+      );
+    }
+
+    final actualSha = await computeFileSha256(target.filePath);
+    if (actualSha != target.sha256) {
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: '历史内核文件 SHA-256 校验失败，已取消回滚。',
+      );
+    }
+
+    CoreCompatibilityReport? compat;
+    if (activeProfileYaml != null && activeProfileYaml.trim().isNotEmpty) {
+      compat = CoreRegistry.adapterFor(
+        target.kind,
+      ).checkConfigCompatibility(activeProfileYaml);
+      _state = _state.copyWith(lastCompatibilityReport: compat);
+      if (!compat.compatible && !forceIgnoreCompatibilityWarnings) {
+        final msg = '回滚目标配置兼容性预检未通过：${compat.errors.first}';
+        _state = _state.copyWith(lastError: msg);
+        return CoreSwitchResult(
+          success: false,
+          activeCore: _state.activeCore,
+          message: msg,
+          compatibility: compat,
+        );
+      }
+    }
+
+    // Snapshot full prior state before tentative switch (do NOT mutate history yet).
+    final previousActive = _state.activeCore;
+    final previousActiveRecord = _state.activeRecord;
+    final previousInstalledMap = Map<CoreKind, CoreBinaryRecord>.from(
+      _state.installed,
+    );
+    final previousHistoryList = List<CoreBinaryRecord>.from(_state.history);
+    final previousInstalledForKind = _state.installed[target.kind];
+
+    final tentativeInstalled = Map<CoreKind, CoreBinaryRecord>.from(
+      _state.installed,
+    );
+    tentativeInstalled[target.kind] = target;
+
+    _state = _state.copyWith(
+      activeCore: target.kind,
+      installed: Map.unmodifiable(tentativeInstalled),
+      isBusy: true,
+      clearLastError: true,
+    );
+    await _persist();
+
+    if (onApplyCore != null) {
+      try {
+        await onApplyCore(target.kind, target.filePath);
+      } catch (e) {
+        // Restore exact previous installed map & history and restart previous core.
+        _state = _state.copyWith(
+          activeCore: previousActive,
+          installed: Map.unmodifiable(previousInstalledMap),
+          history: List.unmodifiable(previousHistoryList),
+          isBusy: false,
+          lastError: '回滚目标启动失败，已自动恢复原内核（${previousActive.displayName}）：$e',
+        );
+        await _persist();
+        if (previousActiveRecord != null) {
+          try {
+            await onApplyCore(previousActive, previousActiveRecord.filePath);
+          } catch (_) {}
+        }
+        return CoreSwitchResult(
+          success: false,
+          rolledBack: true,
+          activeCore: previousActive,
+          message: _state.lastError!,
+          compatibility: compat,
+        );
+      }
+    }
+
+    // Only commit history rotation after target core started cleanly.
+    final updatedHistory = List<CoreBinaryRecord>.from(previousHistoryList)
+      ..removeAt(idx);
+    if (previousInstalledForKind != null &&
+        previousInstalledForKind.sha256 != target.sha256) {
+      final archived = await _archiveToHistory(previousInstalledForKind);
+      if (archived != null) {
+        updatedHistory.insert(0, archived);
+      }
+    }
+
+    _state = _state.copyWith(
+      history: List.unmodifiable(await _pruneHistory(updatedHistory)),
+      isBusy: false,
+      clearLastError: true,
+    );
+    await _persist();
+    return CoreSwitchResult(
+      success: true,
+      activeCore: target.kind,
+      message: '已回滚至 ${target.kind.displayName}（${target.version}）',
+      compatibility: compat,
+    );
+  }
+
+  /// Restores the built-in default Mihomo core (respects version lock and
+  /// rolls back safely if restarting fails).
+  Future<CoreSwitchResult> resetToBundledDefault({
+    CoreApplyCallback? onApplyCore,
+  }) async {
+    if (isAndroid) {
+      return CoreSwitchResult(
+        success: true,
+        activeCore: CoreKind.mihomo,
+        message: '当前已运行随安装包内建的默认 Mihomo 内核。',
+      );
+    }
+    if (_state.versionLocked) {
+      const msg = '当前已锁定内核版本，请先解除锁定再恢复默认内置 Mihomo。';
+      _state = _state.copyWith(lastError: msg);
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: msg,
+      );
+    }
+    if (!await File(bundledMihomoPath).exists()) {
+      final msg = '内置默认 Mihomo 内核文件缺失：$bundledMihomoPath';
+      _state = _state.copyWith(lastError: msg);
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: msg,
+      );
+    }
+
+    final previousActive = _state.activeCore;
+    final previousActiveRecord = _state.activeRecord;
+    final previousInstalledMap = Map<CoreKind, CoreBinaryRecord>.from(
+      _state.installed,
+    );
+
+    final sha = await computeFileSha256(bundledMihomoPath);
+    final stat = await File(bundledMihomoPath).stat();
+    final bundled = CoreBinaryRecord(
+      id: 'bundled-mihomo-$bundledMihomoVersion',
+      kind: CoreKind.mihomo,
+      version: bundledMihomoVersion,
+      channel: CoreChannel.stable,
+      filePath: bundledMihomoPath,
+      sha256: sha,
+      sizeBytes: stat.size,
+      installedAt: stat.modified.toUtc(),
+      isBundled: true,
+      sourceNote: 'Bundled default Mihomo core',
+    );
+
+    final updatedInstalled = Map<CoreKind, CoreBinaryRecord>.from(
+      _state.installed,
+    );
+    updatedInstalled[CoreKind.mihomo] = bundled;
+    _state = _state.copyWith(
+      activeCore: CoreKind.mihomo,
+      installed: Map.unmodifiable(updatedInstalled),
+      isBusy: true,
+      clearLastError: true,
+    );
+    await _persist();
+
+    if (onApplyCore != null) {
+      try {
+        await onApplyCore(CoreKind.mihomo, bundled.filePath);
+      } catch (e) {
+        _state = _state.copyWith(
+          activeCore: previousActive,
+          installed: Map.unmodifiable(previousInstalledMap),
+          isBusy: false,
+          lastError: '恢复默认内置 Mihomo 启动失败，已回滚至原内核：$e',
+        );
+        await _persist();
+        if (previousActiveRecord != null) {
+          try {
+            await onApplyCore(previousActive, previousActiveRecord.filePath);
+          } catch (_) {}
+        }
+        return CoreSwitchResult(
+          success: false,
+          rolledBack: true,
+          activeCore: previousActive,
+          message: _state.lastError!,
+        );
+      }
+    }
+
+    _state = _state.copyWith(isBusy: false, clearLastError: true);
+    await _persist();
+    return CoreSwitchResult(
+      success: true,
+      activeCore: CoreKind.mihomo,
+      message: '已恢复至默认内置 Mihomo 内核（$bundledMihomoVersion）。',
+    );
+  }
+
+  Future<CoreBinaryRecord?> _archiveToHistory(CoreBinaryRecord record) async {
+    if (record.isBundled) {
+      // Keep bundled reference directly in history without duplicating 40MB file.
+      return CoreBinaryRecord(
+        id: 'hist-${record.kind.id}-${DateTime.now().toUtc().millisecondsSinceEpoch}',
+        kind: record.kind,
+        version: record.version,
+        channel: record.channel,
+        filePath: record.filePath,
+        sha256: record.sha256,
+        sizeBytes: record.sizeBytes,
+        installedAt: record.installedAt,
+        isBundled: true,
+        sourceNote: record.sourceNote,
+      );
+    }
+    final src = File(record.filePath);
+    if (!await src.exists()) return null;
+    await Directory(_historyDirPath).create(recursive: true);
+    final ext = p.extension(record.filePath);
+    final histId =
+        'hist-${record.kind.id}-${DateTime.now().toUtc().millisecondsSinceEpoch}';
+    final histPath = p.join(_historyDirPath, '$histId$ext');
+    await src.copy(histPath);
+    return CoreBinaryRecord(
+      id: histId,
+      kind: record.kind,
+      version: record.version,
+      channel: record.channel,
+      filePath: histPath,
+      sha256: record.sha256,
+      sizeBytes: record.sizeBytes,
+      installedAt: record.installedAt,
+      isBundled: false,
+      sourceNote: record.sourceNote,
+    );
+  }
+
+  Future<List<CoreBinaryRecord>> _pruneHistory(
+    List<CoreBinaryRecord> items,
+  ) async {
+    final counts = <CoreKind, int>{};
+    final kept = <CoreBinaryRecord>[];
+    for (final rec in items) {
+      final n = (counts[rec.kind] ?? 0) + 1;
+      counts[rec.kind] = n;
+      if (n <= maxHistoryPerCore) {
+        kept.add(rec);
+      } else if (!rec.isBundled &&
+          p.isWithin(_historyDirPath, rec.filePath)) {
+        try {
+          final f = File(rec.filePath);
+          if (await f.exists()) await f.delete();
+        } catch (_) {}
+      }
+    }
+    return kept;
+  }
+
+  Future<void> _persist() async {
+    await Directory(storageRootDir).create(recursive: true);
+    final payload = {
+      'activeCore': _state.activeCore.id,
+      'channel': _state.channel.id,
+      'versionLocked': _state.versionLocked,
+      'installed': {
+        for (final entry in _state.installed.entries)
+          entry.key.id: entry.value.toJson(),
+      },
+      'history': [for (final rec in _state.history) rec.toJson()],
+    };
+    final tmp = File('$_stateFilePath.tmp');
+    await tmp.writeAsString(
+      const JsonEncoder.withIndent('  ').convert(payload),
+      flush: true,
+    );
+    await tmp.rename(_stateFilePath);
+  }
+}

@@ -10,6 +10,7 @@ import 'package:bett_box/state.dart';
 import 'package:bett_box/views/about.dart';
 import 'package:bett_box/views/access.dart';
 import 'package:bett_box/views/application_setting.dart';
+import 'package:bett_box/views/core_manager.dart';
 import 'package:bett_box/views/config/config.dart';
 import 'package:bett_box/views/config/experimental.dart';
 import 'package:bett_box/views/config/general.dart';
@@ -157,6 +158,12 @@ List<ToolsShortcut> getToolsShortcuts(
                 showWindow: true,
               );
             },
+          ),
+          SidebarFlyoutEntry.coreManagement => ToolsShortcut(
+            icon: const AppIcon(Icons.memory_outlined),
+            title: appLocalizations.coreManagement,
+            subtitle: appLocalizations.coreManagementDesc,
+            builder: (_) => const CoreManagerView(),
           ),
           SidebarFlyoutEntry.basicConfig => ToolsShortcut(
             icon: const AppIcon(Icons.developer_board_outlined),
@@ -321,6 +328,17 @@ class _ToolViewState extends ConsumerState<ToolsView> {
     }
 
     items.addAll([
+      _SearchItem(
+        title: appLocalizations.coreManagement,
+        subtitle: appLocalizations.coreManagementDesc,
+        category: settingsCategory,
+        leading: const AppIcon(Icons.memory_outlined),
+        onTap: (context, _) => _pushPage(
+          context,
+          appLocalizations.coreManagement,
+          const CoreManagerView(),
+        ),
+      ),
       _SearchItem(
         title: appLocalizations.language,
         subtitle: appLocalizations.language,
@@ -1450,6 +1468,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
           if (system.isDesktop) _HotkeyItem(),
           if (system.isWindows) _LoopbackItem(),
           if (system.isAndroid) _AccessItem(),
+          _CoreManagementItem(),
           _ConfigItem(),
           _OtherSettingItem(),
           _SettingItem(),
@@ -1654,6 +1673,23 @@ class _AccessItem extends _ToolsItem {
       delegate: NextDelegate(
         title: appLocalizations.appAccessControl,
         builder: (_) => const AccessView(),
+      ),
+    );
+  }
+}
+
+class _CoreManagementItem extends _ToolsItem {
+  const _CoreManagementItem();
+
+  @override
+  Widget build(BuildContext context) {
+    return ListItem.next(
+      leading: const AppIcon(Icons.memory_outlined),
+      title: Text(appLocalizations.coreManagement),
+      subtitle: Text(appLocalizations.coreManagementDesc),
+      delegate: NextDelegate(
+        title: appLocalizations.coreManagement,
+        builder: (_) => const CoreManagerView(),
       ),
     );
   }

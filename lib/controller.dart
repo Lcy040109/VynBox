@@ -183,9 +183,24 @@ class AppController {
     });
   }
 
+  /// Restarts the core for a CoreManager switch/rollback, throwing immediately
+  /// if IPC fails to connect or configuration fails to load so CoreManager can
+  /// automatically roll back to the previous working core.
+  Future<void> restartCoreForSwitch() {
+    return _coreLifecycleLock.synchronized(() async {
+      _ref.read(isRestartingCoreProvider.notifier).value = true;
+      try {
+        await _restartCore(throwIfDisconnected: true);
+      } finally {
+        _ref.read(isRestartingCoreProvider.notifier).value = false;
+      }
+    });
+  }
+
   Future<void> _restartCore({
     bool setupConfig = true,
     bool refreshData = true,
+    bool throwIfDisconnected = false,
   }) async {
     commonPrint.log('Restarting core');
     _invalidateCoreReads();
@@ -207,7 +222,11 @@ class AppController {
     }
     if (system.isDesktop) {
       lastProfileModified = null;
-      await clashService!.reStart();
+      if (throwIfDisconnected) {
+        await clashService!.reStartAndVerify();
+      } else {
+        await clashService!.reStart();
+      }
     }
     await _initCore();
 
