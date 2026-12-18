@@ -4,6 +4,7 @@ import 'package:yaml/yaml.dart';
 
 import 'config_adapter.dart';
 import 'core_types.dart';
+import 'yaml_serializer.dart';
 
 /// Unified interface implemented by every proxy core adapter in VynBox.
 ///
@@ -46,10 +47,11 @@ CoreCompatibilityReport _analyzeMihomoFamilyYaml(
   try {
     parsed = loadYaml(trimmed);
   } catch (e) {
+    final sourceLabel = allowSmartGroup ? 'Mihomo Smart 订阅 YAML' : 'Mihomo 订阅 YAML';
     return CoreCompatibilityReport(
       targetCore: targetCore,
       compatible: false,
-      errors: const ['YAML 语法错误，请检查订阅格式。'],
+      errors: [YamlSafeSerializer.formatYamlError(e, sourceLabel: sourceLabel)],
     );
   }
 

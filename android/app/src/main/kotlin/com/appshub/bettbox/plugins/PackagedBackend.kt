@@ -83,6 +83,211 @@ object PackagedBackend {
         return lower.contains("configuration file") && lower.contains("test failed")
     }
 
+    private val plainYamlKey = Regex("^[A-Za-z0-9_-]+$")
+    private val lineColRegex = Regex("(?i)line\\s+(\\d+)(?:\\s*[,:]?\\s*col(?:umn)?\\s*(\\d+))?")
+
+    /**
+     * Quotes a string as a YAML 1.2 / gopkg.in/yaml.v3 double-quoted scalar.
+     * Crucially NEVER escapes '/' as '\/' (unlike Android org.json.JSONObject.toString(),
+     * which triggers `yaml: found unknown escape character` in Mihomo Smart).
+     */
+    private fun quoteYamlString(value: String): String {
+        val sb = StringBuilder(value.length + 2)
+        sb.append('"')
+        for (ch in value) {
+            val code = ch.code
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                '\u0085' -> sb.append("\\N")
+                '\u2028' -> sb.append("\\L")
+                '\u2029' -> sb.append("\\P")
+                else -> if (code < 0x20 || code == 0x7F) {
+                    sb.append("\\x%02x".format(code))
+                } else {
+                    sb.append(ch)
+                }
+            }
+        }
+        sb.append('"')
+        return sb.toString()
+    }
+
+    private fun isYamlInline(value: Any?): Boolean = when (value) {
+        null, JSONObject.NULL, is Boolean, is Number, is String -> true
+        is JSONArray -> value.length() == 0
+        is JSONObject -> value.length() == 0
+        else -> true
+    }
+
+    private fun formatYamlInline(value: Any?): String = when (value) {
+        null, JSONObject.NULL -> "null"
+        is Boolean -> if (value) "true" else "false"
+        is Double -> if (!value.isFinite()) "null" else if (value == kotlin.math.floor(value) && kotlin.math.abs(value) < 9e15) value.toLong().toString() else value.toString()
+        is Number -> value.toString()
+        is String -> quoteYamlString(value)
+        is JSONArray -> "[]"
+        is JSONObject -> "{}"
+        else -> quoteYamlString(value.toString())
+    }
+
+    private fun formatYamlKey(key: String): String =
+        if (key.isNotEmpty() && plainYamlKey.matches(key)) key else quoteYamlString(key)
+
+    private fun writeYamlNode(sb: StringBuilder, value: Any?, indent: Int) {
+        val pad = " ".repeat(indent)
+        if (isYamlInline(value)) {
+            sb.append(pad).append(formatYamlInline(value)).append('\n')
+            return
+        }
+        when (value) {
+            is JSONObject -> {
+                val keys = value.keys()
+                while (keys.hasNext()) {
+                    val key = keys.next()
+                    val v = value.opt(key)
+                    val fk = formatYamlKey(key)
+                    if (isYamlInline(v)) {
+                        sb.append(pad).append(fk).append(": ").append(formatYamlInline(v)).append('\n')
+                    } else {
+                        sb.append(pad).append(fk).append(":\n")
+                        writeYamlNode(sb, v, indent + 2)
+                    }
+                }
+            }
+            is JSONArray -> {
+                for (i in 0 until value.length()) {
+                    val item = value.opt(i)
+                    if (isYamlInline(item)) {
+                        sb.append(pad).append("- ").append(formatYamlInline(item)).append('\n')
+                    } else if (item is JSONObject) {
+                        val keys = item.keys()
+                        var first = true
+                        while (keys.hasNext()) {
+                            val key = keys.next()
+                            val v = item.opt(key)
+                            val fk = formatYamlKey(key)
+                            val prefix = if (first) "$pad- " else "$pad  "
+                            first = false
+                            if (isYamlInline(v)) {
+                                sb.append(prefix).append(fk).append(": ").append(formatYamlInline(v)).append('\n')
+                            } else {
+                                sb.append(prefix).append(fk).append(":\n")
+                                writeYamlNode(sb, v, indent + 4)
+                            }
+                        }
+                    } else {
+                        sb.append(pad).append("-\n")
+                        writeYamlNode(sb, item, indent + 2)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun renderYamlDocument(obj: JSONObject): String {
+        val sb = StringBuilder(4096)
+        writeYamlNode(sb, obj, 0)
+        return sb.toString()
+    }
+
+    /**
+     * Strict RFC-8259 JSON serializer that NEVER escapes '/' as '\/'
+     * (replaces org.json.JSONObject.toString()).
+     */
+    private fun quoteJsonString(value: String): String {
+        val sb = StringBuilder(value.length + 2)
+        sb.append('"')
+        for (ch in value) {
+            val code = ch.code
+            when (ch) {
+                '\\' -> sb.append("\\\\")
+                '"' -> sb.append("\\\"")
+                '\b' -> sb.append("\\b")
+                '\u000C' -> sb.append("\\f")
+                '\n' -> sb.append("\\n")
+                '\r' -> sb.append("\\r")
+                '\t' -> sb.append("\\t")
+                else -> if (code < 0x20) {
+                    sb.append("\\u%04x".format(code))
+                } else {
+                    sb.append(ch)
+                }
+            }
+        }
+        sb.append('"')
+        return sb.toString()
+    }
+
+    private fun writeJsonValue(sb: StringBuilder, value: Any?) {
+        when (value) {
+            null, JSONObject.NULL -> sb.append("null")
+            is Boolean -> sb.append(if (value) "true" else "false")
+            is Double -> sb.append(if (!value.isFinite()) "null" else if (value == kotlin.math.floor(value) && kotlin.math.abs(value) < 9e15) value.toLong().toString() else value.toString())
+            is Number -> sb.append(value.toString())
+            is String -> sb.append(quoteJsonString(value))
+            is JSONArray -> {
+                sb.append('[')
+                for (i in 0 until value.length()) {
+                    if (i > 0) sb.append(',')
+                    writeJsonValue(sb, value.opt(i))
+                }
+                sb.append(']')
+            }
+            is JSONObject -> {
+                sb.append('{')
+                val keys = value.keys()
+                var first = true
+                while (keys.hasNext()) {
+                    if (!first) sb.append(',')
+                    first = false
+                    val k = keys.next()
+                    sb.append(quoteJsonString(k)).append(':')
+                    writeJsonValue(sb, value.opt(k))
+                }
+                sb.append('}')
+            }
+            else -> sb.append(quoteJsonString(value.toString()))
+        }
+    }
+
+    private fun renderJsonDocument(obj: JSONObject): String {
+        val sb = StringBuilder(4096)
+        writeJsonValue(sb, obj)
+        return sb.toString()
+    }
+
+    private fun formatPrecheckError(plan: Plan, detail: String, exitCode: Int): String {
+        val match = lineColRegex.find(detail)
+        val lineNo = match?.groupValues?.getOrNull(1)?.toIntOrNull()
+        val colNo = match?.groupValues?.getOrNull(2)?.toIntOrNull()
+        val loc = buildString {
+            append(plan.kind)
+            append(" | 来源:")
+            append(plan.file.name)
+            if (lineNo != null) {
+                append(" | 第").append(lineNo).append("行")
+                if (colNo != null) append("第").append(colNo).append("列")
+            }
+        }
+        val snippet = if (lineNo != null && lineNo >= 1) {
+            runCatching {
+                val lines = plan.file.readLines(Charsets.UTF_8)
+                lines.getOrNull(lineNo - 1)?.let { sanitizeDiag(it, 72) }
+            }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { " [内容: $it]" } ?: ""
+        } else ""
+        return if (detail.isNotEmpty()) {
+            "配置预检失败 [$loc]：$detail$snippet"
+        } else {
+            "配置预检失败 [$loc]（退出码 $exitCode）"
+        }
+    }
+
     private fun spawn(plan: Plan, checkOnly: Boolean, diagOut: StringBuilder? = null): Pair<Process, Thread> {
         val path = plan.file.absolutePath
         val args = when (plan.kind) {
@@ -242,8 +447,16 @@ object PackagedBackend {
             }
             else -> error("Unknown core")
         }
-        val file = File(dir, if (current?.file?.name == "a.json") "b.json" else "a.json")
-        file.writeText(config.toString())
+        val ext = if (kind == "mihomo-smart") "yaml" else "json"
+        val altA = "a.$ext"
+        val altB = "b.$ext"
+        val file = File(dir, if (current?.file?.name == altA) altB else altA)
+        val rendered = if (kind == "mihomo-smart") {
+            renderYamlDocument(config)
+        } else {
+            renderJsonDocument(config)
+        }
+        file.writeText(rendered, Charsets.UTF_8)
         val plan = Plan(kind, file, port, key)
         val diag = StringBuilder()
         val (proc, reader) = spawn(plan, true, diag)
@@ -254,13 +467,13 @@ object PackagedBackend {
                     if (code != 0) {
                         runCatching { reader.join(500) }
                         val detail = synchronized(diag) { diag.toString() }
-                        error(if (detail.isNotEmpty()) "配置预检失败：$detail" else "配置预检失败（退出码 $code）")
+                        error(formatPrecheckError(plan, detail, code))
                     }
                     return plan
                 }
                 Thread.sleep(50)
             }
-            error("内核配置预检超时，请检查订阅规则集或网络状态")
+            error("内核配置预检超时 [${plan.kind} | 来源:${plan.file.name}]，请检查订阅规则集或网络状态")
         } finally { if (alive(proc)) terminate(proc) }
     }
 

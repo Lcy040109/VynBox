@@ -55,25 +55,6 @@ class PackagedCore {
     );
   }
 
-  static Object? _toJsonSafe(Object? value) {
-    if (value is YamlMap) {
-      return {
-        for (final entry in value.entries)
-          entry.key.toString(): _toJsonSafe(entry.value),
-      };
-    }
-    if (value is Map) {
-      return {
-        for (final entry in value.entries)
-          entry.key.toString(): _toJsonSafe(entry.value),
-      };
-    }
-    if (value is Iterable) {
-      return value.map(_toJsonSafe).toList();
-    }
-    return value;
-  }
-
   static final RegExp _shortIdUnquoted = RegExp(
     r'((?:^|[\s,{])short-id\s*:\s*)([0-9a-fA-F]+)([,\s}\r\n]|$)',
     multiLine: true,
@@ -88,7 +69,128 @@ class PackagedCore {
     );
   }
 
+  /// Isolated Mihomo Smart configuration sanitizer. Never invokes sing-box or
+  /// Xray translation logic and preserves all Smart-specific group fields
+  /// (`type: smart`, `policy-priority`, `strategy`, `collectdata`, etc.) and
+  /// all `REJECT` / routing rules intact.
+  static Map<String, Object?> prepareSmartMap(String content) {
+    final normalizedContent = quoteShortIds(content);
+    final report = CoreRegistry.adapterFor(CoreKind.mihomoSmart)
+        .checkConfigCompatibility(
+          normalizedContent,
+          configMode: CoreConfigMode.unified,
+        );
+    if (!report.compatible) throw FormatException(report.errors.first);
+    final Object? loaded;
+    try {
+      loaded = loadYaml(normalizedContent);
+    } catch (e) {
+      throw FormatException(
+        YamlSafeSerializer.formatYamlError(
+          e,
+          sourceLabel: 'Mihomo Smart 订阅 YAML',
+        ),
+      );
+    }
+    if (loaded is! YamlMap) {
+      throw const FormatException('Smart 配置必须是有效的 Clash/Mihomo YAML。');
+    }
+    final plain = (YamlSafeSerializer.toPlainObject(loaded) as Map)
+        .cast<String, Object?>();
+    final hasProxies =
+        (plain['proxies'] is List && (plain['proxies'] as List).isNotEmpty) ||
+        (plain['proxy-providers'] is Map &&
+            (plain['proxy-providers'] as Map).isNotEmpty);
+    if (!hasProxies) {
+      throw const FormatException('Smart 配置缺少有效节点或节点订阅提供器。');
+    }
+    // Strip local listener, TUN, and external controller keys so Smart runs
+    // cleanly as an isolated local authenticated SOCKS5/mixed backend.
+    const strippedKeys = {
+      'port',
+      'mixed-port',
+      'socks-port',
+      'redir-port',
+      'tproxy-port',
+      'listeners',
+      'tun',
+      'external-controller',
+      'external-controller-tls',
+      'external-controller-unix',
+      'external-controller-pipe',
+      'external-ui',
+      'external-ui-name',
+      'external-ui-url',
+      'secret',
+      'authentication',
+      'bind-address',
+    };
+    final sanitized = <String, Object?>{};
+    for (final entry in plain.entries) {
+      if (strippedKeys.contains(entry.key)) continue;
+      if (entry.key == 'dns' && entry.value is Map) {
+        final dns = Map<String, Object?>.from(entry.value as Map);
+        dns.remove('listen');
+        if (dns['enhanced-mode']?.toString().toLowerCase() == 'fake-ip') {
+          dns.remove('enhanced-mode');
+          dns.remove('fake-ip-range');
+          dns.remove('fake-ip-filter');
+          dns.remove('fake-ip-filter-mode');
+        }
+        if (dns['respect-rules'] == true) {
+          final psns = dns['proxy-server-nameserver'];
+          if (psns is! List || psns.isEmpty) {
+            final defNs = dns['default-nameserver'];
+            final ns = dns['nameserver'];
+            dns['proxy-server-nameserver'] =
+                (defNs is List && defNs.isNotEmpty)
+                    ? defNs
+                    : (ns is List && ns.isNotEmpty)
+                        ? ns
+                        : const ['223.5.5.5', '119.29.29.29'];
+          }
+        }
+        sanitized['dns'] = dns;
+        continue;
+      }
+      if (entry.key == 'ntp' && entry.value is Map) {
+        final ntp = Map<String, Object?>.from(entry.value as Map);
+        ntp['write-to-system'] = false;
+        sanitized['ntp'] = ntp;
+        continue;
+      }
+      if (entry.key == 'rules' && entry.value is List) {
+        sanitized['rules'] = [
+          for (final r in entry.value as List)
+            r is String && r.trim().toUpperCase().startsWith('FINAL,')
+                ? 'MATCH,${r.trim().substring(6)}'
+                : r,
+        ];
+        continue;
+      }
+      sanitized[entry.key] = entry.value;
+    }
+    sanitized['allow-lan'] = false;
+    sanitized['geodata-mode'] = false;
+    sanitized['geo-auto-update'] = false;
+    sanitized['lgbm-auto-update'] = false;
+    return sanitized;
+  }
+
+  /// Generates clean multi-line `yaml.v3`-safe YAML for Mihomo Smart (no `\/`
+  /// escaping, preserving line numbers for `mihomo -t` diagnostics).
+  static String prepareSmartYaml(String content, {int? mixedPort}) {
+    final sanitized = prepareSmartMap(content);
+    if (mixedPort != null) {
+      sanitized['mixed-port'] = mixedPort;
+    }
+    return YamlSafeSerializer.encode(sanitized);
+  }
+
   static String prepare(CoreKind kind, String content, CoreConfigMode mode) {
+    if (kind == CoreKind.mihomoSmart) {
+      return jsonEncode(prepareSmartMap(content));
+    }
     final normalizedContent = kind.isMihomoFamily
         ? quoteShortIds(content)
         : content;
@@ -96,91 +198,6 @@ class PackagedCore {
         .checkConfigCompatibility(normalizedContent, configMode: mode);
     if (!report.compatible) throw FormatException(report.errors.first);
     if (kind == CoreKind.mihomo) return '';
-    if (kind == CoreKind.mihomoSmart) {
-      final loaded = loadYaml(normalizedContent);
-      if (loaded is! YamlMap) {
-        throw const FormatException('Smart 配置必须是有效的 Clash/Mihomo YAML。');
-      }
-      final plain = (_toJsonSafe(loaded) as Map).cast<String, Object?>();
-      final hasProxies =
-          (plain['proxies'] is List && (plain['proxies'] as List).isNotEmpty) ||
-          (plain['proxy-providers'] is Map &&
-              (plain['proxy-providers'] as Map).isNotEmpty);
-      if (!hasProxies) {
-        throw const FormatException('Smart 配置缺少有效节点或节点订阅提供器。');
-      }
-      // Strip local listener, TUN, and external controller keys so Smart runs
-      // cleanly as an isolated local authenticated SOCKS5 backend.
-      const strippedKeys = {
-        'port',
-        'mixed-port',
-        'socks-port',
-        'redir-port',
-        'tproxy-port',
-        'listeners',
-        'tun',
-        'external-controller',
-        'external-controller-tls',
-        'external-controller-unix',
-        'external-controller-pipe',
-        'external-ui',
-        'external-ui-name',
-        'external-ui-url',
-        'secret',
-        'authentication',
-        'bind-address',
-      };
-      final sanitized = <String, Object?>{};
-      for (final entry in plain.entries) {
-        if (strippedKeys.contains(entry.key)) continue;
-        if (entry.key == 'dns' && entry.value is Map) {
-          final dns = Map<String, Object?>.from(entry.value as Map);
-          dns.remove('listen');
-          if (dns['enhanced-mode']?.toString().toLowerCase() == 'fake-ip') {
-            dns.remove('enhanced-mode');
-            dns.remove('fake-ip-range');
-            dns.remove('fake-ip-filter');
-            dns.remove('fake-ip-filter-mode');
-          }
-          if (dns['respect-rules'] == true) {
-            final psns = dns['proxy-server-nameserver'];
-            if (psns is! List || psns.isEmpty) {
-              final defNs = dns['default-nameserver'];
-              final ns = dns['nameserver'];
-              dns['proxy-server-nameserver'] =
-                  (defNs is List && defNs.isNotEmpty)
-                      ? defNs
-                      : (ns is List && ns.isNotEmpty)
-                          ? ns
-                          : const ['223.5.5.5', '119.29.29.29'];
-            }
-          }
-          sanitized['dns'] = dns;
-          continue;
-        }
-        if (entry.key == 'ntp' && entry.value is Map) {
-          final ntp = Map<String, Object?>.from(entry.value as Map);
-          ntp['write-to-system'] = false;
-          sanitized['ntp'] = ntp;
-          continue;
-        }
-        if (entry.key == 'rules' && entry.value is List) {
-          sanitized['rules'] = [
-            for (final r in entry.value as List)
-              r is String && r.trim().toUpperCase().startsWith('FINAL,')
-                  ? 'MATCH,${r.trim().substring(6)}'
-                  : r,
-          ];
-          continue;
-        }
-        sanitized[entry.key] = entry.value;
-      }
-      sanitized['allow-lan'] = false;
-      sanitized['geodata-mode'] = false;
-      sanitized['geo-auto-update'] = false;
-      sanitized['lgbm-auto-update'] = false;
-      return jsonEncode(sanitized);
-    }
     if (mode == CoreConfigMode.native) {
       final raw = jsonDecode(content) as Map;
       final inputs = raw['inbounds'] as List;

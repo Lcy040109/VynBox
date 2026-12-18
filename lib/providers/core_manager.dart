@@ -1,5 +1,4 @@
 import 'dart:io';
-import 'dart:convert';
 
 import 'package:bett_box/cores/packaged_core.dart';
 import 'package:bett_box/providers/state.dart';
@@ -248,18 +247,14 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           globalState.showNotifier('当前无有效订阅配置，无法同步节点。');
           return false;
         }
-        final config = jsonDecode(
-          PackagedCore.prepare(active, yaml, CoreConfigMode.unified),
-        ) as Map;
         workDir = p.join(mgr.storageRootDir, 'smart');
-        configPath = p.join(workDir, 'profile.json');
+        configPath = p.join(workDir, 'profile.yaml');
         listenPort =
             UnifiedConfigAdapter.parseClashYaml(yaml).config?.mixedPort ?? 7890;
-        newContent = jsonEncode({
-          ...config,
-          'mixed-port': listenPort,
-          'allow-lan': false,
-        });
+        newContent = PackagedCore.prepareSmartYaml(
+          yaml,
+          mixedPort: listenPort,
+        );
       } else {
         final yaml = await _readConfigForTarget(mgr, active);
         final prepared = await mgr.prepareExternalRuntimeConfig(
@@ -558,17 +553,17 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
 
       if (mgr.usesStandaloneSmart) {
         final yaml = await _readActiveProfileYaml();
-        final config = jsonDecode(
-          PackagedCore.prepare(target, yaml ?? '', CoreConfigMode.unified),
-        ) as Map;
+        if (yaml == null || yaml.trim().isEmpty) {
+          throw const FormatException('当前无有效订阅配置，无法启动 Mihomo Smart。');
+        }
         final dir = await Directory(p.join(mgr.storageRootDir, 'smart'))
             .create(recursive: true);
-        final file = File(p.join(dir.path, 'profile.json'));
+        final file = File(p.join(dir.path, 'profile.yaml'));
         final port =
-            UnifiedConfigAdapter.parseClashYaml(yaml!).config?.mixedPort ??
+            UnifiedConfigAdapter.parseClashYaml(yaml).config?.mixedPort ??
             7890;
         await file.writeAsString(
-          jsonEncode({...config, 'mixed-port': port, 'allow-lan': false}),
+          PackagedCore.prepareSmartYaml(yaml, mixedPort: port),
           flush: true,
         );
         await mgr.externalRunner.start(

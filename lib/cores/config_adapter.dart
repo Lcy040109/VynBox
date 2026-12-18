@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:yaml/yaml.dart';
 
 import 'core_types.dart';
+import 'yaml_serializer.dart';
 
 part 'profile_parser.dart';
 part 'node_translation.dart';
@@ -185,7 +186,7 @@ class UnifiedConfigAdapter {
         });
       }
       plainDoc['proxy-groups'] = groups;
-      return jsonEncode(plainDoc);
+      return YamlSafeSerializer.encode(plainDoc);
     } catch (_) {
       return yaml;
     }
