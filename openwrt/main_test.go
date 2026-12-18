@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -93,5 +94,56 @@ func TestLoopbackDetection(t *testing.T) {
 	}
 	if isLoopbackListen("0.0.0.0:9099") || isLoopbackListen("192.168.1.1:9099") {
 		t.Fatal("non-loopback address misclassified")
+	}
+}
+
+func TestWebUIAssetsSecurityAndZeroCDN(t *testing.T) {
+	mgr := NewManager(CoreSpec{Type: CoreMihomo})
+	h := buildHandler(mgr, "tok")
+
+	for _, tc := range []struct {
+		path string
+		ct   string
+		must string
+	}{
+		{"/", "text/html", "/assets/tokens.css"},
+		{"/assets/tokens.css", "text/css", "--vx-radius-card: 24px"},
+		{"/assets/app.css", "text/css", ".vx-mobile-nav"},
+		{"/assets/app.js", "application/javascript", "vynbox.theme.v1"},
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, tc.path, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s want 200, got %d", tc.path, rec.Code)
+		}
+		if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+			t.Fatalf("GET %s missing nosniff header, got %q", tc.path, got)
+		}
+		if !strings.Contains(rec.Header().Get("Content-Type"), tc.ct) {
+			t.Fatalf("GET %s content-type %q missing %q", tc.path, rec.Header().Get("Content-Type"), tc.ct)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, tc.must) {
+			t.Fatalf("GET %s missing expected token %q", tc.path, tc.must)
+		}
+		for _, bad := range []string{"https://cdn.", "unpkg.com", "jsdelivr.net", "fonts.googleapis.com"} {
+			if strings.Contains(body, bad) {
+				t.Fatalf("GET %s must not reference external CDN %q", tc.path, bad)
+			}
+		}
+	}
+
+	// Path traversal and unknown assets must never return 200
+	for _, badPath := range []string{"/assets/%2e%2e/main.go", "/assets/index.html", "/assets/unknown.js", "/main.go"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, badPath, nil))
+		if rec.Code != http.StatusNotFound {
+			t.Fatalf("GET %s want 404, got %d", badPath, rec.Code)
+		}
+	}
+	recTrav := httptest.NewRecorder()
+	h.ServeHTTP(recTrav, httptest.NewRequest(http.MethodGet, "/assets/../main.go", nil))
+	if recTrav.Code == http.StatusOK {
+		t.Fatalf("GET /assets/../main.go must not succeed, got 200")
 	}
 }

@@ -1569,5 +1569,20 @@
   "coreConfigModeNative": "Native Core Config",
   "coreImportNativeConfig": "Attach Native Config (JSON)",
   "coreImportNativeConfigDesc": "Load and validate native JSON directly for sing-box / Xray-core",
-  "coreOptionalBadge": "Optional Core"
+  "coreOptionalBadge": "Optional Core",
+  "coreCapabilityMatrix": "Матрица возможностей ядер",
+  "coreCapabilityMatrixDesc": "Сравнение протоколов, транспортов, маршрутизации, защиты от утечек и платформ для 5 ядер",
+  "coreMatrixCategoryAll": "Все",
+  "coreMatrixCategoryProtocols": "Протоколы",
+  "coreMatrixCategoryTransport": "Безопасность и транспорт",
+  "coreMatrixCategoryRouting": "Маршрутизация",
+  "coreMatrixCategoryPlatform": "Платформы",
+  "coreMatrixStatusSupported": "Поддерживается",
+  "coreMatrixStatusVariant": "Вариант",
+  "coreMatrixStatusNativeOnly": "Нативный JSON",
+  "coreMatrixStatusLimited": "Ограничено",
+  "coreMatrixStatusUnsupported": "Не поддерживается",
+  "coreMatrixStatusExperimental": "Эксперимент",
+  "coreMatrixTapRowHint": "Нажмите на строку, чтобы увидеть подробности по всем 5 ядрам",
+  "coreMatrixHonestBoundary": "Прозрачные границы: различаются нативные возможности ядра, автоконвертация VynBox и функции, ожидающие проверки на реальных устройствах."
 }

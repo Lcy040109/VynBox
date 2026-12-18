@@ -1565,5 +1565,20 @@
   "coreConfigModeNative": "Native Core Config",
   "coreImportNativeConfig": "Attach Native Config (JSON)",
   "coreImportNativeConfigDesc": "Load and validate native JSON directly for sing-box / Xray-core",
-  "coreOptionalBadge": "Optional Core"
+  "coreOptionalBadge": "Optional Core",
+  "coreCapabilityMatrix": "マルチコア機能マトリクス",
+  "coreCapabilityMatrixDesc": "5つのコアのプロトコル・転送・ルーティング・漏洩対策・プラットフォーム対応を比較",
+  "coreMatrixCategoryAll": "すべて",
+  "coreMatrixCategoryProtocols": "プロトコル",
+  "coreMatrixCategoryTransport": "セキュリティと転送",
+  "coreMatrixCategoryRouting": "ルーティングと設定",
+  "coreMatrixCategoryPlatform": "プラットフォーム",
+  "coreMatrixStatusSupported": "対応",
+  "coreMatrixStatusVariant": "派生対応",
+  "coreMatrixStatusNativeOnly": "ネイティブ設定",
+  "coreMatrixStatusLimited": "制限あり",
+  "coreMatrixStatusUnsupported": "非対応",
+  "coreMatrixStatusExperimental": "実験的",
+  "coreMatrixTapRowHint": "各項目をタップして5つのコアの詳細を表示",
+  "coreMatrixHonestBoundary": "透明性に関する注記：上流コアのネイティブ対応、VynBox自動変換の対応範囲、および実機検証待ち項目を明確に区別しています。"
 }

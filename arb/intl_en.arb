@@ -1564,5 +1564,20 @@
   "coreConfigModeNative": "Native Core Config",
   "coreImportNativeConfig": "Attach Native Config (JSON)",
   "coreImportNativeConfigDesc": "Load and validate native JSON directly for sing-box / Xray-core",
-  "coreOptionalBadge": "Optional Core"
+  "coreOptionalBadge": "Optional Core",
+  "coreCapabilityMatrix": "Multi-Core Capability Matrix",
+  "coreCapabilityMatrixDesc": "Compare protocols, transports, routing, anti-leak guards & platform support across all 5 cores",
+  "coreMatrixCategoryAll": "All",
+  "coreMatrixCategoryProtocols": "Protocols",
+  "coreMatrixCategoryTransport": "Security & Transport",
+  "coreMatrixCategoryRouting": "Routing & Config",
+  "coreMatrixCategoryPlatform": "Platform & Safety",
+  "coreMatrixStatusSupported": "Supported",
+  "coreMatrixStatusVariant": "Variant",
+  "coreMatrixStatusNativeOnly": "Native JSON",
+  "coreMatrixStatusLimited": "Limited",
+  "coreMatrixStatusUnsupported": "Unsupported",
+  "coreMatrixStatusExperimental": "Experimental",
+  "coreMatrixTapRowHint": "Tap any row to inspect detailed notes for all 5 cores",
+  "coreMatrixHonestBoundary": "Honest boundary: distinguishes upstream native support, VynBox unified auto-translation, and items pending real-device network testing."
 }

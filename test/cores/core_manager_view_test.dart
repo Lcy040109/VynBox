@@ -98,7 +98,7 @@ void main() {
       expect(container.read(coreManagerProvider).versionLocked, isTrue);
       expect(tester.widget<Switch>(lockSwitch).value, isTrue);
 
-      // Verify Multi-Core Config Mode option is visible
+      // Verify Multi-Core Config Mode & Capability Matrix entries are visible
       await tester.scrollUntilVisible(
         find.text('Multi-Core Config Mode'),
         120,
@@ -106,6 +106,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('Unified Auto-Translation'), findsOneWidget);
+
+      await tester.scrollUntilVisible(
+        find.text('Multi-Core Capability Matrix'),
+        120,
+        scrollable: scrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Multi-Core Capability Matrix'), findsOneWidget);
 
       // Scroll further to verify Concord appears honestly in experimental read-only section
       await tester.scrollUntilVisible(

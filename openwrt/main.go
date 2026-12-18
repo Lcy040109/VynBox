@@ -13,8 +13,14 @@ import (
 	"strings"
 )
 
-//go:embed web/index.html
+//go:embed web/index.html web/tokens.css web/app.css web/app.js
 var webFS embed.FS
+
+var allowedStaticAssets = map[string]string{
+	"tokens.css": "text/css; charset=utf-8",
+	"app.css":    "text/css; charset=utf-8",
+	"app.js":     "application/javascript; charset=utf-8",
+}
 
 func isLoopbackListen(addr string) bool {
 	host, _, err := net.SplitHostPort(addr)
@@ -61,6 +67,26 @@ func buildHandler(mgr *Manager, authToken string) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(data)
+	})
+
+	mux.HandleFunc("/assets/", func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/assets/")
+		contentType, ok := allowedStaticAssets[name]
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		data, err := webFS.ReadFile("web/" + name)
+		if err != nil {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Cache-Control", "public, max-age=3600")
 		_, _ = w.Write(data)
 	})
 

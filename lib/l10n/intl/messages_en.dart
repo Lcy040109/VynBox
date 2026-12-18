@@ -669,6 +669,12 @@ class MessageLookup extends MessageLookupByLibrary {
     "copySuccess": MessageLookupByLibrary.simpleMessage("Copy Successful"),
     "core": MessageLookupByLibrary.simpleMessage("Core"),
     "coreActiveSection": MessageLookupByLibrary.simpleMessage("Active Core"),
+    "coreCapabilityMatrix": MessageLookupByLibrary.simpleMessage(
+      "Multi-Core Capability Matrix",
+    ),
+    "coreCapabilityMatrixDesc": MessageLookupByLibrary.simpleMessage(
+      "Compare protocols, transports, routing, anti-leak guards & platform support across all 5 cores",
+    ),
     "coreCapabilityNotEffective": MessageLookupByLibrary.simpleMessage(
       "Core authorization did not take effect: the running core lacks CAP_NET_ADMIN, TUN may fail",
     ),
@@ -724,6 +730,39 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreManagement": MessageLookupByLibrary.simpleMessage("Core Management"),
     "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
       "Manage Mihomo / Mihomo Smart / sing-box / Xray-core switching & config mode",
+    ),
+    "coreMatrixCategoryAll": MessageLookupByLibrary.simpleMessage("All"),
+    "coreMatrixCategoryPlatform": MessageLookupByLibrary.simpleMessage(
+      "Platform & Safety",
+    ),
+    "coreMatrixCategoryProtocols": MessageLookupByLibrary.simpleMessage(
+      "Protocols",
+    ),
+    "coreMatrixCategoryRouting": MessageLookupByLibrary.simpleMessage(
+      "Routing & Config",
+    ),
+    "coreMatrixCategoryTransport": MessageLookupByLibrary.simpleMessage(
+      "Security & Transport",
+    ),
+    "coreMatrixHonestBoundary": MessageLookupByLibrary.simpleMessage(
+      "Honest boundary: distinguishes upstream native support, VynBox unified auto-translation, and items pending real-device network testing.",
+    ),
+    "coreMatrixStatusExperimental": MessageLookupByLibrary.simpleMessage(
+      "Experimental",
+    ),
+    "coreMatrixStatusLimited": MessageLookupByLibrary.simpleMessage("Limited"),
+    "coreMatrixStatusNativeOnly": MessageLookupByLibrary.simpleMessage(
+      "Native JSON",
+    ),
+    "coreMatrixStatusSupported": MessageLookupByLibrary.simpleMessage(
+      "Supported",
+    ),
+    "coreMatrixStatusUnsupported": MessageLookupByLibrary.simpleMessage(
+      "Unsupported",
+    ),
+    "coreMatrixStatusVariant": MessageLookupByLibrary.simpleMessage("Variant"),
+    "coreMatrixTapRowHint": MessageLookupByLibrary.simpleMessage(
+      "Tap any row to inspect detailed notes for all 5 cores",
     ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "The core is on a filesystem mounted with nosuid, so file capabilities and setuid cannot take effect",

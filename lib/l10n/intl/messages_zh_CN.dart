@@ -513,6 +513,10 @@ class MessageLookup extends MessageLookupByLibrary {
     "copySuccess": MessageLookupByLibrary.simpleMessage("复制成功"),
     "core": MessageLookupByLibrary.simpleMessage("内核"),
     "coreActiveSection": MessageLookupByLibrary.simpleMessage("当前运行内核"),
+    "coreCapabilityMatrix": MessageLookupByLibrary.simpleMessage("多内核能力矩阵"),
+    "coreCapabilityMatrixDesc": MessageLookupByLibrary.simpleMessage(
+      "查看五大内核在协议、传输、路由、防泄漏与跨平台的完整能力对比",
+    ),
     "coreCapabilityNotEffective": MessageLookupByLibrary.simpleMessage(
       "内核授权未生效：运行中的内核缺少 CAP_NET_ADMIN，TUN 可能无法工作",
     ),
@@ -548,6 +552,27 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreManagement": MessageLookupByLibrary.simpleMessage("内核管理中心"),
     "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
       "管理 Mihomo / Mihomo Smart / sing-box / Xray-core 多内核切换与配置模式",
+    ),
+    "coreMatrixCategoryAll": MessageLookupByLibrary.simpleMessage("全部维度"),
+    "coreMatrixCategoryPlatform": MessageLookupByLibrary.simpleMessage("平台与治理"),
+    "coreMatrixCategoryProtocols": MessageLookupByLibrary.simpleMessage(
+      "协议与隧道",
+    ),
+    "coreMatrixCategoryRouting": MessageLookupByLibrary.simpleMessage("路由与配置"),
+    "coreMatrixCategoryTransport": MessageLookupByLibrary.simpleMessage(
+      "安全与传输",
+    ),
+    "coreMatrixHonestBoundary": MessageLookupByLibrary.simpleMessage(
+      "诚实边界说明：严格区分上游原生能力、VynBox 统一自动转换能力与待真机实测边界，不虚报未验证功能。",
+    ),
+    "coreMatrixStatusExperimental": MessageLookupByLibrary.simpleMessage("实验"),
+    "coreMatrixStatusLimited": MessageLookupByLibrary.simpleMessage("受限"),
+    "coreMatrixStatusNativeOnly": MessageLookupByLibrary.simpleMessage("原生模式"),
+    "coreMatrixStatusSupported": MessageLookupByLibrary.simpleMessage("支持"),
+    "coreMatrixStatusUnsupported": MessageLookupByLibrary.simpleMessage("不支持"),
+    "coreMatrixStatusVariant": MessageLookupByLibrary.simpleMessage("变体支持"),
+    "coreMatrixTapRowHint": MessageLookupByLibrary.simpleMessage(
+      "点击任意能力项查看五大内核的逐项说明",
     ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "内核所在文件系统以 nosuid 挂载，文件能力与 setuid 均无法生效",

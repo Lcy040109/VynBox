@@ -691,6 +691,12 @@ class MessageLookup extends MessageLookupByLibrary {
     "copySuccess": MessageLookupByLibrary.simpleMessage("Скопировано"),
     "core": MessageLookupByLibrary.simpleMessage("Ядро"),
     "coreActiveSection": MessageLookupByLibrary.simpleMessage("Active Core"),
+    "coreCapabilityMatrix": MessageLookupByLibrary.simpleMessage(
+      "Матрица возможностей ядер",
+    ),
+    "coreCapabilityMatrixDesc": MessageLookupByLibrary.simpleMessage(
+      "Сравнение протоколов, транспортов, маршрутизации, защиты от утечек и платформ для 5 ядер",
+    ),
     "coreCapabilityNotEffective": MessageLookupByLibrary.simpleMessage(
       "Авторизация ядра не применилась: у запущенного ядра нет CAP_NET_ADMIN, TUN может не работать",
     ),
@@ -746,6 +752,41 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreManagement": MessageLookupByLibrary.simpleMessage("Core Management"),
     "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
       "Manage Mihomo / Mihomo Smart / sing-box / Xray-core switching & config mode",
+    ),
+    "coreMatrixCategoryAll": MessageLookupByLibrary.simpleMessage("Все"),
+    "coreMatrixCategoryPlatform": MessageLookupByLibrary.simpleMessage(
+      "Платформы",
+    ),
+    "coreMatrixCategoryProtocols": MessageLookupByLibrary.simpleMessage(
+      "Протоколы",
+    ),
+    "coreMatrixCategoryRouting": MessageLookupByLibrary.simpleMessage(
+      "Маршрутизация",
+    ),
+    "coreMatrixCategoryTransport": MessageLookupByLibrary.simpleMessage(
+      "Безопасность и транспорт",
+    ),
+    "coreMatrixHonestBoundary": MessageLookupByLibrary.simpleMessage(
+      "Прозрачные границы: различаются нативные возможности ядра, автоконвертация VynBox и функции, ожидающие проверки на реальных устройствах.",
+    ),
+    "coreMatrixStatusExperimental": MessageLookupByLibrary.simpleMessage(
+      "Эксперимент",
+    ),
+    "coreMatrixStatusLimited": MessageLookupByLibrary.simpleMessage(
+      "Ограничено",
+    ),
+    "coreMatrixStatusNativeOnly": MessageLookupByLibrary.simpleMessage(
+      "Нативный JSON",
+    ),
+    "coreMatrixStatusSupported": MessageLookupByLibrary.simpleMessage(
+      "Поддерживается",
+    ),
+    "coreMatrixStatusUnsupported": MessageLookupByLibrary.simpleMessage(
+      "Не поддерживается",
+    ),
+    "coreMatrixStatusVariant": MessageLookupByLibrary.simpleMessage("Вариант"),
+    "coreMatrixTapRowHint": MessageLookupByLibrary.simpleMessage(
+      "Нажмите на строку, чтобы увидеть подробности по всем 5 ядрам",
     ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "Ядро находится на файловой системе, смонтированной с nosuid, поэтому file capabilities и setuid не действуют",

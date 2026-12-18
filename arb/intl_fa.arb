@@ -1565,5 +1565,20 @@
   "coreConfigModeNative": "Native Core Config",
   "coreImportNativeConfig": "Attach Native Config (JSON)",
   "coreImportNativeConfigDesc": "Load and validate native JSON directly for sing-box / Xray-core",
-  "coreOptionalBadge": "Optional Core"
+  "coreOptionalBadge": "Optional Core",
+  "coreCapabilityMatrix": "ماتریس قابلیت‌های چند هسته‌ای",
+  "coreCapabilityMatrixDesc": "مقایسه پروتکل‌ها، انتقال، مسیریابی، جلوگیری از نشت و پشتیبانی پلتفرم در ۵ هسته",
+  "coreMatrixCategoryAll": "همه",
+  "coreMatrixCategoryProtocols": "پروتکل‌ها",
+  "coreMatrixCategoryTransport": "امنیت و انتقال",
+  "coreMatrixCategoryRouting": "مسیریابی و پیکربندی",
+  "coreMatrixCategoryPlatform": "پلتفرم و ایمنی",
+  "coreMatrixStatusSupported": "پشتیبانی‌شده",
+  "coreMatrixStatusVariant": "زیرشاخه",
+  "coreMatrixStatusNativeOnly": "فقط JSON بومی",
+  "coreMatrixStatusLimited": "محدود",
+  "coreMatrixStatusUnsupported": "پشتیبانی‌نشده",
+  "coreMatrixStatusExperimental": "آزمایشی",
+  "coreMatrixTapRowHint": "برای مشاهده جزئیات هر ۵ هسته روی هر ردیف ضربه بزنید",
+  "coreMatrixHonestBoundary": "شفافیت فنی: میان قابلیت بومی هسته، تبدیل خودکار VynBox و موارد در انتظار تست دستگاه واقعی تفکیک دقیق قائل می‌شود."
 }

@@ -13529,6 +13529,156 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `Multi-Core Capability Matrix`
+  String get coreCapabilityMatrix {
+    return Intl.message(
+      'Multi-Core Capability Matrix',
+      name: 'coreCapabilityMatrix',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Compare protocols, transports, routing, anti-leak guards & platform support across all 5 cores`
+  String get coreCapabilityMatrixDesc {
+    return Intl.message(
+      'Compare protocols, transports, routing, anti-leak guards & platform support across all 5 cores',
+      name: 'coreCapabilityMatrixDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `All`
+  String get coreMatrixCategoryAll {
+    return Intl.message(
+      'All',
+      name: 'coreMatrixCategoryAll',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Protocols`
+  String get coreMatrixCategoryProtocols {
+    return Intl.message(
+      'Protocols',
+      name: 'coreMatrixCategoryProtocols',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Security & Transport`
+  String get coreMatrixCategoryTransport {
+    return Intl.message(
+      'Security & Transport',
+      name: 'coreMatrixCategoryTransport',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Routing & Config`
+  String get coreMatrixCategoryRouting {
+    return Intl.message(
+      'Routing & Config',
+      name: 'coreMatrixCategoryRouting',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Platform & Safety`
+  String get coreMatrixCategoryPlatform {
+    return Intl.message(
+      'Platform & Safety',
+      name: 'coreMatrixCategoryPlatform',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Supported`
+  String get coreMatrixStatusSupported {
+    return Intl.message(
+      'Supported',
+      name: 'coreMatrixStatusSupported',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Variant`
+  String get coreMatrixStatusVariant {
+    return Intl.message(
+      'Variant',
+      name: 'coreMatrixStatusVariant',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Native JSON`
+  String get coreMatrixStatusNativeOnly {
+    return Intl.message(
+      'Native JSON',
+      name: 'coreMatrixStatusNativeOnly',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Limited`
+  String get coreMatrixStatusLimited {
+    return Intl.message(
+      'Limited',
+      name: 'coreMatrixStatusLimited',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unsupported`
+  String get coreMatrixStatusUnsupported {
+    return Intl.message(
+      'Unsupported',
+      name: 'coreMatrixStatusUnsupported',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Experimental`
+  String get coreMatrixStatusExperimental {
+    return Intl.message(
+      'Experimental',
+      name: 'coreMatrixStatusExperimental',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Tap any row to inspect detailed notes for all 5 cores`
+  String get coreMatrixTapRowHint {
+    return Intl.message(
+      'Tap any row to inspect detailed notes for all 5 cores',
+      name: 'coreMatrixTapRowHint',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Honest boundary: distinguishes upstream native support, VynBox unified auto-translation, and items pending real-device network testing.`
+  String get coreMatrixHonestBoundary {
+    return Intl.message(
+      'Honest boundary: distinguishes upstream native support, VynBox unified auto-translation, and items pending real-device network testing.',
+      name: 'coreMatrixHonestBoundary',
+      desc: '',
+      args: [],
+    );
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

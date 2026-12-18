@@ -568,6 +568,12 @@ class MessageLookup extends MessageLookupByLibrary {
     "copySuccess": MessageLookupByLibrary.simpleMessage("コピー成功"),
     "core": MessageLookupByLibrary.simpleMessage("カーネル"),
     "coreActiveSection": MessageLookupByLibrary.simpleMessage("Active Core"),
+    "coreCapabilityMatrix": MessageLookupByLibrary.simpleMessage(
+      "マルチコア機能マトリクス",
+    ),
+    "coreCapabilityMatrixDesc": MessageLookupByLibrary.simpleMessage(
+      "5つのコアのプロトコル・転送・ルーティング・漏洩対策・プラットフォーム対応を比較",
+    ),
     "coreCapabilityNotEffective": MessageLookupByLibrary.simpleMessage(
       "コアの権限付与が有効になっていません：実行中のコアに CAP_NET_ADMIN がなく、TUN が動作しない可能性があります",
     ),
@@ -623,6 +629,33 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreManagement": MessageLookupByLibrary.simpleMessage("Core Management"),
     "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
       "Manage Mihomo / Mihomo Smart / sing-box / Xray-core switching & config mode",
+    ),
+    "coreMatrixCategoryAll": MessageLookupByLibrary.simpleMessage("すべて"),
+    "coreMatrixCategoryPlatform": MessageLookupByLibrary.simpleMessage(
+      "プラットフォーム",
+    ),
+    "coreMatrixCategoryProtocols": MessageLookupByLibrary.simpleMessage(
+      "プロトコル",
+    ),
+    "coreMatrixCategoryRouting": MessageLookupByLibrary.simpleMessage(
+      "ルーティングと設定",
+    ),
+    "coreMatrixCategoryTransport": MessageLookupByLibrary.simpleMessage(
+      "セキュリティと転送",
+    ),
+    "coreMatrixHonestBoundary": MessageLookupByLibrary.simpleMessage(
+      "透明性に関する注記：上流コアのネイティブ対応、VynBox自動変換の対応範囲、および実機検証待ち項目を明確に区別しています。",
+    ),
+    "coreMatrixStatusExperimental": MessageLookupByLibrary.simpleMessage("実験的"),
+    "coreMatrixStatusLimited": MessageLookupByLibrary.simpleMessage("制限あり"),
+    "coreMatrixStatusNativeOnly": MessageLookupByLibrary.simpleMessage(
+      "ネイティブ設定",
+    ),
+    "coreMatrixStatusSupported": MessageLookupByLibrary.simpleMessage("対応"),
+    "coreMatrixStatusUnsupported": MessageLookupByLibrary.simpleMessage("非対応"),
+    "coreMatrixStatusVariant": MessageLookupByLibrary.simpleMessage("派生対応"),
+    "coreMatrixTapRowHint": MessageLookupByLibrary.simpleMessage(
+      "各項目をタップして5つのコアの詳細を表示",
     ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "コアが nosuid でマウントされたファイルシステム上にあるため、ファイルケーパビリティと setuid は有効になりません",
