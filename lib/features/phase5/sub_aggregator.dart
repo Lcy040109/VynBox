@@ -246,7 +246,7 @@ class SubAggregatorEngine {
       }
     }
 
-    if (!primarySucceeded && backups.isNotEmpty) {
+    if (primaries.isNotEmpty && !primarySucceeded && backups.isNotEmpty) {
       warnings.add('主订阅不可用，已自动触发主备故障切换至备订阅。');
       for (final src in backups) {
         if (await tryLoad(src)) {
@@ -318,18 +318,37 @@ class SubAggregatorEngine {
     final allNodeNames = mergedProxies.map((m) => m['name'].toString()).toList();
     final primaryDoc = activeDocs.first.$2;
 
-    // Preserve all REJECT rules from all active docs, plus primary routing rules.
+    // Preserve all non-terminal REJECT rules (including parameterized ones like
+    // `IP-CIDR,1.2.3.4/32,REJECT,no-resolve`) from all active docs, plus primary
+    // routing rules, and append MATCH/FINAL strictly at the very end.
     final mergedRules = <String>[];
     final seenRules = <String>{};
     var rejectCount = 0;
+
+    bool isTerminalRule(String rule) {
+      final upper = rule.trim().toUpperCase();
+      return upper.startsWith('MATCH,') || upper.startsWith('FINAL,');
+    }
+
+    bool isRejectAction(String action) {
+      final upper = action.trim().toUpperCase();
+      return upper == 'REJECT' || upper == 'REJECT-DROP';
+    }
+
+    bool isRejectRule(String rule) {
+      final parts = rule.trim().split(',');
+      if (isTerminalRule(rule)) {
+        return parts.length >= 2 && isRejectAction(parts[1]);
+      }
+      return parts.length >= 3 && isRejectAction(parts[2]);
+    }
 
     void addRule(String rule) {
       final r = rule.trim();
       if (r.isEmpty || seenRules.contains(r)) return;
       seenRules.add(r);
       mergedRules.add(r);
-      final upper = r.toUpperCase();
-      if (upper.endsWith(',REJECT') || upper.endsWith(',REJECT-DROP')) {
+      if (isRejectRule(r)) {
         rejectCount++;
       }
     }
@@ -338,9 +357,10 @@ class SubAggregatorEngine {
       if (doc['rules'] is List) {
         for (final r in doc['rules'] as List) {
           if (r is! String) continue;
-          final upper = r.trim().toUpperCase();
-          if (upper.endsWith(',REJECT') || upper.endsWith(',REJECT-DROP')) {
-            addRule(r);
+          final trimmed = r.trim();
+          if (isTerminalRule(trimmed)) continue;
+          if (isRejectRule(trimmed)) {
+            addRule(trimmed);
           }
         }
       }
@@ -350,16 +370,11 @@ class SubAggregatorEngine {
       for (final r in primaryDoc['rules'] as List) {
         if (r is! String) continue;
         final trimmed = r.trim();
-        if (trimmed.toUpperCase().startsWith('MATCH,') ||
-            trimmed.toUpperCase().startsWith('FINAL,')) {
-          continue;
-        }
+        if (isTerminalRule(trimmed)) continue;
         final parts = trimmed.split(',');
         if (parts.length >= 3) {
           final target = parts[2].trim();
-          if (target.toUpperCase() == 'DIRECT' ||
-              target.toUpperCase() == 'REJECT' ||
-              target.toUpperCase() == 'REJECT-DROP') {
+          if (target.toUpperCase() == 'DIRECT' || isRejectAction(target)) {
             addRule(trimmed);
           } else {
             // Re-point group references to unified Proxy group safely.
@@ -370,19 +385,26 @@ class SubAggregatorEngine {
       }
     }
 
-    // Preserve MATCH,REJECT if primary used default-deny; otherwise MATCH,Proxy.
-    var defaultDeny = false;
+    // Preserve MATCH,REJECT / MATCH,REJECT-DROP if primary used default-deny;
+    // otherwise append MATCH,Proxy strictly as the final rule.
+    String terminalRule = 'MATCH,Proxy';
     if (primaryDoc['rules'] is List) {
       for (final r in primaryDoc['rules'] as List) {
         if (r is String) {
-          final u = r.trim().toUpperCase();
-          if (u == 'MATCH,REJECT' || u == 'FINAL,REJECT') {
-            defaultDeny = true;
+          final trimmed = r.trim();
+          if (isTerminalRule(trimmed)) {
+            final parts = trimmed.split(',');
+            if (parts.length >= 2) {
+              final act = parts[1].trim().toUpperCase();
+              if (act == 'REJECT' || act == 'REJECT-DROP') {
+                terminalRule = 'MATCH,$act';
+              }
+            }
           }
         }
       }
     }
-    addRule(defaultDeny ? 'MATCH,REJECT' : 'MATCH,Proxy');
+    addRule(terminalRule);
 
     final groups = <Map<String, Object?>>[
       {

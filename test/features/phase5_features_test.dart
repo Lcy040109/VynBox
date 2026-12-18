@@ -237,6 +237,40 @@ rules:
       expect(res.mergedYaml, contains('DOMAIN,ads2.invalid,REJECT'));
     });
 
+    test('places default-deny MATCH,REJECT strictly at the end and preserves parameterized REJECT rules', () async {
+      const defaultDenyYaml = '''
+mixed-port: 7890
+proxies:
+  - {name: SG-01, type: socks5, server: 127.0.0.1, port: 10821}
+proxy-groups:
+  - {name: Proxy, type: select, proxies: [SG-01]}
+rules:
+  - IP-CIDR,1.2.3.4/32,REJECT,no-resolve
+  - DOMAIN,allowed.example.invalid,Proxy
+  - MATCH,REJECT
+''';
+      final res = await SubAggregatorEngine.aggregateAndFailover(
+        const [
+          AggregatedSubSource(
+            id: 'dd1',
+            name: 'DefaultDeny',
+            role: SubSourceRole.primary,
+            uriOrPath: 'https://dd.invalid/sub',
+          ),
+        ],
+        httpFetcher: (_) async => defaultDenyYaml,
+      );
+      expect(res.success, isTrue);
+      expect(res.preservedRejectRules, 2);
+      final yaml = res.mergedYaml!;
+      final idxRejectCidr = yaml.indexOf('IP-CIDR,1.2.3.4/32,REJECT,no-resolve');
+      final idxAllow = yaml.indexOf('DOMAIN,allowed.example.invalid,Proxy');
+      final idxMatchReject = yaml.indexOf('MATCH,REJECT');
+      expect(idxRejectCidr, greaterThan(0));
+      expect(idxAllow, greaterThan(idxRejectCidr));
+      expect(idxMatchReject, greaterThan(idxAllow));
+    });
+
     test('aborts safely when both primary and backup fail', () async {
       final res = await SubAggregatorEngine.aggregateAndFailover(
         const [

@@ -46,11 +46,47 @@ def _add_bytes(
     tf.addfile(info, io.BytesIO(data))
 
 
-def _make_tar_gz(files: list[tuple[str, bytes, int]]) -> bytes:
+def _add_dir(tf: tarfile.TarFile, arcname: str, mode: int = 0o755) -> None:
+    info = tarfile.TarInfo(name=arcname)
+    info.type = tarfile.DIRTYPE
+    info.size = 0
+    info.mode = mode
+    info.uid = 0
+    info.gid = 0
+    info.uname = "root"
+    info.gname = "root"
+    info.mtime = FIXED_MTIME
+    tf.addfile(info)
+
+
+def _collect_parent_dirs(arcnames: list[str]) -> list[str]:
+    dirs: set[str] = set()
+    for name in arcnames:
+        parts = name.split("/")
+        if parts and parts[0] == ".":
+            dirs.add("./")
+            for idx in range(2, len(parts)):
+                dirs.add("/".join(parts[:idx]) + "/")
+        else:
+            for idx in range(1, len(parts)):
+                dirs.add("/".join(parts[:idx]) + "/")
+    return sorted(dirs)
+
+
+def _make_tar_gz(
+    files: list[tuple[str, bytes, int]],
+    *,
+    preserve_order: bool = False,
+    include_dirs: bool = False,
+) -> bytes:
     buf = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=FIXED_MTIME) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tf:
-            for arcname, data, mode in sorted(files, key=lambda x: x[0]):
+            ordered = files if preserve_order else sorted(files, key=lambda x: x[0])
+            if include_dirs:
+                for d in _collect_parent_dirs([name for name, _, _ in ordered]):
+                    _add_dir(tf, d)
+            for arcname, data, mode in ordered:
                 _add_bytes(tf, arcname, data, mode)
     return buf.getvalue()
 
@@ -68,7 +104,7 @@ def _make_ipk(
     postinst: str | None = None,
     prerm: str | None = None,
 ) -> None:
-    data_tar = _make_tar_gz(data_files)
+    data_tar = _make_tar_gz(data_files, include_dirs=True)
     installed_size = sum(len(d) for _, d, _ in data_files)
     control_text = (
         f"Package: {package}\n"
@@ -89,22 +125,27 @@ def _make_ipk(
         control_entries.append(("./postinst", postinst.encode("utf-8"), 0o755))
     if prerm:
         control_entries.append(("./prerm", prerm.encode("utf-8"), 0o755))
-    control_tar = _make_tar_gz(control_entries)
+    control_tar = _make_tar_gz(control_entries, include_dirs=True)
 
+    # OpenWrt opkg requires ./debian-binary to be the very first member.
     outer = _make_tar_gz(
         [
             ("./debian-binary", b"2.0\n", 0o644),
             ("./control.tar.gz", control_tar, 0o644),
             ("./data.tar.gz", data_tar, 0o644),
-        ]
+        ],
+        preserve_order=True,
     )
     out_path.write_bytes(outer)
 
 
 def _verify_ipk(ipk_path: Path, expected_pkg: str, expected_arch: str, expected_elf_mach: int | None) -> None:
     with tarfile.open(ipk_path, "r:gz") as outer:
-        members = {m.name: m for m in outer.getmembers()}
-        assert "./debian-binary" in members, f"{ipk_path.name} missing ./debian-binary"
+        member_list = outer.getmembers()
+        assert member_list and member_list[0].name == "./debian-binary", (
+            f"{ipk_path.name} first member must be ./debian-binary, got {member_list[0].name if member_list else None}"
+        )
+        members = {m.name: m for m in member_list}
         assert "./control.tar.gz" in members, f"{ipk_path.name} missing ./control.tar.gz"
         assert "./data.tar.gz" in members, f"{ipk_path.name} missing ./data.tar.gz"
         assert outer.extractfile("./debian-binary").read() == b"2.0\n"
@@ -117,14 +158,19 @@ def _verify_ipk(ipk_path: Path, expected_pkg: str, expected_arch: str, expected_
 
         data_bytes = outer.extractfile("./data.tar.gz").read()
         with tarfile.open(fileobj=io.BytesIO(data_bytes), mode="r:gz") as dt:
+            data_members = {m.name.rstrip("/"): m for m in dt.getmembers()}
             names = set(dt.getnames())
+            assert "." in data_members and data_members["."].isdir(), f"{ipk_path.name} missing root dir entry"
             if expected_elf_mach is not None:
+                assert "./usr/bin" in data_members and data_members["./usr/bin"].isdir()
                 assert "./usr/bin/vynbox-router" in names
                 hdr = dt.extractfile("./usr/bin/vynbox-router").read(20)
                 assert hdr[:4] == b"\x7fELF", f"{ipk_path.name} router binary is not ELF"
                 mach = struct.unpack("<H", hdr[18:20])[0]
                 assert mach == expected_elf_mach, f"{ipk_path.name} e_machine={mach} != {expected_elf_mach}"
             else:
+                assert "./www/luci-static/resources/view/vynbox" in data_members
+                assert data_members["./www/luci-static/resources/view/vynbox"].isdir()
                 assert "./usr/share/rpcd/ucode/luci.vynbox" in names
                 assert "./usr/share/rpcd/acl.d/luci-app-vynbox.json" in names
 
