@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:bett_box/clash/core.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/cores/subscription_converter.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/state.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
@@ -307,17 +308,43 @@ extension ProfileExtension on Profile {
     required bool validate,
     List<String>? encodings,
   }) async {
-    final setup = validate ? await globalState.buildValidateParams(this) : null;
-    final message = await clashCore.importProfile(
-      source: source,
-      output: await appPath.getProfilePath(id),
-      encodings: encodings,
-      ageSecretKey: ageSecretKey ?? '',
-      validate: validate,
-      setup: setup,
-    );
-    if (message.isNotEmpty) {
-      throw message;
+    String effectiveSource = source;
+    List<String>? effectiveEncodings = encodings;
+    String? convertedStaging;
+    try {
+      final srcFile = File(source);
+      if (await srcFile.exists() && await srcFile.length() <= 32 * 1024 * 1024) {
+        final bytes = await srcFile.readAsBytes();
+        final norm = SubscriptionConverter.normalizeBytes(
+          bytes,
+          encodings: encodings,
+        );
+        if (norm.converted && norm.outputContent.isNotEmpty) {
+          convertedStaging = _stagingPath(
+            await appPath.getProfilePath(id),
+            'converted.yaml',
+          );
+          await File(convertedStaging).writeAsString(norm.outputContent);
+          effectiveSource = convertedStaging;
+          effectiveEncodings = null;
+        }
+      }
+      final setup = validate ? await globalState.buildValidateParams(this) : null;
+      final message = await clashCore.importProfile(
+        source: effectiveSource,
+        output: await appPath.getProfilePath(id),
+        encodings: effectiveEncodings,
+        ageSecretKey: ageSecretKey ?? '',
+        validate: validate,
+        setup: setup,
+      );
+      if (message.isNotEmpty) {
+        throw message;
+      }
+    } finally {
+      if (convertedStaging != null) {
+        await _deleteStaging(convertedStaging);
+      }
     }
   }
 

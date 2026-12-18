@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/cores/subscription_converter.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/pages/scan.dart';
@@ -64,16 +65,26 @@ class AddProfileView extends StatelessWidget with WallpaperProfilesTarget {
         return;
       }
 
-      if (!text.isUrl) {
-        if (context.mounted) {
-          context.showSnackBar(
-            appLocalizations.urlTip(appLocalizations.clipboard),
-          );
-        }
+      if (text.isUrl) {
+        unawaited(_handleAddProfileFormURL(text));
         return;
       }
 
-      unawaited(_handleAddProfileFormURL(text));
+      if (SubscriptionConverter.isDirectImportableContent(text)) {
+        unawaited(
+          globalState.appController.addProfileFromContent(
+            text,
+            label: '剪贴板导入',
+          ),
+        );
+        return;
+      }
+
+      if (context.mounted) {
+        context.showSnackBar(
+          appLocalizations.urlTip(appLocalizations.clipboard),
+        );
+      }
     } catch (e) {
       if (context.mounted) {
         context.showSnackBar(e.toString());
@@ -96,7 +107,16 @@ class AddProfileView extends StatelessWidget with WallpaperProfilesTarget {
     final url = await BaseNavigator.push<String>(context, const ScanPage());
     if (url != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        _handleAddProfileFormURL(url);
+        if (!url.isUrl && SubscriptionConverter.isDirectImportableContent(url)) {
+          unawaited(
+            globalState.appController.addProfileFromContent(
+              url,
+              label: '扫码导入',
+            ),
+          );
+        } else {
+          _handleAddProfileFormURL(url);
+        }
       });
     }
   }
