@@ -7,6 +7,7 @@ import 'package:bett_box/models/widget.dart';
 import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/state.dart';
 import 'package:bett_box/views/proxies/list.dart';
+import 'package:bett_box/views/proxies/native_core_proxies.dart';
 import 'package:bett_box/views/proxies/providers.dart';
 import 'package:bett_box/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
@@ -256,17 +257,89 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     );
   }
 
+  Widget _buildActiveCoreStrip(
+    BuildContext context, {
+    required CoreKind activeCore,
+    required CoreConfigMode configMode,
+    required bool isBusy,
+  }) {
+    final isNative =
+        !activeCore.isMihomoFamily && configMode == CoreConfigMode.native;
+    final modeLabel = isNative ? '原生 JSON 模式' : '统一自动同步';
+    final detail = isBusy
+        ? '正在预检并安全重载 ${activeCore.displayName}…'
+        : (activeCore == CoreKind.xray && !isNative
+              ? '当前内核：Xray-core（$modeLabel · 切换节点自动重载；不支持 Hysteria2/TUIC）'
+              : '当前内核：${activeCore.displayName}（$modeLabel · 切换节点自动预检并同步）');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+      child: CommonCard(
+        radius: 16,
+        type: CommonCardType.filled,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Row(
+            children: [
+              if (isBusy)
+                const SizedBox(
+                  width: 16,
+                  height: 16,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              else
+                AppIcon(
+                  Icons.memory_outlined,
+                  size: 16,
+                  color: context.colorScheme.primary,
+                ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  detail,
+                  style: context.textTheme.labelMedium?.copyWith(
+                    color: context.colorScheme.onSurfaceVariant,
+                  ),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final active = ref.watch(coreManagerProvider.select((state) => state.activeCore));
-    if (!active.isMihomoFamily ||
-        (active == CoreKind.mihomoSmart && (system.isAndroid || CoreManager.maybeInstance?.usesStandaloneSmart == true))) {
+    final coreState = ref.watch(coreManagerProvider);
+    final active = coreState.activeCore;
+    final useNativeProxies =
+        !active.isMihomoFamily && coreState.configMode == CoreConfigMode.native;
+
+    if (useNativeProxies) {
       return CommonScaffold(
         title: appLocalizations.proxies,
-        body: NullStatus(label: active.displayName, icon: Icons.memory_outlined,
-          description: '此内核使用独立配置快照。修改节点后请在内核管理中重新应用。'),
+        searchState: AppBarSearchState(onSearch: _onSearch),
+        body: Column(
+          children: [
+            _buildActiveCoreStrip(
+              context,
+              activeCore: active,
+              configMode: coreState.configMode,
+              isBusy: coreState.isBusy,
+            ),
+            Expanded(
+              child: NativeCoreProxiesView(
+                activeCore: active,
+                nativeConfigPath: coreState.nativeConfigPaths[active],
+              ),
+            ),
+          ],
+        ),
       );
     }
+
     final (proxiesType, autoStickyHeader) = ref.watch(
       proxiesStyleSettingProvider.select(
         (state) => (state.type, state.autoStickyHeader),
@@ -279,6 +352,28 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
       patchClashConfigProvider.select((state) => state.mode == Mode.direct),
     );
     ref.watch(appSettingProvider.select((state) => state.locale));
+
+    final proxyBody = switch (hasGroups) {
+      false => NullStatus(
+        label: appLocalizations.noProxy,
+        icon: Icons.cloud_off_outlined,
+        description: appLocalizations.noProxyDesc,
+        action: FilledButton.tonalIcon(
+          onPressed: globalState.appController.toProfiles,
+          icon: const AppIcon(Icons.add, size: 18),
+          label: Text(appLocalizations.addProfile),
+        ),
+      ),
+      true when isDirect => NullStatus(
+        label: appLocalizations.directModeNoProxy,
+        icon: Icons.cloud_off_outlined,
+      ),
+      true => switch (proxiesType) {
+        ProxiesType.tab => ProxiesTabView(key: _proxiesTabKey),
+        ProxiesType.list => ProxiesListView(key: _proxiesListKey),
+      },
+    };
+
     return CommonScaffold(
       floatingActionButton: _buildFAB(),
       actions: _buildActions(),
@@ -288,26 +383,19 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
           ? _collapseAllGroups
           : null,
       searchState: AppBarSearchState(onSearch: _onSearch),
-      body: switch (hasGroups) {
-        false => NullStatus(
-          label: appLocalizations.noProxy,
-          icon: Icons.cloud_off_outlined,
-          description: appLocalizations.noProxyDesc,
-          action: FilledButton.tonalIcon(
-            onPressed: globalState.appController.toProfiles,
-            icon: const AppIcon(Icons.add, size: 18),
-            label: Text(appLocalizations.addProfile),
-          ),
-        ),
-        true when isDirect => NullStatus(
-          label: appLocalizations.directModeNoProxy,
-          icon: Icons.cloud_off_outlined,
-        ),
-        true => switch (proxiesType) {
-          ProxiesType.tab => ProxiesTabView(key: _proxiesTabKey),
-          ProxiesType.list => ProxiesListView(key: _proxiesListKey),
-        },
-      },
+      body: active == CoreKind.mihomo
+          ? proxyBody
+          : Column(
+              children: [
+                _buildActiveCoreStrip(
+                  context,
+                  activeCore: active,
+                  configMode: coreState.configMode,
+                  isBusy: coreState.isBusy,
+                ),
+                Expanded(child: proxyBody),
+              ],
+            ),
     );
   }
 }

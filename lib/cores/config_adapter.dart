@@ -143,13 +143,22 @@ class UnifiedConfigAdapter {
     return _parseProfile(yamlContent);
   }
 
+  static final RegExp _shortIdUnquoted = RegExp(
+    r'((?:^|[\s,{])short-id\s*:\s*)([0-9a-fA-F]+)([,\s}\r\n]|$)',
+    multiLine: true,
+  );
+
   /// Applies the active profile's saved choices without rewriting the subscription.
   /// Moves the selected member to the front of each matching select group so both
   /// Mihomo Smart and unified translation prefer it while preserving fallback options.
   static String withSelections(String yaml, Map<String, String> selections) {
     if (selections.isEmpty) return yaml;
     try {
-      final doc = loadYaml(yaml);
+      final quoted = yaml.replaceAllMapped(
+        _shortIdUnquoted,
+        (m) => '${m[1]}"${m[2]}"${m[3]}',
+      );
+      final doc = loadYaml(quoted);
       if (doc is! YamlMap || doc['proxy-groups'] is! YamlList) return yaml;
       final plainDoc = (_yamlToJsonSafe(doc) as Map).cast<String, Object?>();
       final rawGroups = plainDoc['proxy-groups'];

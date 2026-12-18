@@ -99,6 +99,9 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         }
         throw const FormatException('请先选择有效配置。');
       }
+      if (target == CoreKind.mihomoSmart) {
+        await ClashCore.initGeo();
+      }
       final config = target == CoreKind.mihomo
           ? ''
           : PackagedCore.prepare(target, source!, mgr.state.configMode);
@@ -156,6 +159,9 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       if (source == null || source.isEmpty) {
         throw const FormatException('请先导入并选中有效配置后再启动代理。');
       }
+      if (target == CoreKind.mihomoSmart) {
+        await ClashCore.initGeo();
+      }
       final config = PackagedCore.prepare(target, source, mgr.state.configMode);
       state = await PackagedCore.sync(
         mgr.state,
@@ -172,6 +178,106 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       globalState.showNotifier(msg);
       await _sync(mgr);
       return false;
+    }
+  }
+
+  /// Automatically validates and safely reloads the active non-default core
+  /// (Mihomo Smart / sing-box / Xray-core) whenever the user picks a node on
+  /// the unified Proxies page. Never silently falls back to DIRECT.
+  Future<bool> syncActiveCoreAfterProxyChange({
+    required String groupName,
+    required String proxyName,
+    String? proxyType,
+  }) async {
+    final active = state.activeCore;
+    if (active == CoreKind.mihomo) return true;
+    final unsupportedReason = CoreProxyCompatibility.unifiedUnsupportedReason(
+      active,
+      proxyType,
+    );
+    if (unsupportedReason != null) {
+      globalState.showNotifier(unsupportedReason);
+      return false;
+    }
+    final mgr = await _ensureManager();
+    if (!active.isMihomoFamily && mgr.state.configMode == CoreConfigMode.native) {
+      return true;
+    }
+    if (state.isBusy) return false;
+    state = state.copyWith(isBusy: true, clearLastError: true);
+    try {
+      if (system.isAndroid) {
+        final res = await _selectAndroid(mgr, active);
+        if (res.success) {
+          globalState.showNotifier(
+            '已自动同步节点：$proxyName（${active.displayName}）',
+          );
+          return true;
+        }
+        globalState.showNotifier('节点同步失败并已保留原配置：${res.message}');
+        return false;
+      }
+
+      // Desktop standalone Smart / sing-box / Xray safe reload.
+      final rec = mgr.state.installed[active];
+      if (rec == null) return false;
+      await _applyTransaction(mgr)(active, rec.filePath);
+      globalState.showNotifier('已自动同步节点：$proxyName（${active.displayName}）');
+      return true;
+    } catch (e) {
+      globalState.showNotifier('节点重载失败（原配置已保留）：$e');
+      return false;
+    } finally {
+      state = (system.isAndroid ? state : mgr.state).copyWith(isBusy: false);
+    }
+  }
+
+  /// Safely updates a native sing-box / Xray JSON selection, runs precheck,
+  /// reloads the active core, and restores the original JSON file on failure.
+  Future<bool> selectNativeOutbound({
+    required String groupName,
+    required String proxyName,
+  }) async {
+    final active = state.activeCore;
+    if (active != CoreKind.singBox && active != CoreKind.xray) return false;
+    final mgr = await _ensureManager();
+    final path = mgr.state.nativeConfigPaths[active];
+    if (path == null || !await File(path).exists()) {
+      globalState.showNotifier('未找到 ${active.displayName} 原生 JSON 配置文件。');
+      return false;
+    }
+    if (state.isBusy) return false;
+    state = state.copyWith(isBusy: true, clearLastError: true);
+    final file = File(path);
+    final previousContent = await file.readAsString();
+    try {
+      final updated = NativeCoreProxyAdapter.applySelection(
+        core: active,
+        rawJson: previousContent,
+        groupName: groupName,
+        proxyName: proxyName,
+      );
+      await file.writeAsString(updated, flush: true);
+      if (system.isAndroid) {
+        final res = await _selectAndroid(mgr, active);
+        if (!res.success) {
+          await file.writeAsString(previousContent, flush: true);
+          globalState.showNotifier('切换失败已回滚：${res.message}');
+          return false;
+        }
+      } else {
+        final rec = mgr.state.installed[active];
+        if (rec == null) throw StateError('未安装 ${active.displayName} 二进制。');
+        await _applyTransaction(mgr)(active, rec.filePath);
+      }
+      globalState.showNotifier('已切换并重载：$proxyName（${active.displayName}）');
+      return true;
+    } catch (e) {
+      await file.writeAsString(previousContent, flush: true);
+      globalState.showNotifier('切换失败已恢复原配置：$e');
+      return false;
+    } finally {
+      state = (system.isAndroid ? state : mgr.state).copyWith(isBusy: false);
     }
   }
 

@@ -1,0 +1,198 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:bett_box/common/common.dart';
+import 'package:bett_box/cores/cores.dart';
+import 'package:bett_box/providers/core_manager.dart';
+import 'package:bett_box/providers/state.dart';
+import 'package:bett_box/state.dart';
+import 'package:bett_box/widgets/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+
+/// Bettbox-native proxy management view for sing-box / Xray-core Native JSON mode.
+///
+/// Parses real outbounds and selector/balancer groups from the user's bound
+/// native JSON file, supports search, real TCP latency testing, and one-tap
+/// node switching with automatic precheck & safe reload.
+class NativeCoreProxiesView extends ConsumerStatefulWidget {
+  final CoreKind activeCore;
+  final String? nativeConfigPath;
+
+  const NativeCoreProxiesView({
+    super.key,
+    required this.activeCore,
+    required this.nativeConfigPath,
+  });
+
+  @override
+  ConsumerState<NativeCoreProxiesView> createState() =>
+      _NativeCoreProxiesViewState();
+}
+
+class _NativeCoreProxiesViewState extends ConsumerState<NativeCoreProxiesView> {
+  NativeCoreProxySnapshot? _snapshot;
+  final Map<String, int> _delays = {};
+  bool _testing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadSnapshot();
+  }
+
+  @override
+  void didUpdateWidget(covariant NativeCoreProxiesView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.activeCore != widget.activeCore ||
+        oldWidget.nativeConfigPath != widget.nativeConfigPath) {
+      _loadSnapshot();
+    }
+  }
+
+  void _loadSnapshot() {
+    final path = widget.nativeConfigPath;
+    if (path == null || path.isEmpty || !File(path).existsSync()) {
+      _snapshot = NativeCoreProxySnapshot(
+        core: widget.activeCore,
+        error: '原生配置模式下尚未绑定 ${widget.activeCore.displayName} 的本地 JSON 文件。',
+      );
+      return;
+    }
+    try {
+      final raw = File(path).readAsStringSync();
+      _snapshot = NativeCoreProxyAdapter.parse(widget.activeCore, raw);
+    } catch (e) {
+      _snapshot = NativeCoreProxySnapshot(
+        core: widget.activeCore,
+        error: '读取原生配置失败：$e',
+      );
+    }
+  }
+
+  Future<void> _testGroupDelays(NativeCoreGroup group) async {
+    if (_testing || _snapshot == null) return;
+    setState(() => _testing = true);
+    try {
+      final targets = group.members
+          .map((t) => _snapshot!.outbounds[t])
+          .whereType<NativeCoreOutbound>()
+          .where((o) => o.canProbeTcp)
+          .toList();
+      for (final ob in targets) {
+        if (!mounted) return;
+        final ms = await NativeCoreProxyAdapter.probeTcpLatency(
+          ob.server,
+          ob.port,
+        );
+        if (!mounted) return;
+        setState(() => _delays[ob.tag] = ms);
+      }
+    } finally {
+      if (mounted) setState(() => _testing = false);
+    }
+  }
+
+  Future<void> _selectNode(NativeCoreGroup group, String member) async {
+    if (!group.editable) {
+      globalState.showNotifier('${group.name} 为只读均衡组，由内核自动调度。');
+      return;
+    }
+    final ok = await ref
+        .read(coreManagerProvider.notifier)
+        .selectNativeOutbound(groupName: group.name, proxyName: member);
+    if (ok && mounted) {
+      setState(_loadSnapshot);
+    }
+  }
+
+  Widget _buildDelayLabel(BuildContext context, NativeCoreOutbound? ob) {
+    if (ob == null || !ob.canProbeTcp) return const SizedBox.shrink();
+    final ms = _delays[ob.tag];
+    if (ms == null) return const SizedBox.shrink();
+    final isTimeout = ms < 0;
+    return Text(
+      isTimeout ? 'Timeout' : '${ms}ms',
+      style: context.textTheme.labelSmall?.copyWith(
+        color: isTimeout
+            ? context.colorScheme.error
+            : context.colorScheme.primary,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final query = ref.watch(queryProvider).trim().toLowerCase();
+    final isBusy = ref.watch(coreManagerProvider.select((s) => s.isBusy));
+
+    final snap = _snapshot;
+    if (snap == null || snap.error != null || !snap.hasProxies) {
+      return NullStatus(
+        label: widget.activeCore.displayName,
+        icon: Icons.description_outlined,
+        description: snap?.error ?? '未在原生 JSON 中检测到可用出站节点。',
+      );
+    }
+
+    return ScrollEdgeRise(
+      builder: (context, rise) => ListView(
+        padding: EdgeInsets.only(
+          bottom: 24.0 + MediaQuery.paddingOf(context).bottom,
+          top: 8 + rise,
+        ),
+        children: [
+          for (final group in snap.groups)
+            SectionContainer(
+              title: '${group.name} · ${group.type.toUpperCase()}',
+              actions: [
+                IconButton(
+                  tooltip: appLocalizations.startTest,
+                  onPressed: _testing ? null : () => unawaited(_testGroupDelays(group)),
+                  icon: _testing
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const AppIcon(Icons.bolt_outlined, size: 18),
+                ),
+              ],
+              items: [
+                for (final member in group.members.where(
+                  (m) => query.isEmpty || m.toLowerCase().contains(query),
+                ))
+                  Builder(
+                    builder: (context) {
+                      final ob = snap.outbounds[member];
+                      final selected = group.selected == member;
+                      final proto = ob?.protocol.toUpperCase() ?? 'GROUP';
+                      final ep = (ob != null && ob.server.isNotEmpty)
+                          ? '$proto · ${ob.server}:${ob.port}'
+                          : proto;
+                      return ListItem(
+                        leading: AppIcon(
+                          selected
+                              ? Icons.check_circle_rounded
+                              : Icons.dns_outlined,
+                          color: selected
+                              ? context.colorScheme.primary
+                              : context.colorScheme.onSurfaceVariant,
+                        ),
+                        title: Text(member),
+                        subtitle: Text(ep),
+                        trailing: _buildDelayLabel(context, ob),
+                        onTap: isBusy
+                            ? null
+                            : () => unawaited(_selectNode(group, member)),
+                      );
+                    },
+                  ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
+}

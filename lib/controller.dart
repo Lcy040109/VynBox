@@ -1765,6 +1765,26 @@ class AppController {
     if (_closeConnectionsOnSwitch) {
       await clashCore.closeGroupConnections(groupName);
     }
+    final activeCore = _ref.read(coreManagerProvider).activeCore;
+    if (activeCore != CoreKind.mihomo) {
+      String? proxyType;
+      for (final group in _ref.read(groupsProvider)) {
+        if (group.name != groupName) continue;
+        for (final item in group.all) {
+          if (item.name == proxyName) {
+            proxyType = item.type;
+            break;
+          }
+        }
+      }
+      await _ref
+          .read(coreManagerProvider.notifier)
+          .syncActiveCoreAfterProxyChange(
+            groupName: groupName,
+            proxyName: proxyName,
+            proxyType: proxyType,
+          );
+    }
     addCheckIp();
   }
 
