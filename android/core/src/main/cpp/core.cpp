@@ -63,6 +63,15 @@ Java_com_appshub_bettbox_core_Core_releaseCodePages(JNIEnv *, jobject) {
 #include "jni_helper.h"
 #include "libmeta.h"
 
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_appshub_bettbox_core_Core_setBackend(JNIEnv *env, jobject, jint port, jstring token) {
+    const char *key = env->GetStringUTFChars(token, nullptr);
+    if (!key) return JNI_FALSE;
+    const bool ok = setAppBackend(port, const_cast<char *>(key));
+    env->ReleaseStringUTFChars(token, key);
+    return ok ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C"
 JNIEXPORT jboolean JNICALL
 Java_com_appshub_bettbox_core_Core_startTun(JNIEnv *env, jobject, const jint fd, jobject cb) {

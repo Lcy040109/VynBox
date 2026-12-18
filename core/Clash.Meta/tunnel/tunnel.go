@@ -333,6 +333,12 @@ func preHandleMetadata(metadata *C.Metadata) error {
 }
 
 func resolveMetadata(metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err error) {
+	if route := appBackend.Load(); route != nil {
+		if route.proxy == nil {
+			return nil, nil, errors.New("backend unavailable")
+		}
+		return route.proxy, nil, nil
+	}
 	if metadata.SpecialProxy != "" {
 		var exist bool
 		proxy, exist = proxies[metadata.SpecialProxy]

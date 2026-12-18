@@ -1,4 +1,5 @@
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/common.dart';
 import 'package:bett_box/models/profile.dart';
@@ -257,6 +258,15 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
 
   @override
   Widget build(BuildContext context) {
+    final active = ref.watch(coreManagerProvider.select((state) => state.activeCore));
+    if (!active.isMihomoFamily ||
+        (active == CoreKind.mihomoSmart && (system.isAndroid || CoreManager.maybeInstance?.usesStandaloneSmart == true))) {
+      return CommonScaffold(
+        title: appLocalizations.proxies,
+        body: NullStatus(label: active.displayName, icon: Icons.memory_outlined,
+          description: '此内核使用独立配置快照。修改节点后请在内核管理中重新应用。'),
+      );
+    }
     final (proxiesType, autoStickyHeader) = ref.watch(
       proxiesStyleSettingProvider.select(
         (state) => (state.type, state.autoStickyHeader),

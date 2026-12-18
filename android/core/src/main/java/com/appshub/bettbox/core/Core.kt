@@ -18,6 +18,7 @@ object Core {
     private external fun stopListener()
     private external fun forceGc()
     private external fun releaseCodePages()
+    external fun setBackend(port: Int, token: String): Boolean
     external fun stopTun()
 
     init {

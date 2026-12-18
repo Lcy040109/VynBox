@@ -24,6 +24,7 @@ import com.appshub.bettbox.extensions.toCIDR
 import com.appshub.bettbox.models.AccessControlMode
 import com.appshub.bettbox.models.VpnOptions
 import com.appshub.bettbox.plugins.ServicePlugin
+import com.appshub.bettbox.plugins.PackagedBackend
 import com.appshub.bettbox.plugins.VpnPlugin
 import com.appshub.bettbox.R
 import kotlinx.coroutines.CoroutineScope
@@ -143,7 +144,19 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
         setMtu(options.mtu.takeIf { it in 1280..65535 } ?: 9000)
 
         val accessControl = options.accessControl
-        if (accessControl.enable) {
+        // CLI sockets belong to the application UID. Never send them back to their own TUN.
+        if (PackagedBackend.external) {
+            if (accessControl.enable && accessControl.mode == AccessControlMode.acceptSelected) {
+                val allowed = accessControl.acceptList.filter { it.isNotBlank() && it != packageName }.distinct()
+                require(allowed.isNotEmpty())
+                allowed.forEach { addAllowedApplication(it) }
+            } else {
+                addDisallowedApplication(packageName)
+                if (accessControl.enable) (accessControl.rejectList - packageName).distinct().forEach {
+                    addDisallowedApplication(it)
+                }
+            }
+        } else if (accessControl.enable) {
             when (accessControl.mode) {
                 AccessControlMode.acceptSelected -> {
                     (accessControl.acceptList + packageName).filter { it.isNotBlank() }.distinct().forEach { appPkg ->
@@ -161,9 +174,9 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
         setSession("VynBox")
         setBlocking(false)
         if (Build.VERSION.SDK_INT >= 29) setMetered(false)
-        if (options.allowBypass) allowBypass()
+        if (!PackagedBackend.external && options.allowBypass) allowBypass()
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && options.systemProxy && options.port > 0) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !PackagedBackend.external && options.systemProxy && options.port > 0) {
             val exclusionList = options.bypassDomain.filter { proxyExclusionPattern.matches(it) }
             setHttpProxy(ProxyInfo.buildDirectProxy("127.0.0.1", options.port, exclusionList))
         }
@@ -208,6 +221,7 @@ class BettboxVpnService : VpnService(), BaseServiceInterface {
     override fun stop() {
         if (isStopped) return
         isStopped = true
+        PackagedBackend.stop()
         hasStartedForeground = false
         lastNotificationText = null
 

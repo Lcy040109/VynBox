@@ -1,4 +1,8 @@
 import 'dart:io';
+import 'dart:convert';
+
+import 'package:bett_box/cores/packaged_core.dart';
+import 'package:bett_box/providers/state.dart';
 
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
@@ -23,7 +27,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     return CoreManagerState(
       isDesktopDynamicSwitchSupported: !system.isAndroid,
       platformRestrictionNote: system.isAndroid
-          ? 'Android 平台受系统安全策略限制，当前使用随安装包内建的 Mihomo (libmeta.so)；桌面端支持四内核切换、导入与原生配置模式。'
+          ? 'Android 正在检查 APK 内核，仅支持随安装包更新。'
           : '',
     );
   }
@@ -45,42 +49,91 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
 
   Future<void> refresh() async {
     final mgr = await _ensureManager();
-    await mgr.initialize();
-    state = mgr.state;
+    if (state.isBusy) return;
+    if (!system.isAndroid) await mgr.initialize();
+    await _sync(mgr);
+  }
+
+  Future<void> _sync(CoreManager mgr) async {
+    state = system.isAndroid ? await PackagedCore.sync(mgr.state) : mgr.state;
+  }
+
+  Future<CoreSwitchResult> _selectAndroid(
+    CoreManager mgr,
+    CoreKind target,
+  ) async {
+    try {
+      if (mgr.state.versionLocked || !state.installed.containsKey(target)) {
+        throw const FormatException('版本已锁定或 APK 未提供此内核。');
+      }
+      final native =
+          !target.isMihomoFamily &&
+          mgr.state.configMode == CoreConfigMode.native;
+      final path = mgr.state.nativeConfigPaths[target];
+      if (native && path == null) throw const FormatException('请先绑定原生 JSON。');
+      final source = native
+          ? await File(path!).readAsString()
+          : await _readActiveProfileYaml();
+      if (target != CoreKind.mihomo && (source == null || source.isEmpty)) {
+        throw const FormatException('请先选择有效配置。');
+      }
+      final config = target == CoreKind.mihomo
+          ? ''
+          : PackagedCore.prepare(target, source!, mgr.state.configMode);
+      state = await PackagedCore.sync(
+        mgr.state,
+        target: target,
+        source: config,
+      );
+      return CoreSwitchResult(
+        success: true,
+        activeCore: state.activeCore,
+        message: '已选择 ${target.displayName}，连接状态以 VPN 为准。',
+      );
+    } catch (e) {
+      await _sync(mgr);
+      return CoreSwitchResult(
+        success: false,
+        activeCore: state.activeCore,
+        message: e is FormatException ? e.message : '切换未完成，请检查配置、内核及 VPN 状态。',
+      );
+    }
   }
 
   Future<void> setVersionLocked(bool locked) async {
     final mgr = await _ensureManager();
     await mgr.setVersionLocked(locked);
-    state = mgr.state;
+    await _sync(mgr);
   }
 
   Future<void> setChannel(CoreChannel channel) async {
     final mgr = await _ensureManager();
     await mgr.setChannel(channel);
-    state = mgr.state;
+    await _sync(mgr);
   }
 
   Future<void> setConfigMode(CoreConfigMode mode) async {
     final mgr = await _ensureManager();
     await mgr.setConfigMode(mode);
-    state = mgr.state;
+    await _sync(mgr);
   }
 
   Future<void> setNativeConfigPath(CoreKind kind, String path) async {
     final mgr = await _ensureManager();
     await mgr.setNativeConfigPath(kind, path);
-    state = mgr.state;
+    await _sync(mgr);
   }
 
   Future<String?> _readActiveProfileYaml() async {
+    final choices = ref.read(selectedMapProvider);
     final profileId = ref.read(currentProfileIdProvider);
     if (profileId == null || profileId.isEmpty) return null;
     try {
       final path = await appPath.getProfilePath(profileId);
       final file = File(path);
       if (await file.exists()) {
-        return await file.readAsString();
+        final yaml = await file.readAsString();
+        return UnifiedConfigAdapter.withSelections(yaml, choices);
       }
     } catch (_) {}
     return null;
@@ -90,7 +143,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     CoreKind? targetCore,
   }) async {
     final mgr = await _ensureManager();
-    final target = targetCore ?? mgr.state.activeCore;
+    final target = targetCore ?? state.activeCore;
 
     // In native config mode for sing-box / Xray-core, validate the bound native JSON.
     if (mgr.state.configMode == CoreConfigMode.native &&
@@ -102,7 +155,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           compatible: false,
           errors: ['原生配置模式下尚未绑定 ${target.displayName} 的本地 JSON 文件。'],
         );
-        state = mgr.state.copyWith(lastCompatibilityReport: report);
+        state = state.copyWith(lastCompatibilityReport: report);
         return report;
       }
       final raw = await File(nativePath).readAsString();
@@ -111,7 +164,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         targetCore: target,
         configMode: CoreConfigMode.native,
       );
-      state = mgr.state;
+      state = state.copyWith(lastCompatibilityReport: report);
       return report;
     }
 
@@ -119,14 +172,15 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     if (yaml == null || yaml.trim().isEmpty) {
       final report = CoreCompatibilityReport(
         targetCore: target,
-        compatible: true,
+        compatible: target.isMihomoFamily,
+        errors: target.isMihomoFamily ? const [] : const ['缺少有效订阅。'],
         warnings: const ['当前未选择配置文件，无法读取节点与策略组；导入订阅后可再次执行预检。'],
       );
-      state = mgr.state.copyWith(lastCompatibilityReport: report);
+      state = state.copyWith(lastCompatibilityReport: report);
       return report;
     }
     final report = mgr.checkProfileCompatibility(yaml, targetCore: target);
-    state = mgr.state;
+    state = state.copyWith(lastCompatibilityReport: report);
     return report;
   }
 
@@ -155,40 +209,82 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     }
   }
 
-  Future<void> _applyCoreLive(CoreKind target, String executablePath) async {
-    if (system.isAndroid) return;
-    final mgr = await _ensureManager();
-    if (target == CoreKind.singBox || target == CoreKind.xray) {
-      // Stop Mihomo cleanly via updateStatus(false) so runTimeProvider & ports reset.
-      if (globalState.isStart || ref.read(runTimeProvider.notifier).isStart) {
-        await globalState.appController.updateStatus(false);
+  CoreApplyCallback _applyTransaction(CoreManager mgr) {
+    final wasRunning =
+        globalState.isStart || ref.read(runTimeProvider.notifier).isStart;
+    var changed = false;
+    var restoring = false;
+    return (target, executablePath) async {
+      if (restoring && !changed) return;
+      final restore = restoring;
+      restoring = true;
+      Future<void> release() async {
+        changed = true;
+        if (globalState.isStart || ref.read(runTimeProvider.notifier).isStart) {
+          await globalState.appController.updateStatus(false);
+        }
       }
-      final yaml = await _readActiveProfileYaml();
-      final prepared = await mgr.prepareExternalRuntimeConfig(
-        targetCore: target,
-        activeProfileYaml: yaml,
-      );
-      if (!prepared.translation.success || prepared.runtimeConfigPath == null) {
-        throw StateError(
-          prepared.translation.errors.isNotEmpty
-              ? prepared.translation.errors.first
-              : '无法为 ${target.displayName} 生成有效运行配置。',
-        );
-      }
-      await mgr.externalRunner.start(
-        kind: target,
-        binaryPath: executablePath,
-        configPath: prepared.runtimeConfigPath!,
-        workDir: p.dirname(prepared.runtimeConfigPath!),
-        expectedListenPort: prepared.listenPort,
-      );
-      return;
-    }
 
-    // Switching back to Mihomo-family core: stop any external CLI core first.
-    await mgr.externalRunner.stop();
-    if (clashService == null) return;
-    await globalState.appController.restartCoreForSwitch();
+      if (mgr.usesStandaloneSmart) {
+        final yaml = await _readActiveProfileYaml();
+        final config = jsonDecode(
+          PackagedCore.prepare(target, yaml ?? '', CoreConfigMode.unified),
+        ) as Map;
+        final dir = await Directory(p.join(mgr.storageRootDir, 'smart'))
+            .create(recursive: true);
+        final file = File(p.join(dir.path, 'profile.json'));
+        final port =
+            UnifiedConfigAdapter.parseClashYaml(yaml!).config?.mixedPort ??
+            7890;
+        await file.writeAsString(
+          jsonEncode({...config, 'mixed-port': port, 'allow-lan': false}),
+          flush: true,
+        );
+        await mgr.externalRunner.start(
+          kind: target,
+          binaryPath: executablePath,
+          configPath: file.path,
+          workDir: dir.path,
+          expectedListenPort: port,
+          beforeStop: release,
+        );
+        return;
+      }
+      if (!target.isMihomoFamily) {
+        final yaml = await _readConfigForTarget(mgr, target);
+        final prepared = await mgr.prepareExternalRuntimeConfig(
+          targetCore: target,
+          activeProfileYaml: yaml,
+        );
+        if (!prepared.translation.success ||
+            prepared.runtimeConfigPath == null) {
+          throw StateError(
+            prepared.translation.errors.isNotEmpty
+                ? prepared.translation.errors.first
+                : '无法为 ${target.displayName} 生成有效运行配置。',
+          );
+        }
+        await mgr.externalRunner.start(
+          kind: target,
+          binaryPath: executablePath,
+          configPath: prepared.runtimeConfigPath!,
+          workDir: p.dirname(prepared.runtimeConfigPath!),
+          expectedListenPort: prepared.listenPort,
+          beforeStop: release,
+        );
+        return;
+      }
+
+      // Switching back to Mihomo-family core: stop any external CLI core first.
+      changed = true;
+      await mgr.externalRunner.stop();
+      if (clashService == null) throw StateError('内核服务不可用');
+      await globalState.appController.restartCoreForSwitch();
+      if (restore && wasRunning && !globalState.isStart) {
+        await globalState.appController.updateStatus(true);
+        if (!globalState.isStart) throw StateError('原代理未恢复');
+      }
+    };
   }
 
   Future<String?> _readConfigForTarget(CoreManager mgr, CoreKind target) async {
@@ -206,17 +302,25 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     bool forceIgnoreCompatibilityWarnings = false,
   }) async {
     final mgr = await _ensureManager();
+    if (state.isBusy) {
+      return CoreSwitchResult(
+        success: false,
+        activeCore: state.activeCore,
+        message: '操作进行中，请稍候。',
+      );
+    }
     state = state.copyWith(isBusy: true, clearLastError: true);
     try {
+      if (system.isAndroid) return await _selectAndroid(mgr, targetCore);
       final cfg = await _readConfigForTarget(mgr, targetCore);
       return await mgr.switchCore(
         targetCore,
         activeProfileYaml: cfg,
         forceIgnoreCompatibilityWarnings: forceIgnoreCompatibilityWarnings,
-        onApplyCore: _applyCoreLive,
+        onApplyCore: _applyTransaction(mgr),
       );
     } finally {
-      state = mgr.state.copyWith(isBusy: false);
+      state = (system.isAndroid ? state : mgr.state).copyWith(isBusy: false);
     }
   }
 
@@ -224,14 +328,16 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     final mgr = await _ensureManager();
     state = state.copyWith(isBusy: true, clearLastError: true);
     try {
-      final hist = mgr.state.history.where((h) => h.id == historyId).firstOrNull;
+      final hist = mgr.state.history
+          .where((h) => h.id == historyId)
+          .firstOrNull;
       final cfg = hist != null
           ? await _readConfigForTarget(mgr, hist.kind)
           : await _readActiveProfileYaml();
       return await mgr.rollbackToHistory(
         historyId,
         activeProfileYaml: cfg,
-        onApplyCore: _applyCoreLive,
+        onApplyCore: _applyTransaction(mgr),
       );
     } finally {
       state = mgr.state.copyWith(isBusy: false);
@@ -242,7 +348,9 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     final mgr = await _ensureManager();
     state = state.copyWith(isBusy: true, clearLastError: true);
     try {
-      return await mgr.resetToBundledDefault(onApplyCore: _applyCoreLive);
+      return await mgr.resetToBundledDefault(
+        onApplyCore: _applyTransaction(mgr),
+      );
     } finally {
       state = mgr.state.copyWith(isBusy: false);
     }

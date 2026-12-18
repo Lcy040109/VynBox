@@ -19,6 +19,7 @@ class CoreManager {
   static CoreManager? _instance;
   static Future<CoreManager>? _initFuture;
 
+  static const _smartCliDigest = '25a9078b1fb792c37885ecae1641f04eca6d77a5ea5beba1aabdfa7f97fdc29c';
   static const int maxHistoryPerCore = 5;
   static const String stateFileName = 'core_state.json';
 
@@ -45,7 +46,7 @@ class CoreManager {
   }) : _state = CoreManagerState(
          isDesktopDynamicSwitchSupported: !isAndroid,
          platformRestrictionNote: isAndroid
-             ? 'Android 平台受系统安全策略限制，当前使用随安装包内建的 Mihomo (libmeta.so)；桌面端支持四内核切换、导入与原生配置模式。'
+             ? 'Android 正在检查 APK 内核，仅支持随安装包更新。'
              : '',
        );
 
@@ -99,6 +100,11 @@ class CoreManager {
   }
 
   CoreManagerState get state => _state;
+
+  // The official Smart CLI does not speak Bettbox IPC. Custom IPC builds
+  // retain the pre-existing path; identify this verified upstream build by hash.
+  bool get usesStandaloneSmart => _state.activeCore == CoreKind.mihomoSmart &&
+      _state.activeRecord?.sha256 == _smartCliDigest;
 
   bool get isInitialized => _initialized;
 
@@ -230,7 +236,8 @@ class CoreManager {
     // while preserving installed binaries, configMode, and nativeConfigPaths.
     String? coldStartExternalFallbackNote;
     if (!isAndroid &&
-        !activeCore.isMihomoFamily &&
+        (!activeCore.isMihomoFamily || (activeCore == CoreKind.mihomoSmart &&
+          installed[activeCore]?.sha256 == _smartCliDigest)) &&
         !externalRunner.isRunning) {
       coldStartExternalFallbackNote =
           '上次退出前使用了 ${activeCore.displayName}，重启后默认恢复内置 Mihomo；如需继续使用请点击切换启动。';
@@ -313,7 +320,7 @@ class CoreManager {
   /// IPC port argument.
   String resolveActiveExecutablePath({required String fallbackBundledPath}) {
     if (isAndroid) return fallbackBundledPath;
-    if (!_state.activeCore.isMihomoFamily) return fallbackBundledPath;
+    if (!_state.activeCore.isMihomoFamily || usesStandaloneSmart) return fallbackBundledPath;
     final rec = _state.activeRecord;
     if (rec != null &&
         rec.filePath.isNotEmpty &&
@@ -436,6 +443,10 @@ class CoreManager {
       }
     }
 
+    if (translation.unsupportedRules.isNotEmpty || translation.unsupportedNodes.isNotEmpty) {
+      return (translation:ConfigTranslationResult(targetCore:targetCore, configMode:_state.configMode,
+        success:false,errors:const ['无法完整转换节点或规则，请使用原生配置。']),runtimeConfigPath:null,listenPort:listenPort);
+    }
     if (!translation.success || translation.outputContent == null) {
       return (
         translation: translation,
@@ -515,9 +526,9 @@ class CoreManager {
       return report;
     }
 
-    if (providedContent != null && providedContent.trim().isNotEmpty) {
+    if (isExternalJsonCore || (providedContent != null && providedContent.trim().isNotEmpty)) {
       final report = adapter.checkConfigCompatibility(
-        providedContent,
+        providedContent ?? '',
         configMode: CoreConfigMode.unified,
       );
       _state = _state.copyWith(lastCompatibilityReport: report);
@@ -635,6 +646,25 @@ class CoreManager {
     return newRecord;
   }
 
+  Future<bool> _restore(CoreBinaryRecord? record,CoreApplyCallback apply,Object failure) async {
+    var restored=false;
+    if (record != null) {
+      try {
+        if (await computeFileSha256(record.filePath) != record.sha256) throw StateError('SHA-256');
+        await apply(record.kind,record.filePath);
+        restored=true;
+      } catch (_) {
+        restored=false;
+      }
+    }
+    final reason = failure is StateError ? failure.message : '目标内核启动失败';
+    _state = _state.copyWith(lastError:restored
+      ? '$reason，已恢复原内核。'
+      : '$reason，原内核恢复失败，请检查运行状态。');
+    await _persist();
+    return restored;
+  }
+
   /// Switches the active core to [targetCore] with pre-switch compatibility check,
   /// SHA-256 integrity verification, and automatic rollback if [onApplyCore] fails.
   Future<CoreSwitchResult> switchCore(
@@ -679,7 +709,7 @@ class CoreManager {
       targetCore: targetCore,
       providedContent: activeProfileYaml,
     );
-    if (compat != null && !compat.compatible && !forceIgnoreCompatibilityWarnings) {
+    if (compat != null && !compat.compatible && (!compat.targetCore.isMihomoFamily || !forceIgnoreCompatibilityWarnings)) {
       final msg = '配置兼容性预检未通过：${compat.errors.first}';
       _state = _state.copyWith(lastError: msg);
       return CoreSwitchResult(
@@ -732,20 +762,13 @@ class CoreManager {
         _state = _state.copyWith(
           activeCore: previousCore,
           isBusy: false,
-          lastError:
-              '切换到 ${targetCore.displayName} 启动失败，已自动回滚到 ${previousCore.displayName}：$e',
+          lastError: '正在恢复原内核。',
         );
         await _persist();
-        if (previousRecord != null) {
-          try {
-            await onApplyCore(previousCore, previousRecord.filePath);
-          } catch (_) {
-            // Preserve rollback state even if previous core restart reports secondary error.
-          }
-        }
+        final restored = await _restore(previousRecord,onApplyCore,e);
         return CoreSwitchResult(
           success: false,
-          rolledBack: true,
+          rolledBack: restored,
           activeCore: previousCore,
           message: _state.lastError!,
           compatibility: compat,
@@ -820,7 +843,7 @@ class CoreManager {
       targetCore: target.kind,
       providedContent: activeProfileYaml,
     );
-    if (compat != null && !compat.compatible && !forceIgnoreCompatibilityWarnings) {
+    if (compat != null && !compat.compatible && (!compat.targetCore.isMihomoFamily || !forceIgnoreCompatibilityWarnings)) {
       final msg = '回滚目标配置兼容性预检未通过：${compat.errors.first}';
       _state = _state.copyWith(lastError: msg);
       return CoreSwitchResult(
@@ -863,17 +886,13 @@ class CoreManager {
           installed: Map.unmodifiable(previousInstalledMap),
           history: List.unmodifiable(previousHistoryList),
           isBusy: false,
-          lastError: '回滚目标启动失败，已自动恢复原内核（${previousActive.displayName}）：$e',
+          lastError: '正在恢复原内核。',
         );
         await _persist();
-        if (previousActiveRecord != null) {
-          try {
-            await onApplyCore(previousActive, previousActiveRecord.filePath);
-          } catch (_) {}
-        }
+        final restored = await _restore(previousActiveRecord,onApplyCore,e);
         return CoreSwitchResult(
           success: false,
-          rolledBack: true,
+          rolledBack: restored,
           activeCore: previousActive,
           message: _state.lastError!,
           compatibility: compat,
@@ -978,17 +997,13 @@ class CoreManager {
           activeCore: previousActive,
           installed: Map.unmodifiable(previousInstalledMap),
           isBusy: false,
-          lastError: '恢复默认内置 Mihomo 启动失败，已回滚至原内核：$e',
+          lastError: '正在恢复原内核。',
         );
         await _persist();
-        if (previousActiveRecord != null) {
-          try {
-            await onApplyCore(previousActive, previousActiveRecord.filePath);
-          } catch (_) {}
-        }
+        final restored = await _restore(previousActiveRecord,onApplyCore,e);
         return CoreSwitchResult(
           success: false,
-          rolledBack: true,
+          rolledBack: restored,
           activeCore: previousActive,
           message: _state.lastError!,
         );

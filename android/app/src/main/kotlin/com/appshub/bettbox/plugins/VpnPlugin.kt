@@ -601,10 +601,33 @@ data object VpnPlugin {
                     ServicePlugin.notifyNetworkChanged()
                 }
             } catch (e: Exception) {
-                ServicePlugin.appError("VpnPlugin", "Start failed: ${e.message}")
+                ServicePlugin.appError("VpnPlugin", "Start failed")
+                ServicePlugin.notifyVpnStartFailed()
                 GlobalState.updateRunState(RunState.STOP)
             }
         }
+    }
+
+    @Volatile private var tunnelReady = false
+    val ready get() = tunnelReady && PackagedBackend.healthy()
+
+    fun selectBackend(kind: String, source: String) {
+        val running = GlobalState.currentRunState == RunState.START
+        if (running) check(tunnelReady && options?.enable == true)
+        PackagedBackend.select(kind, source, running) {
+            // Establish a replacement descriptor before releasing the previous VPN.
+            val service = bettBoxService as? BettboxVpnService ?: error("VPN unavailable")
+            check(GlobalState.currentRunState == RunState.START)
+            val fd = kotlinx.coroutines.runBlocking { service.start(requireNotNull(options)) }
+            check(fd > 0)
+            tunnelReady = Core.startTun(fd, this::protect, this::resolverProcess)
+            check(tunnelReady)
+        }
+        if (running && ready) {
+            Core.startListeners()
+            ServicePlugin.notifyRunStateChanged(RunState.START)
+        }
+        ServicePlugin.appWarn("VynBox", "Selected packaged core: $kind")
     }
 
     private suspend fun performStartCore(
@@ -613,6 +636,13 @@ data object VpnPlugin {
         notifyOnFailure: Boolean
     ) {
         resumeCore()
+        tunnelReady = false
+        if (PackagedBackend.external && !currentOptions.enable) {
+            GlobalState.updateRunState(RunState.STOP)
+            ServicePlugin.notifyVpnStartFailed()
+            return
+        }
+        if (PackagedBackend.external) check(Core.setBackend(-1, ""))
         var fd: Int? = 0
         try {
             fd = bettBoxService?.start(currentOptions)
@@ -647,7 +677,10 @@ data object VpnPlugin {
                 false
             } else true
         }
-        if (!canStart) return
+        if (!canStart) {
+            fd?.takeIf { it > 0 }?.let { android.os.ParcelFileDescriptor.adoptFd(it).close() }
+            return
+        }
 
         tunStartedAt = SystemClock.elapsedRealtime()
         val tunStarted = com.appshub.bettbox.core.Core.startTun(
@@ -664,8 +697,18 @@ data object VpnPlugin {
             return
         }
 
+        try {
+            PackagedBackend.start()
+        } catch (failure: Exception) {
+            ServicePlugin.appError("VynBox", "内核启动失败，已阻断转发。")
+            tunnelReady = true
+            startForeground()
+            ServicePlugin.notifyBackendBlocked()
+            return
+        }
         val started = GlobalState.runLock.withLock {
             if (GlobalState.currentRunState != RunState.START) {
+                PackagedBackend.stop()
                 Core.stopTun()
                 return@withLock false
             }
@@ -682,6 +725,7 @@ data object VpnPlugin {
             true
         }
         onUpdateNetwork()
+        tunnelReady = started
         if (started) ServicePlugin.notifyRunStateChanged(RunState.START)
     }
 
@@ -757,6 +801,8 @@ data object VpnPlugin {
             shouldForceStop = force || bettBoxService == null
         }
 
+        tunnelReady = false
+        PackagedBackend.stop()
         stopSpeedTicker()
         suspendModule?.uninstall()
         suspendModule = null
@@ -808,6 +854,8 @@ data object VpnPlugin {
             GlobalState.updateRunState(RunState.STOP)
             GlobalState.isSmartStopped = true
         }
+        tunnelReady = false
+        PackagedBackend.stop()
         stopSpeedTicker()
         suspendModule?.uninstall()
         suspendModule = null

@@ -12,7 +12,8 @@ part 'node_translation.dart';
 @immutable
 class UnifiedProxyNode {
   final String name;
-  final String type; // socks5, http, ss, vmess, vless, trojan, hysteria2, tuic, wireguard
+  final String
+  type; // socks5, http, ss, vmess, vless, trojan, hysteria2, tuic, wireguard
   final String server;
   final int port;
   final Map<String, Object?> raw;
@@ -120,7 +121,10 @@ class UnifiedConfigAdapter {
         final selected = selections[g['name']];
         final options = g['proxies'];
         if (options is! List || !options.contains(selected)) return '';
-        groups.add({...g, 'proxies': [selected]});
+        groups.add({
+          ...g,
+          'proxies': [selected],
+        });
       }
       return jsonEncode({...doc, 'proxy-groups': groups});
     } catch (_) {
@@ -158,26 +162,40 @@ class UnifiedConfigAdapter {
         targetCore: targetCore,
         configMode: CoreConfigMode.native,
         success: false,
-        errors: ['${targetCore.displayName} native config must be a JSON object.'],
+        errors: [
+          '${targetCore.displayName} native config must be a JSON object.',
+        ],
       );
     }
 
     final errors = <String>[];
     final warnings = <String>[];
     if (decoded['inbounds'] is! List || (decoded['inbounds'] as List).isEmpty) {
-      errors.add('${targetCore.displayName} native config requires a non-empty "inbounds" list.');
+      errors.add(
+        '${targetCore.displayName} native config requires a non-empty "inbounds" list.',
+      );
     }
-    if (decoded['outbounds'] is! List || (decoded['outbounds'] as List).isEmpty) {
-      errors.add('${targetCore.displayName} native config requires a non-empty "outbounds" list.');
+    if (decoded['outbounds'] is! List ||
+        (decoded['outbounds'] as List).isEmpty) {
+      errors.add(
+        '${targetCore.displayName} native config requires a non-empty "outbounds" list.',
+      );
     }
 
     if (errors.isEmpty) {
       final first = (decoded['inbounds'] as List).first;
       final sb = targetCore == CoreKind.singBox;
       final port = first is Map ? first[sb ? 'listen_port' : 'port'] : null;
-      if (first is! Map || port is! int || port < 1 || port > 65535 ||
-          !const ['mixed','http','socks'].contains(first[sb ? 'type' : 'protocol']) ||
-          !const ['127.0.0.1','0.0.0.0',null].contains(first['listen'])) {
+      if (first is! Map ||
+          port is! int ||
+          port < 1 ||
+          port > 65535 ||
+          !const [
+            'mixed',
+            'http',
+            'socks',
+          ].contains(first[sb ? 'type' : 'protocol']) ||
+          !const ['127.0.0.1', '0.0.0.0', null].contains(first['listen'])) {
         errors.add('原生 JSON 首个入站须支持本机 IPv4 HTTP/SOCKS 探测并指定有效端口。');
       }
     }
@@ -221,8 +239,12 @@ class UnifiedConfigAdapter {
     final listenPort = overrideMixedPort ?? cfg.mixedPort;
     final problem = _conversionError(cfg, CoreKind.singBox);
     if (problem != null || listenPort < 1 || listenPort > 65535) {
-      return ConfigTranslationResult(targetCore: CoreKind.singBox, configMode: CoreConfigMode.unified,
-        success: false, errors: [problem ?? '本地监听端口无效或重复。']);
+      return ConfigTranslationResult(
+        targetCore: CoreKind.singBox,
+        configMode: CoreConfigMode.unified,
+        success: false,
+        errors: [problem ?? '本地监听端口无效或重复。'],
+      );
     }
     const listenAddr = '127.0.0.1';
 
@@ -246,9 +268,7 @@ class UnifiedConfigAdapter {
         targetCore: CoreKind.singBox,
         configMode: CoreConfigMode.unified,
         success: false,
-        errors: const [
-          'sing-box 无法转换所选节点或规则出口，请使用原生配置。',
-        ],
+        errors: const ['sing-box 无法转换所选节点或规则出口，请使用原生配置。'],
         unsupportedNodes: List.unmodifiable(unsupportedNodes),
         unsupportedRules: cfg.unsupportedRules,
       );
@@ -359,9 +379,18 @@ class UnifiedConfigAdapter {
     final httpPort = overrideHttpPort ?? cfg.mixedPort;
     final socksPort = overrideSocksPort ?? (httpPort + 1);
     final problem = _conversionError(cfg, CoreKind.xray);
-    if (problem != null || httpPort < 1 || httpPort > 65535 || socksPort < 1 || socksPort > 65535 || httpPort == socksPort) {
-      return ConfigTranslationResult(targetCore: CoreKind.xray, configMode: CoreConfigMode.unified,
-        success: false, errors: [problem ?? '本地监听端口无效或重复。']);
+    if (problem != null ||
+        httpPort < 1 ||
+        httpPort > 65535 ||
+        socksPort < 1 ||
+        socksPort > 65535 ||
+        httpPort == socksPort) {
+      return ConfigTranslationResult(
+        targetCore: CoreKind.xray,
+        configMode: CoreConfigMode.unified,
+        success: false,
+        errors: [problem ?? '本地监听端口无效或重复。'],
+      );
     }
     const listenAddr = '127.0.0.1';
 
@@ -385,9 +414,7 @@ class UnifiedConfigAdapter {
         targetCore: CoreKind.xray,
         configMode: CoreConfigMode.unified,
         success: false,
-        errors: const [
-          'Xray 无法转换所选节点或规则出口，请使用原生配置。',
-        ],
+        errors: const ['Xray 无法转换所选节点或规则出口，请使用原生配置。'],
         unsupportedNodes: List.unmodifiable(unsupportedNodes),
         unsupportedRules: cfg.unsupportedRules,
       );
@@ -413,9 +440,7 @@ class UnifiedConfigAdapter {
       final resolvedTag =
           (targetUpper == 'REJECT' || targetUpper == 'REJECT-DROP')
           ? 'block'
-          : (targetUpper == 'DIRECT'
-                ? 'direct'
-                : rule.target);
+          : (targetUpper == 'DIRECT' ? 'direct' : rule.target);
 
       switch (rule.kind) {
         case 'DOMAIN':
@@ -496,5 +521,4 @@ class UnifiedConfigAdapter {
       unsupportedRules: cfg.unsupportedRules,
     );
   }
-
 }

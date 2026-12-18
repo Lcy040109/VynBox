@@ -49,7 +49,7 @@ CoreCompatibilityReport _analyzeMihomoFamilyYaml(
     return CoreCompatibilityReport(
       targetCore: targetCore,
       compatible: false,
-      errors: ['YAML parse error: $e'],
+      errors: const ['YAML 语法错误，请检查订阅格式。'],
     );
   }
 
@@ -284,12 +284,7 @@ class SingBoxAdapter extends CoreAdapter {
             rawJson: trimmed,
           )
         : UnifiedConfigAdapter.translateToSingBox(trimmed);
-    return CoreCompatibilityReport(
-      targetCore: CoreKind.singBox,
-      compatible: translation.success,
-      errors: translation.errors,
-      warnings: translation.warnings,
-    );
+    return _translationReport(translation);
   }
 }
 
@@ -347,12 +342,7 @@ class XrayCoreAdapter extends CoreAdapter {
             rawJson: trimmed,
           )
         : UnifiedConfigAdapter.translateToXray(trimmed);
-    return CoreCompatibilityReport(
-      targetCore: CoreKind.xray,
-      compatible: translation.success,
-      errors: translation.errors,
-      warnings: translation.warnings,
-    );
+    return _translationReport(translation);
   }
 }
 
@@ -463,4 +453,16 @@ class CoreRegistry {
     }
     return false;
   }
+}
+
+CoreCompatibilityReport _translationReport(ConfigTranslationResult result) {
+  final errors = [
+    ...result.errors,
+    if(result.unsupportedRules.isNotEmpty)
+      '有 ${result.unsupportedRules.length} 条规则无法保留，已阻止切换，请改用原生配置。',
+    if(result.unsupportedNodes.isNotEmpty)
+      '存在无法保留的节点，请使用原生配置。',
+  ];
+  return CoreCompatibilityReport(targetCore:result.targetCore,
+    compatible:result.success && errors.isEmpty,errors:errors,warnings:result.warnings);
 }

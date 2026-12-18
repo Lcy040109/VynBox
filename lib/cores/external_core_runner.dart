@@ -49,7 +49,9 @@ class ExternalCoreRunner {
       case CoreKind.mihomoSmart:
         return ['-d', workDir, '-t', '-f', configPath];
       case CoreKind.concord:
-        throw UnsupportedError('Concord is experimental and not integrated in Phase 4.');
+        throw UnsupportedError(
+          'Concord is experimental and not integrated in Phase 4.',
+        );
     }
   }
 
@@ -68,7 +70,9 @@ class ExternalCoreRunner {
       case CoreKind.mihomoSmart:
         return ['-d', workDir, '-f', configPath];
       case CoreKind.concord:
-        throw UnsupportedError('Concord is experimental and not integrated in Phase 4.');
+        throw UnsupportedError(
+          'Concord is experimental and not integrated in Phase 4.',
+        );
     }
   }
 
@@ -125,7 +129,8 @@ class ExternalCoreRunner {
       return CorePreflightResult(
         valid: false,
         exitCode: -1,
-        output: '${kind.displayName} config check timed out after ${timeout.inSeconds}s',
+        output:
+            '${kind.displayName} config check timed out after ${timeout.inSeconds}s',
       );
     }
     await outSub.cancel();
@@ -147,9 +152,9 @@ class ExternalCoreRunner {
     required String configPath,
     required String workDir,
     required int expectedListenPort,
+    Future<void> Function()? beforeStop,
     Duration readyTimeout = const Duration(seconds: 8),
   }) async {
-    await stop();
     _logs.clear();
 
     final check = await validateConfigWithBinary(
@@ -160,10 +165,21 @@ class ExternalCoreRunner {
     );
     if (!check.valid) {
       throw StateError(
-        '${kind.displayName} config pre-flight check failed (exit ${check.exitCode}): ${check.output}',
+        '${kind.displayName} config pre-flight check failed (exit ${check.exitCode})',
       );
     }
 
+    await beforeStop?.call();
+    await stop();
+    try {
+      final test = await ServerSocket.bind(
+        InternetAddress.loopbackIPv4,
+        expectedListenPort,
+      );
+      await test.close();
+    } on SocketException {
+      throw StateError('端口 $expectedListenPort 已被占用，请更换端口。');
+    }
     final args = buildRunArgs(
       kind: kind,
       configPath: configPath,
@@ -204,10 +220,7 @@ class ExternalCoreRunner {
     final deadline = DateTime.now().add(readyTimeout);
     while (DateTime.now().isBefore(deadline)) {
       if (exitedEarly) {
-        final tail = _logs.isNotEmpty ? _logs.last : '';
-        throw StateError(
-          '${kind.displayName} exited early (code $earlyCode): $tail',
-        );
+        throw StateError('${kind.displayName} exited early (code $earlyCode)');
       }
       try {
         final sock = await Socket.connect(
@@ -216,6 +229,8 @@ class ExternalCoreRunner {
           timeout: const Duration(milliseconds: 300),
         );
         sock.destroy();
+        await Future<void>.delayed(const Duration(milliseconds: 150));
+        if (exitedEarly || _process != proc) throw StateError('内核未能保持运行。');
         return;
       } catch (_) {
         await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -231,19 +246,18 @@ class ExternalCoreRunner {
   /// Gracefully kills any running external CLI core process and waits for exit.
   Future<void> stop() async {
     final proc = _process;
-    _process = null;
-    _runningCore = null;
-    _listenPort = null;
     if (proc == null) return;
+    proc.kill();
     try {
-      proc.kill();
-      await proc.exitCode.timeout(
-        const Duration(seconds: 3),
-        onTimeout: () {
-          proc.kill(ProcessSignal.sigkill);
-          return -1;
-        },
-      );
-    } catch (_) {}
+      await proc.exitCode.timeout(const Duration(seconds: 3));
+    } on TimeoutException {
+      proc.kill(ProcessSignal.sigkill);
+      await proc.exitCode.timeout(const Duration(seconds: 3));
+    }
+    if (_process == proc) {
+      _process = null;
+      _runningCore = null;
+      _listenPort = null;
+    }
   }
 }

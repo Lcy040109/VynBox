@@ -379,6 +379,8 @@ class GlobalState {
       await updateStartTime();
       if (!isStart) return;
       appController.ref.read(runTimeProvider.notifier).value = 0;
+      final prefs = await preferences.sharedPreferencesCompleter.future;
+      await prefs?.setBool('is_vpn_running', true);
       await startUpdateTasks([
         appController.updateRunTime,
         appController.updateTraffic,
@@ -462,10 +464,17 @@ class GlobalState {
     UpdateTasks? tasks,
     bool includeVpnService = true,
   ]) async {
-    startTime ??= DateTime.now();
+    final waitForBackend = system.isAndroid && includeVpnService &&
+        await service?.methodChannel.invokeMethod<bool>('usesPackagedBackend') == true;
+    if (!waitForBackend) startTime ??= DateTime.now();
     await clashCore.startListener();
     if (includeVpnService) {
       await service?.startVpn();
+      if (waitForBackend) {
+        // START is sent after TUN establishment and authenticated SOCKS handshake.
+        await syncVpnState();
+        return;
+      }
     }
     final prefs = await preferences.sharedPreferencesCompleter.future;
     await prefs?.setBool('is_vpn_running', true);
