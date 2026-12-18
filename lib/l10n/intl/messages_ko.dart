@@ -565,16 +565,78 @@ class MessageLookup extends MessageLookupByLibrary {
     "copyLink": MessageLookupByLibrary.simpleMessage("링크 복사"),
     "copySuccess": MessageLookupByLibrary.simpleMessage("복사 성공"),
     "core": MessageLookupByLibrary.simpleMessage("코어"),
+    "coreActiveSection": MessageLookupByLibrary.simpleMessage("Active Core"),
     "coreCapabilityNotEffective": MessageLookupByLibrary.simpleMessage(
       "코어 권한 부여가 적용되지 않았습니다: 실행 중인 코어에 CAP_NET_ADMIN이 없어 TUN이 작동하지 않을 수 있습니다",
     ),
+    "coreChannel": MessageLookupByLibrary.simpleMessage("Release Channel"),
+    "coreChannelBeta": MessageLookupByLibrary.simpleMessage("Beta"),
+    "coreChannelStable": MessageLookupByLibrary.simpleMessage("Stable"),
+    "coreCheckCompatibility": MessageLookupByLibrary.simpleMessage(
+      "Profile Compatibility Check",
+    ),
+    "coreCheckCompatibilityDesc": MessageLookupByLibrary.simpleMessage(
+      "Inspect active profile for Smart or removed Relay groups",
+    ),
     "coreConnected": MessageLookupByLibrary.simpleMessage("연결됨"),
+    "coreControlSection": MessageLookupByLibrary.simpleMessage(
+      "Version Control & Safety",
+    ),
+    "coreCurrentInUse": MessageLookupByLibrary.simpleMessage("Active"),
+    "coreDefaultBadge": MessageLookupByLibrary.simpleMessage(
+      "Default Built-in",
+    ),
+    "coreDualSection": MessageLookupByLibrary.simpleMessage(
+      "Supported Cores (Dual-Core)",
+    ),
+    "coreExperimentalBadge": MessageLookupByLibrary.simpleMessage(
+      "Experimental (Not Integrated)",
+    ),
+    "coreHistorySection": MessageLookupByLibrary.simpleMessage(
+      "History & Rollback",
+    ),
+    "coreImportBinary": MessageLookupByLibrary.simpleMessage(
+      "Import Local Core Binary",
+    ),
+    "coreImportBinaryDesc": MessageLookupByLibrary.simpleMessage(
+      "Verify SHA-256 and archive previous binary for rollback",
+    ),
     "coreInfo": MessageLookupByLibrary.simpleMessage("코어 정보"),
+    "coreInstalled": MessageLookupByLibrary.simpleMessage("Ready"),
+    "coreManagement": MessageLookupByLibrary.simpleMessage("Core Management"),
+    "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
+      "Manage Mihomo / Mihomo Smart switching, lock & rollback",
+    ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "코어가 nosuid로 마운트된 파일 시스템에 있어 파일 capability와 setuid가 적용되지 않습니다",
     ),
+    "coreNoHistory": MessageLookupByLibrary.simpleMessage(
+      "No historical backup versions yet",
+    ),
+    "coreNotInstalled": MessageLookupByLibrary.simpleMessage(
+      "Binary not imported",
+    ),
+    "corePlannedBadge": MessageLookupByLibrary.simpleMessage("Planned"),
+    "coreResetDefault": MessageLookupByLibrary.simpleMessage(
+      "Restore Built-in Mihomo",
+    ),
+    "coreResetDefaultDesc": MessageLookupByLibrary.simpleMessage(
+      "Switch back to the bundled default stable Mihomo core",
+    ),
+    "coreRollbackAction": MessageLookupByLibrary.simpleMessage("Rollback"),
     "coreStatus": MessageLookupByLibrary.simpleMessage("코어 부하 상세"),
     "coreSuspended": MessageLookupByLibrary.simpleMessage("일시 중지됨"),
+    "coreSwitchAction": MessageLookupByLibrary.simpleMessage("Switch Core"),
+    "coreUpcomingSection": MessageLookupByLibrary.simpleMessage(
+      "Multi-Core Capability Matrix (Planned)",
+    ),
+    "coreVariantBadge": MessageLookupByLibrary.simpleMessage("Mihomo Variant"),
+    "coreVersionLock": MessageLookupByLibrary.simpleMessage(
+      "Lock Core Version",
+    ),
+    "coreVersionLockDesc": MessageLookupByLibrary.simpleMessage(
+      "Block switching, importing, or replacing core binaries",
+    ),
     "country": MessageLookupByLibrary.simpleMessage("지역"),
     "countryOrRegion": MessageLookupByLibrary.simpleMessage("국가 / 지역"),
     "crashTest": MessageLookupByLibrary.simpleMessage("크래시 테스트"),

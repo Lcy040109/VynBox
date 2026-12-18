@@ -5,6 +5,7 @@ import 'dart:math';
 
 import 'package:bett_box/clash/interface.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/helper/helper.dart';
 import 'package:bett_box/state.dart';
@@ -200,16 +201,24 @@ class ClashService extends ClashHandlerInterface {
     }
 
     final homeDirPath = await appPath.homeDirPath;
+    if (!system.isAndroid) {
+      final mgr = await CoreManager.ensureGlobalInitialized(
+        storageRootDir: p.join(homeDirPath, 'cores'),
+        bundledMihomoPath: appPath.corePath,
+        isAndroid: false,
+      );
+      await mgr.verifyActiveBinaryOrFallback();
+    }
     final environment = Map<String, String>.from(Platform.environment);
     environment['SAFE_PATHS'] = homeDirPath;
 
-    if (_usesHelper) {
+    if (_usesHelperForCurrentCore) {
       final serviceOk = AppIdentity.isDev
           ? (await windows?.isHelperHealthy() ?? false)
           : (await windows?.registerService() ?? false);
       if (serviceOk) {
         final started = await helperClient.startCore(
-          corePath: appPath.corePath,
+          corePath: resolvedCorePath,
           arg: arg,
           homeDir: homeDirPath,
         );
@@ -258,7 +267,11 @@ class ClashService extends ClashHandlerInterface {
       final retryArg = _transportType == TransportType.unixSocket
           ? _socketPath!
           : '${(await serverCompleter.future).port}';
-      await _startCoreDirectly(retryArg, environment);
+      connected = await _startCoreDirectly(retryArg, environment);
+      if (!connected) {
+        process?.kill();
+        process = null;
+      }
     }
     isStarting = false;
     if (_usesHelper && globalState.config.appSetting.enableHighPriority) {
@@ -278,6 +291,27 @@ class ClashService extends ClashHandlerInterface {
 
   bool get _usesHelper => windows?.usesHelper ?? false;
 
+  bool get _usesHelperForCurrentCore =>
+      _usesHelper &&
+      (CoreManager.maybeInstance?.isUsingBundledDefaultCore ?? true);
+
+  String get resolvedCorePath =>
+      CoreManager.maybeInstance?.resolveActiveExecutablePath(
+        fallbackBundledPath: appPath.corePath,
+      ) ??
+      appPath.corePath;
+
+  bool get isConnected => _socket != null && !_coreLost;
+
+  /// Restarts the desktop core and throws if IPC fails, allowing CoreManager
+  /// to roll back automatically to the previous working core.
+  Future<void> reStartAndVerify() async {
+    await reStart();
+    if (!isConnected) {
+      throw StateError('Core process failed to establish IPC connection.');
+    }
+  }
+
   Duration get _coreReadyTimeout {
     if (kDebugMode || AppIdentity.isDev) {
       return const Duration(seconds: 15);
@@ -289,10 +323,12 @@ class ClashService extends ClashHandlerInterface {
     String arg,
     Map<String, String> environment,
   ) async {
-    if (system.isLinux && appPath.isAppImage) {
+    if (system.isLinux &&
+        appPath.isAppImage &&
+        (CoreManager.maybeInstance?.isUsingBundledDefaultCore ?? true)) {
       await appPath.ensureAppImageCoreSynced();
     }
-    process = await Process.start(appPath.corePath, [
+    process = await Process.start(resolvedCorePath, [
       arg,
     ], environment: environment);
     process?.stdout.listen((_) {});

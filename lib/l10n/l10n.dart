@@ -13204,6 +13204,271 @@ class AppLocalizations {
       args: [],
     );
   }
+
+  /// `Core Management`
+  String get coreManagement {
+    return Intl.message(
+      'Core Management',
+      name: 'coreManagement',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Manage Mihomo / Mihomo Smart switching, lock & rollback`
+  String get coreManagementDesc {
+    return Intl.message(
+      'Manage Mihomo / Mihomo Smart switching, lock & rollback',
+      name: 'coreManagementDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Active Core`
+  String get coreActiveSection {
+    return Intl.message(
+      'Active Core',
+      name: 'coreActiveSection',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Supported Cores (Dual-Core)`
+  String get coreDualSection {
+    return Intl.message(
+      'Supported Cores (Dual-Core)',
+      name: 'coreDualSection',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Version Control & Safety`
+  String get coreControlSection {
+    return Intl.message(
+      'Version Control & Safety',
+      name: 'coreControlSection',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `History & Rollback`
+  String get coreHistorySection {
+    return Intl.message(
+      'History & Rollback',
+      name: 'coreHistorySection',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Multi-Core Capability Matrix (Planned)`
+  String get coreUpcomingSection {
+    return Intl.message(
+      'Multi-Core Capability Matrix (Planned)',
+      name: 'coreUpcomingSection',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Lock Core Version`
+  String get coreVersionLock {
+    return Intl.message(
+      'Lock Core Version',
+      name: 'coreVersionLock',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Block switching, importing, or replacing core binaries`
+  String get coreVersionLockDesc {
+    return Intl.message(
+      'Block switching, importing, or replacing core binaries',
+      name: 'coreVersionLockDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Release Channel`
+  String get coreChannel {
+    return Intl.message(
+      'Release Channel',
+      name: 'coreChannel',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Stable`
+  String get coreChannelStable {
+    return Intl.message(
+      'Stable',
+      name: 'coreChannelStable',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Beta`
+  String get coreChannelBeta {
+    return Intl.message('Beta', name: 'coreChannelBeta', desc: '', args: []);
+  }
+
+  /// `Profile Compatibility Check`
+  String get coreCheckCompatibility {
+    return Intl.message(
+      'Profile Compatibility Check',
+      name: 'coreCheckCompatibility',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Inspect active profile for Smart or removed Relay groups`
+  String get coreCheckCompatibilityDesc {
+    return Intl.message(
+      'Inspect active profile for Smart or removed Relay groups',
+      name: 'coreCheckCompatibilityDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Import Local Core Binary`
+  String get coreImportBinary {
+    return Intl.message(
+      'Import Local Core Binary',
+      name: 'coreImportBinary',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Verify SHA-256 and archive previous binary for rollback`
+  String get coreImportBinaryDesc {
+    return Intl.message(
+      'Verify SHA-256 and archive previous binary for rollback',
+      name: 'coreImportBinaryDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Restore Built-in Mihomo`
+  String get coreResetDefault {
+    return Intl.message(
+      'Restore Built-in Mihomo',
+      name: 'coreResetDefault',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Switch back to the bundled default stable Mihomo core`
+  String get coreResetDefaultDesc {
+    return Intl.message(
+      'Switch back to the bundled default stable Mihomo core',
+      name: 'coreResetDefaultDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Switch Core`
+  String get coreSwitchAction {
+    return Intl.message(
+      'Switch Core',
+      name: 'coreSwitchAction',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Rollback`
+  String get coreRollbackAction {
+    return Intl.message(
+      'Rollback',
+      name: 'coreRollbackAction',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `No historical backup versions yet`
+  String get coreNoHistory {
+    return Intl.message(
+      'No historical backup versions yet',
+      name: 'coreNoHistory',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Mihomo Variant`
+  String get coreVariantBadge {
+    return Intl.message(
+      'Mihomo Variant',
+      name: 'coreVariantBadge',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Default Built-in`
+  String get coreDefaultBadge {
+    return Intl.message(
+      'Default Built-in',
+      name: 'coreDefaultBadge',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Planned`
+  String get corePlannedBadge {
+    return Intl.message(
+      'Planned',
+      name: 'corePlannedBadge',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Experimental (Not Integrated)`
+  String get coreExperimentalBadge {
+    return Intl.message(
+      'Experimental (Not Integrated)',
+      name: 'coreExperimentalBadge',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Binary not imported`
+  String get coreNotInstalled {
+    return Intl.message(
+      'Binary not imported',
+      name: 'coreNotInstalled',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Ready`
+  String get coreInstalled {
+    return Intl.message('Ready', name: 'coreInstalled', desc: '', args: []);
+  }
+
+  /// `Active`
+  String get coreCurrentInUse {
+    return Intl.message('Active', name: 'coreCurrentInUse', desc: '', args: []);
+  }
 }
 
 class AppLocalizationDelegate extends LocalizationsDelegate<AppLocalizations> {

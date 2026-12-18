@@ -321,6 +321,7 @@ const _$SidebarFlyoutEntryEnumMap = {
   SidebarFlyoutEntry.backupAndRecovery: 'backupAndRecovery',
   SidebarFlyoutEntry.hotkeyManagement: 'hotkeyManagement',
   SidebarFlyoutEntry.loopback: 'loopback',
+  SidebarFlyoutEntry.coreManagement: 'coreManagement',
   SidebarFlyoutEntry.basicConfig: 'basicConfig',
   SidebarFlyoutEntry.otherSettings: 'otherSettings',
   SidebarFlyoutEntry.application: 'application',

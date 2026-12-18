@@ -668,16 +668,78 @@ class MessageLookup extends MessageLookupByLibrary {
     "copyLink": MessageLookupByLibrary.simpleMessage("Copy Link"),
     "copySuccess": MessageLookupByLibrary.simpleMessage("Copy Successful"),
     "core": MessageLookupByLibrary.simpleMessage("Core"),
+    "coreActiveSection": MessageLookupByLibrary.simpleMessage("Active Core"),
     "coreCapabilityNotEffective": MessageLookupByLibrary.simpleMessage(
       "Core authorization did not take effect: the running core lacks CAP_NET_ADMIN, TUN may fail",
     ),
+    "coreChannel": MessageLookupByLibrary.simpleMessage("Release Channel"),
+    "coreChannelBeta": MessageLookupByLibrary.simpleMessage("Beta"),
+    "coreChannelStable": MessageLookupByLibrary.simpleMessage("Stable"),
+    "coreCheckCompatibility": MessageLookupByLibrary.simpleMessage(
+      "Profile Compatibility Check",
+    ),
+    "coreCheckCompatibilityDesc": MessageLookupByLibrary.simpleMessage(
+      "Inspect active profile for Smart or removed Relay groups",
+    ),
     "coreConnected": MessageLookupByLibrary.simpleMessage("Connected"),
+    "coreControlSection": MessageLookupByLibrary.simpleMessage(
+      "Version Control & Safety",
+    ),
+    "coreCurrentInUse": MessageLookupByLibrary.simpleMessage("Active"),
+    "coreDefaultBadge": MessageLookupByLibrary.simpleMessage(
+      "Default Built-in",
+    ),
+    "coreDualSection": MessageLookupByLibrary.simpleMessage(
+      "Supported Cores (Dual-Core)",
+    ),
+    "coreExperimentalBadge": MessageLookupByLibrary.simpleMessage(
+      "Experimental (Not Integrated)",
+    ),
+    "coreHistorySection": MessageLookupByLibrary.simpleMessage(
+      "History & Rollback",
+    ),
+    "coreImportBinary": MessageLookupByLibrary.simpleMessage(
+      "Import Local Core Binary",
+    ),
+    "coreImportBinaryDesc": MessageLookupByLibrary.simpleMessage(
+      "Verify SHA-256 and archive previous binary for rollback",
+    ),
     "coreInfo": MessageLookupByLibrary.simpleMessage("Core Info"),
+    "coreInstalled": MessageLookupByLibrary.simpleMessage("Ready"),
+    "coreManagement": MessageLookupByLibrary.simpleMessage("Core Management"),
+    "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
+      "Manage Mihomo / Mihomo Smart switching, lock & rollback",
+    ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "The core is on a filesystem mounted with nosuid, so file capabilities and setuid cannot take effect",
     ),
+    "coreNoHistory": MessageLookupByLibrary.simpleMessage(
+      "No historical backup versions yet",
+    ),
+    "coreNotInstalled": MessageLookupByLibrary.simpleMessage(
+      "Binary not imported",
+    ),
+    "corePlannedBadge": MessageLookupByLibrary.simpleMessage("Planned"),
+    "coreResetDefault": MessageLookupByLibrary.simpleMessage(
+      "Restore Built-in Mihomo",
+    ),
+    "coreResetDefaultDesc": MessageLookupByLibrary.simpleMessage(
+      "Switch back to the bundled default stable Mihomo core",
+    ),
+    "coreRollbackAction": MessageLookupByLibrary.simpleMessage("Rollback"),
     "coreStatus": MessageLookupByLibrary.simpleMessage("Core Status"),
     "coreSuspended": MessageLookupByLibrary.simpleMessage("Suspended"),
+    "coreSwitchAction": MessageLookupByLibrary.simpleMessage("Switch Core"),
+    "coreUpcomingSection": MessageLookupByLibrary.simpleMessage(
+      "Multi-Core Capability Matrix (Planned)",
+    ),
+    "coreVariantBadge": MessageLookupByLibrary.simpleMessage("Mihomo Variant"),
+    "coreVersionLock": MessageLookupByLibrary.simpleMessage(
+      "Lock Core Version",
+    ),
+    "coreVersionLockDesc": MessageLookupByLibrary.simpleMessage(
+      "Block switching, importing, or replacing core binaries",
+    ),
     "country": MessageLookupByLibrary.simpleMessage("Country"),
     "countryOrRegion": MessageLookupByLibrary.simpleMessage("Country / Region"),
     "crashTest": MessageLookupByLibrary.simpleMessage("Crash Test"),
