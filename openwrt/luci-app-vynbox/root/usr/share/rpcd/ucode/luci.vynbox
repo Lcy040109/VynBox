@@ -5,12 +5,21 @@
 import { access, readfile, stat } from 'fs';
 import { cursor } from 'uci';
 
-const ALLOWED_CORES = {
-  'mihomo':       '/usr/bin/mihomo',
-  'mihomo-smart': '/usr/bin/mihomo-smart',
-  'sing-box':     '/usr/bin/sing-box',
-  'xray':         '/usr/bin/xray'
+const CORE_CANDIDATES = {
+  'mihomo':       ['/usr/bin/mihomo', '/usr/share/clashoo/bin/mihomo-stable', '/usr/libexec/clashoo/mihomo-stable'],
+  'mihomo-smart': ['/usr/bin/mihomo-smart', '/usr/bin/smart'],
+  'sing-box':     ['/usr/bin/sing-box', '/usr/share/clashoo/bin/sing-box-stable'],
+  'xray':         ['/usr/bin/xray']
 };
+
+function resolve_core_bin(id) {
+  let list = CORE_CANDIDATES[id];
+  if (!list) return null;
+  for (let p in list) {
+    if (access(p, 'x')) return p;
+  }
+  return list[0];
+}
 
 const CORE_META = [
   { id: 'mihomo',       name: 'Mihomo',       license: 'GPL-3.0',          selectable: true  },
@@ -106,7 +115,7 @@ const methods = {
       let listen = uci_get('listen', '127.0.0.1:9099');
       let running = system(['pgrep', '-f', '/usr/bin/vynbox-router']) == 0;
       return {
-        version: '1.0.4',
+        version: '1.1.0',
         enabled: enabled,
         running: running,
         core: core,
@@ -120,12 +129,12 @@ const methods = {
   capabilities: {
     call: function() {
       return {
-        version: '1.0.4',
+        version: '1.1.0',
         schema: 'vynbox.openwrt.v1',
         single_primary_core: true,
         clashoo_backend: !!access('/usr/share/rpcd/ucode/luci.clashoo', 'r'),
         nftables_fw4: !!access('/sbin/fw4', 'x') || !!access('/usr/sbin/nft', 'x'),
-        cores: keys(ALLOWED_CORES)
+        cores: keys(CORE_CANDIDATES)
       };
     }
   },
@@ -146,7 +155,7 @@ const methods = {
       let active = uci_get('core', 'mihomo');
       let out = [];
       for (let item in CORE_META) {
-        let bin = ALLOWED_CORES[item.id] || '';
+        let bin = resolve_core_bin(item.id) || '';
         let st = bin ? stat(bin) : null;
         push(out, {
           id: item.id,
@@ -163,16 +172,34 @@ const methods = {
     }
   },
 
+  clashoo_bridge: {
+    call: function() {
+      let rpcd = !!access('/usr/share/rpcd/ucode/luci.clashoo', 'r');
+      let init = !!access('/etc/init.d/clashoo', 'x');
+      let cores = {};
+      for (let k in keys(CORE_CANDIDATES)) {
+        let p = resolve_core_bin(k);
+        if (p && access(p, 'x')) cores[k] = p;
+      }
+      return {
+        detected: rpcd || init,
+        rpcd_installed: rpcd,
+        init_installed: init,
+        detected_cores: cores
+      };
+    }
+  },
+
   set_core: {
     args: { core: 'mihomo' },
     call: function(req) {
       let target = req.args?.core || '';
-      let bin = ALLOWED_CORES[target];
-      if (!bin) {
+      if (!CORE_CANDIDATES[target]) {
         return { ok: false, error: 'unsupported or read-only core: ' + target };
       }
-      if (!access(bin, 'x')) {
-        return { ok: false, error: 'core binary not installed: ' + bin };
+      let bin = resolve_core_bin(target);
+      if (!bin || !access(bin, 'x')) {
+        return { ok: false, error: 'core binary not installed: ' + (bin || target) };
       }
       let c = cursor();
       c.load('vynbox');
@@ -180,6 +207,28 @@ const methods = {
       c.set('vynbox', 'main', 'core_bin', bin);
       c.commit('vynbox');
       return { ok: true, core: target, binary_path: bin };
+    }
+  },
+
+  set_device_policy: {
+    args: { mac: '', policy: 'proxy' },
+    call: function(req) {
+      let mac = lc(trim(req.args?.mac || ''));
+      let pol = trim(req.args?.policy || '');
+      if (!match(mac, /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/)) {
+        return { ok: false, error: 'invalid MAC address' };
+      }
+      if (pol != 'proxy' && pol != 'direct' && pol != 'reject') {
+        return { ok: false, error: 'policy must be proxy, direct, or reject' };
+      }
+      let sec = 'dev_' + replace(mac, /:/g, '');
+      let c = cursor();
+      c.load('vynbox');
+      c.set('vynbox', sec, 'device_rule');
+      c.set('vynbox', sec, 'mac', mac);
+      c.set('vynbox', sec, 'policy', pol);
+      c.commit('vynbox');
+      return { ok: true, mac: mac, policy: pol };
     }
   },
 

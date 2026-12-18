@@ -9,7 +9,8 @@
           "capabilities",
           "system_info",
           "list_cores",
-          "list_devices"
+          "list_devices",
+          "clashoo_bridge"
         ]
       }
     },
@@ -20,7 +21,8 @@
           "start",
           "stop",
           "restart",
-          "set_core"
+          "set_core",
+          "set_device_policy"
         ]
       }
     }

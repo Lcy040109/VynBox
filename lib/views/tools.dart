@@ -11,6 +11,7 @@ import 'package:bett_box/views/about.dart';
 import 'package:bett_box/views/access.dart';
 import 'package:bett_box/views/application_setting.dart';
 import 'package:bett_box/views/core_manager.dart';
+import 'package:bett_box/views/phase5_center.dart';
 import 'package:bett_box/views/config/config.dart';
 import 'package:bett_box/views/config/experimental.dart';
 import 'package:bett_box/views/config/general.dart';
@@ -337,6 +338,50 @@ class _ToolViewState extends ConsumerState<ToolsView> {
           context,
           appLocalizations.coreManagement,
           const CoreManagerView(),
+        ),
+      ),
+      _SearchItem(
+        title: '可视化链式代理',
+        subtitle: 'dialer-proxy 多跳拓扑与环路检测',
+        category: settingsCategory,
+        leading: const AppIcon(Icons.hub_outlined),
+        onTap: (context, _) => _pushPage(
+          context,
+          '可视化链式代理',
+          const ChainProxyView(),
+        ),
+      ),
+      _SearchItem(
+        title: '静态 ISP 与 IP 资源中心',
+        subtitle: '家宽/商宽独享落地台账与 TCP 测速',
+        category: settingsCategory,
+        leading: const AppIcon(Icons.public_rounded),
+        onTap: (context, _) => _pushPage(
+          context,
+          '静态 ISP 与 IP 资源中心',
+          const StaticIspView(),
+        ),
+      ),
+      _SearchItem(
+        title: '多订阅聚合与主备切换',
+        subtitle: '主/备订阅故障切换与 REJECT 规则保留',
+        category: settingsCategory,
+        leading: const AppIcon(Icons.layers_outlined),
+        onTap: (context, _) => _pushPage(
+          context,
+          '多订阅聚合与主备切换',
+          const SubAggregatorView(),
+        ),
+      ),
+      _SearchItem(
+        title: '高级网络诊断',
+        subtitle: '本机代理端口、DNS、TCP 与配置环路实测',
+        category: settingsCategory,
+        leading: const AppIcon(Icons.troubleshoot_rounded),
+        onTap: (context, _) => _pushPage(
+          context,
+          '高级网络诊断',
+          const NetworkDiagnosticsView(),
         ),
       ),
       _SearchItem(
@@ -1469,6 +1514,30 @@ class _ToolViewState extends ConsumerState<ToolsView> {
           if (system.isWindows) _LoopbackItem(),
           if (system.isAndroid) _AccessItem(),
           _CoreManagementItem(),
+          _Phase5Item(
+            icon: Icons.hub_outlined,
+            title: '可视化链式代理',
+            subtitle: '前置 / 中转 / 静态 ISP 落地（dialer-proxy + 环路检测）',
+            builder: (_) => const ChainProxyView(),
+          ),
+          _Phase5Item(
+            icon: Icons.public_rounded,
+            title: '静态 ISP 与 IP 资源中心',
+            subtitle: '独享静态 IP 台账、脱敏管理、TCP 探测与一键落地导入',
+            builder: (_) => const StaticIspView(),
+          ),
+          _Phase5Item(
+            icon: Icons.layers_outlined,
+            title: '多订阅聚合与主备切换',
+            subtitle: '多源合并去重、主订阅故障自动降级备订阅',
+            builder: (_) => const SubAggregatorView(),
+          ),
+          _Phase5Item(
+            icon: Icons.troubleshoot_rounded,
+            title: '高级网络诊断',
+            subtitle: '代理端口、DNS、TCP 握手与配置安全环路自检',
+            builder: (_) => const NetworkDiagnosticsView(),
+          ),
           _ConfigItem(),
           _OtherSettingItem(),
           _SettingItem(),
@@ -1690,6 +1759,33 @@ class _CoreManagementItem extends _ToolsItem {
       delegate: NextDelegate(
         title: appLocalizations.coreManagement,
         builder: (_) => const CoreManagerView(),
+      ),
+    );
+  }
+}
+
+class _Phase5Item extends _ToolsItem {
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final WidgetBuilder builder;
+
+  const _Phase5Item({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.builder,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return ListItem.next(
+      leading: AppIcon(icon),
+      title: Text(title),
+      subtitle: Text(subtitle),
+      delegate: NextDelegate(
+        title: title,
+        builder: builder,
       ),
     );
   }
