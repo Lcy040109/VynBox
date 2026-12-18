@@ -523,30 +523,40 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreChannelStable": MessageLookupByLibrary.simpleMessage("穩定版"),
     "coreCheckCompatibility": MessageLookupByLibrary.simpleMessage("設定相容性預檢"),
     "coreCheckCompatibilityDesc": MessageLookupByLibrary.simpleMessage(
-      "檢查目前設定是否包含 Smart 或已移除的 Relay 策略組",
+      "檢查目前設定在 Mihomo / Smart / sing-box / Xray-core 下的相容性與轉換結果",
     ),
+    "coreConfigMode": MessageLookupByLibrary.simpleMessage("多核心設定模式"),
+    "coreConfigModeNative": MessageLookupByLibrary.simpleMessage("核心原生設定模式"),
+    "coreConfigModeUnified": MessageLookupByLibrary.simpleMessage("統一設定自動轉換"),
     "coreConnected": MessageLookupByLibrary.simpleMessage("已連線"),
     "coreControlSection": MessageLookupByLibrary.simpleMessage("版本控制與安全防護"),
     "coreCurrentInUse": MessageLookupByLibrary.simpleMessage("目前使用中"),
     "coreDefaultBadge": MessageLookupByLibrary.simpleMessage("預設內建核心"),
-    "coreDualSection": MessageLookupByLibrary.simpleMessage("已支援核心（雙核心）"),
+    "coreDualSection": MessageLookupByLibrary.simpleMessage("已支援核心（四核心）"),
     "coreExperimentalBadge": MessageLookupByLibrary.simpleMessage("實驗性核心（未整合）"),
     "coreHistorySection": MessageLookupByLibrary.simpleMessage("歷史版本與回滾"),
     "coreImportBinary": MessageLookupByLibrary.simpleMessage("匯入本機核心執行檔"),
     "coreImportBinaryDesc": MessageLookupByLibrary.simpleMessage(
       "匯入並校驗 SHA-256，舊版本自動備份以便回滾",
     ),
+    "coreImportNativeConfig": MessageLookupByLibrary.simpleMessage(
+      "綁定原生設定檔 (JSON)",
+    ),
+    "coreImportNativeConfigDesc": MessageLookupByLibrary.simpleMessage(
+      "原生設定模式下直接載入並校驗 sing-box / Xray-core 原生 JSON",
+    ),
     "coreInfo": MessageLookupByLibrary.simpleMessage("內核資訊"),
     "coreInstalled": MessageLookupByLibrary.simpleMessage("已就緒"),
     "coreManagement": MessageLookupByLibrary.simpleMessage("核心管理中心"),
     "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
-      "管理 Mihomo / Mihomo Smart 雙核心切換、鎖定與回滾",
+      "管理 Mihomo / Mihomo Smart / sing-box / Xray-core 多核心切換與設定模式",
     ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "核心所在檔案系統以 nosuid 掛載，檔案能力與 setuid 均無法生效",
     ),
     "coreNoHistory": MessageLookupByLibrary.simpleMessage("暫無歷史備份版本"),
     "coreNotInstalled": MessageLookupByLibrary.simpleMessage("未匯入本機執行檔"),
+    "coreOptionalBadge": MessageLookupByLibrary.simpleMessage("可選獨立核心"),
     "corePlannedBadge": MessageLookupByLibrary.simpleMessage("後續階段規劃"),
     "coreResetDefault": MessageLookupByLibrary.simpleMessage("恢復預設內建 Mihomo"),
     "coreResetDefaultDesc": MessageLookupByLibrary.simpleMessage(

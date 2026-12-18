@@ -521,30 +521,40 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreChannelStable": MessageLookupByLibrary.simpleMessage("稳定版"),
     "coreCheckCompatibility": MessageLookupByLibrary.simpleMessage("配置兼容性预检"),
     "coreCheckCompatibilityDesc": MessageLookupByLibrary.simpleMessage(
-      "检查当前配置是否包含 Smart 或已移除的 Relay 策略组",
+      "检查当前配置在 Mihomo / Smart / sing-box / Xray-core 下的兼容性与转换结果",
     ),
+    "coreConfigMode": MessageLookupByLibrary.simpleMessage("多内核配置模式"),
+    "coreConfigModeNative": MessageLookupByLibrary.simpleMessage("内核原生配置模式"),
+    "coreConfigModeUnified": MessageLookupByLibrary.simpleMessage("统一配置自动转换"),
     "coreConnected": MessageLookupByLibrary.simpleMessage("已连接"),
     "coreControlSection": MessageLookupByLibrary.simpleMessage("版本控制与安全防护"),
     "coreCurrentInUse": MessageLookupByLibrary.simpleMessage("当前使用中"),
     "coreDefaultBadge": MessageLookupByLibrary.simpleMessage("默认内置内核"),
-    "coreDualSection": MessageLookupByLibrary.simpleMessage("已支持内核（双内核）"),
+    "coreDualSection": MessageLookupByLibrary.simpleMessage("已支持内核（四内核）"),
     "coreExperimentalBadge": MessageLookupByLibrary.simpleMessage("实验性内核（未集成）"),
     "coreHistorySection": MessageLookupByLibrary.simpleMessage("历史版本与回滚"),
     "coreImportBinary": MessageLookupByLibrary.simpleMessage("导入本地内核二进制"),
     "coreImportBinaryDesc": MessageLookupByLibrary.simpleMessage(
       "导入并校验 SHA-256，旧版本自动备份以便回滚",
     ),
+    "coreImportNativeConfig": MessageLookupByLibrary.simpleMessage(
+      "绑定原生配置文件 (JSON)",
+    ),
+    "coreImportNativeConfigDesc": MessageLookupByLibrary.simpleMessage(
+      "原生配置模式下直接加载并校验 sing-box / Xray-core 原生 JSON",
+    ),
     "coreInfo": MessageLookupByLibrary.simpleMessage("内核信息"),
     "coreInstalled": MessageLookupByLibrary.simpleMessage("已就绪"),
     "coreManagement": MessageLookupByLibrary.simpleMessage("内核管理中心"),
     "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
-      "管理 Mihomo / Mihomo Smart 双内核切换、锁定与回滚",
+      "管理 Mihomo / Mihomo Smart / sing-box / Xray-core 多内核切换与配置模式",
     ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "内核所在文件系统以 nosuid 挂载，文件能力与 setuid 均无法生效",
     ),
     "coreNoHistory": MessageLookupByLibrary.simpleMessage("暂无历史备份版本"),
     "coreNotInstalled": MessageLookupByLibrary.simpleMessage("未导入本地二进制"),
+    "coreOptionalBadge": MessageLookupByLibrary.simpleMessage("可选独立内核"),
     "corePlannedBadge": MessageLookupByLibrary.simpleMessage("后续阶段规划"),
     "coreResetDefault": MessageLookupByLibrary.simpleMessage("恢复默认内置 Mihomo"),
     "coreResetDefaultDesc": MessageLookupByLibrary.simpleMessage(

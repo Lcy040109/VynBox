@@ -13215,10 +13215,10 @@ class AppLocalizations {
     );
   }
 
-  /// `Manage Mihomo / Mihomo Smart switching, lock & rollback`
+  /// `Manage Mihomo / Mihomo Smart / sing-box / Xray-core switching & config mode`
   String get coreManagementDesc {
     return Intl.message(
-      'Manage Mihomo / Mihomo Smart switching, lock & rollback',
+      'Manage Mihomo / Mihomo Smart / sing-box / Xray-core switching & config mode',
       name: 'coreManagementDesc',
       desc: '',
       args: [],
@@ -13235,10 +13235,10 @@ class AppLocalizations {
     );
   }
 
-  /// `Supported Cores (Dual-Core)`
+  /// `Supported Cores (Multi-Core)`
   String get coreDualSection {
     return Intl.message(
-      'Supported Cores (Dual-Core)',
+      'Supported Cores (Multi-Core)',
       name: 'coreDualSection',
       desc: '',
       args: [],
@@ -13330,10 +13330,10 @@ class AppLocalizations {
     );
   }
 
-  /// `Inspect active profile for Smart or removed Relay groups`
+  /// `Check active profile compatibility & translation across all 4 cores`
   String get coreCheckCompatibilityDesc {
     return Intl.message(
-      'Inspect active profile for Smart or removed Relay groups',
+      'Check active profile compatibility & translation across all 4 cores',
       name: 'coreCheckCompatibilityDesc',
       desc: '',
       args: [],
@@ -13468,6 +13468,66 @@ class AppLocalizations {
   /// `Active`
   String get coreCurrentInUse {
     return Intl.message('Active', name: 'coreCurrentInUse', desc: '', args: []);
+  }
+
+  /// `Multi-Core Config Mode`
+  String get coreConfigMode {
+    return Intl.message(
+      'Multi-Core Config Mode',
+      name: 'coreConfigMode',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Unified Auto-Translation`
+  String get coreConfigModeUnified {
+    return Intl.message(
+      'Unified Auto-Translation',
+      name: 'coreConfigModeUnified',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Native Core Config`
+  String get coreConfigModeNative {
+    return Intl.message(
+      'Native Core Config',
+      name: 'coreConfigModeNative',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Attach Native Config (JSON)`
+  String get coreImportNativeConfig {
+    return Intl.message(
+      'Attach Native Config (JSON)',
+      name: 'coreImportNativeConfig',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Load and validate native JSON directly for sing-box / Xray-core`
+  String get coreImportNativeConfigDesc {
+    return Intl.message(
+      'Load and validate native JSON directly for sing-box / Xray-core',
+      name: 'coreImportNativeConfigDesc',
+      desc: '',
+      args: [],
+    );
+  }
+
+  /// `Optional Core`
+  String get coreOptionalBadge {
+    return Intl.message(
+      'Optional Core',
+      name: 'coreOptionalBadge',
+      desc: '',
+      args: [],
+    );
   }
 }
 

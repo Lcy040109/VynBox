@@ -5,8 +5,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'config_adapter.dart';
 import 'core_registry.dart';
 import 'core_types.dart';
+import 'external_core_runner.dart';
 
 typedef CoreApplyCallback =
     Future<void> Function(CoreKind targetCore, String executablePath);
@@ -30,6 +32,7 @@ class CoreManager {
 
   CoreManagerState _state;
   bool _initialized = false;
+  final ExternalCoreRunner externalRunner = ExternalCoreRunner();
 
   CoreManager({
     required this.storageRootDir,
@@ -42,7 +45,7 @@ class CoreManager {
   }) : _state = CoreManagerState(
          isDesktopDynamicSwitchSupported: !isAndroid,
          platformRestrictionNote: isAndroid
-             ? 'Android 平台受系统安全策略限制，当前使用随安装包内建的 Mihomo (libmeta.so)；桌面端支持双内核自由切换与导入。'
+             ? 'Android 平台受系统安全策略限制，当前使用随安装包内建的 Mihomo (libmeta.so)；桌面端支持四内核切换、导入与原生配置模式。'
              : '',
        );
 
@@ -102,6 +105,7 @@ class CoreManager {
   String get _stateFilePath => p.join(storageRootDir, stateFileName);
   String get _binDirPath => p.join(storageRootDir, 'bin');
   String get _historyDirPath => p.join(storageRootDir, 'history');
+  String get _runtimeDirPath => p.join(storageRootDir, 'runtime');
 
   /// Computes lowercase 64-hex SHA-256 digest of [filePath].
   static Future<String> computeFileSha256(String filePath) async {
@@ -122,8 +126,10 @@ class CoreManager {
 
     var activeCore = CoreKind.mihomo;
     var channel = CoreChannel.stable;
+    var configMode = CoreConfigMode.unified;
     var versionLocked = false;
     final installed = <CoreKind, CoreBinaryRecord>{};
+    final nativeConfigPaths = <CoreKind, String>{};
     final history = <CoreBinaryRecord>[];
 
     final stateFile = File(_stateFilePath);
@@ -134,7 +140,18 @@ class CoreManager {
           activeCore =
               CoreKind.fromId(raw['activeCore'] as String?) ?? CoreKind.mihomo;
           channel = CoreChannel.fromId(raw['channel'] as String?);
+          configMode = CoreConfigMode.fromId(raw['configMode'] as String?);
           versionLocked = raw['versionLocked'] == true;
+          final rawNative = raw['nativeConfigPaths'];
+          if (rawNative is Map) {
+            for (final entry in rawNative.entries) {
+              final k = CoreKind.fromId(entry.key.toString());
+              final v = entry.value?.toString() ?? '';
+              if (k != null && v.isNotEmpty) {
+                nativeConfigPaths[k] = v;
+              }
+            }
+          }
           final rawInstalled = raw['installed'];
           if (rawInstalled is Map) {
             for (final entry in rawInstalled.entries) {
@@ -207,13 +224,33 @@ class CoreManager {
       activeCore = CoreKind.mihomo;
     }
 
+    // Cold-start consistency: external CLI cores (sing-box / Xray-core) are NOT
+    // auto-spawned by ClashService during cold boot. Never show them as "Active"
+    // when externalRunner is not running; fall back cleanly to built-in Mihomo
+    // while preserving installed binaries, configMode, and nativeConfigPaths.
+    String? coldStartExternalFallbackNote;
+    if (!isAndroid &&
+        !activeCore.isMihomoFamily &&
+        !externalRunner.isRunning) {
+      coldStartExternalFallbackNote =
+          '上次退出前使用了 ${activeCore.displayName}，重启后默认恢复内置 Mihomo；如需继续使用请点击切换启动。';
+      activeCore = CoreKind.mihomo;
+    }
+
+    // Preserve any prior cold-start tamper fallback warning during UI refresh.
+    final preservedStartupError =
+        coldStartExternalFallbackNote ??
+        (_initialized ? _state.lastError : null);
     _state = _state.copyWith(
       activeCore: activeCore,
       channel: channel,
+      configMode: configMode,
       versionLocked: versionLocked,
       installed: Map.unmodifiable(installed),
+      nativeConfigPaths: Map.unmodifiable(nativeConfigPaths),
       history: List.unmodifiable(history),
-      clearLastError: true,
+      lastError: preservedStartupError,
+      clearLastError: preservedStartupError == null,
     );
     _initialized = true;
     await verifyActiveBinaryOrFallback();
@@ -270,9 +307,13 @@ class CoreManager {
     return false;
   }
 
-  /// Resolves the actual executable path ClashService should spawn on desktop.
+  /// Resolves the actual IPC-compatible executable path ClashService should
+  /// spawn on desktop. Non-IPC external CLI cores (`sing-box` / `Xray-core`)
+  /// are managed via [externalRunner] and must never be spawned with ClashService's
+  /// IPC port argument.
   String resolveActiveExecutablePath({required String fallbackBundledPath}) {
     if (isAndroid) return fallbackBundledPath;
+    if (!_state.activeCore.isMihomoFamily) return fallbackBundledPath;
     final rec = _state.activeRecord;
     if (rec != null &&
         rec.filePath.isNotEmpty &&
@@ -301,17 +342,188 @@ class CoreManager {
     await _persist();
   }
 
-  /// Runs real YAML compatibility check against [targetCore].
+  Future<void> setConfigMode(CoreConfigMode mode) async {
+    _state = _state.copyWith(configMode: mode, clearLastError: true);
+    await _persist();
+  }
+
+  Future<void> setNativeConfigPath(CoreKind kind, String configPath) async {
+    final updated = Map<CoreKind, String>.from(_state.nativeConfigPaths);
+    if (configPath.trim().isEmpty) {
+      updated.remove(kind);
+    } else {
+      updated[kind] = configPath.trim();
+    }
+    _state = _state.copyWith(
+      nativeConfigPaths: Map.unmodifiable(updated),
+      clearLastError: true,
+    );
+    await _persist();
+  }
+
+  /// Prepares and writes an executable runtime JSON config for external CLI
+  /// cores (`sing-box` / `Xray-core`) using either unified translation or
+  /// native config mode.
+  Future<({ConfigTranslationResult translation, String? runtimeConfigPath, int listenPort})>
+  prepareExternalRuntimeConfig({
+    required CoreKind targetCore,
+    String? activeProfileYaml,
+    String? nativeJsonContent,
+    int? overridePort,
+  }) async {
+    if (targetCore != CoreKind.singBox && targetCore != CoreKind.xray) {
+      throw UnsupportedError(
+        'prepareExternalRuntimeConfig only supports sing-box and Xray-core.',
+      );
+    }
+
+    late final ConfigTranslationResult translation;
+    var listenPort = overridePort ?? UnifiedConfigAdapter.defaultMixedPort;
+
+    if (_state.configMode == CoreConfigMode.native) {
+      String? rawNative = nativeJsonContent;
+      if (rawNative == null) {
+        final configuredPath = _state.nativeConfigPaths[targetCore];
+        if (configuredPath != null && await File(configuredPath).exists()) {
+          rawNative = await File(configuredPath).readAsString();
+        }
+      }
+      if (rawNative == null || rawNative.trim().isEmpty) {
+        return (
+          translation: ConfigTranslationResult(
+            targetCore: targetCore,
+            configMode: CoreConfigMode.native,
+            success: false,
+            errors: ['原生配置模式下尚未指定 ${targetCore.displayName} 的本地 JSON 配置文件。'],
+          ),
+          runtimeConfigPath: null,
+          listenPort: listenPort,
+        );
+      }
+      translation = UnifiedConfigAdapter.validateNativeJson(
+        targetCore: targetCore,
+        rawJson: rawNative,
+      );
+      if (translation.success && translation.outputContent != null) {
+        try {
+          final decoded = json.decode(translation.outputContent!) as Map<String, dynamic>;
+          final inbounds = decoded['inbounds'] as List?;
+          if (inbounds != null && inbounds.isNotEmpty && inbounds.first is Map) {
+            final first = inbounds.first as Map;
+            listenPort =
+                (first['listen_port'] as num?)?.toInt() ??
+                (first['port'] as num?)?.toInt() ??
+                listenPort;
+          }
+        } catch (_) {}
+      }
+    } else {
+      final yaml = activeProfileYaml ?? '';
+      if (targetCore == CoreKind.singBox) {
+        translation = UnifiedConfigAdapter.translateToSingBox(
+          yaml,
+          overrideMixedPort: overridePort,
+        );
+      } else {
+        translation = UnifiedConfigAdapter.translateToXray(
+          yaml,
+          overrideHttpPort: overridePort,
+        );
+      }
+      if (overridePort == null) {
+        final parsed = UnifiedConfigAdapter.parseClashYaml(yaml);
+        listenPort = parsed.config?.mixedPort ?? listenPort;
+      }
+    }
+
+    if (!translation.success || translation.outputContent == null) {
+      return (
+        translation: translation,
+        runtimeConfigPath: null,
+        listenPort: listenPort,
+      );
+    }
+
+    await Directory(_runtimeDirPath).create(recursive: true);
+    final outPath = p.join(_runtimeDirPath, '${targetCore.id}.json');
+    final tmp = File('$outPath.tmp');
+    await tmp.writeAsString(translation.outputContent!, flush: true);
+    await tmp.rename(outPath);
+    return (
+      translation: translation,
+      runtimeConfigPath: outPath,
+      listenPort: listenPort,
+    );
+  }
+
+  /// Runs real YAML/JSON compatibility check against [targetCore].
   CoreCompatibilityReport checkProfileCompatibility(
-    String yamlContent, {
+    String configContent, {
     CoreKind? targetCore,
+    CoreConfigMode? configMode,
   }) {
     final target = targetCore ?? _state.activeCore;
+    final mode = configMode ?? _state.configMode;
     final report = CoreRegistry.adapterFor(
       target,
-    ).checkConfigCompatibility(yamlContent);
+    ).checkConfigCompatibility(configContent, configMode: mode);
     _state = _state.copyWith(lastCompatibilityReport: report);
     return report;
+  }
+
+  /// Strict pre-flight compatibility check executed BEFORE mutating activeCore
+  /// or stopping the running core. In native mode for sing-box/Xray-core, missing
+  /// path, missing file, empty file, or non-JSON content are rejected immediately.
+  Future<CoreCompatibilityReport?> _runPreFlightCompatibilityCheck({
+    required CoreKind targetCore,
+    String? providedContent,
+  }) async {
+    final adapter = CoreRegistry.adapterFor(targetCore);
+    final isExternalJsonCore =
+        targetCore == CoreKind.singBox || targetCore == CoreKind.xray;
+
+    if (_state.configMode == CoreConfigMode.native && isExternalJsonCore) {
+      String? rawNative = providedContent;
+      if (rawNative == null) {
+        final nativePath = _state.nativeConfigPaths[targetCore];
+        if (nativePath == null || nativePath.trim().isEmpty) {
+          final report = CoreCompatibilityReport(
+            targetCore: targetCore,
+            compatible: false,
+            errors: ['原生配置模式下尚未绑定 ${targetCore.displayName} 的本地 JSON 配置文件。'],
+          );
+          _state = _state.copyWith(lastCompatibilityReport: report);
+          return report;
+        }
+        final file = File(nativePath);
+        if (!await file.exists()) {
+          final report = CoreCompatibilityReport(
+            targetCore: targetCore,
+            compatible: false,
+            errors: ['原生配置文件不存在：$nativePath'],
+          );
+          _state = _state.copyWith(lastCompatibilityReport: report);
+          return report;
+        }
+        rawNative = await file.readAsString();
+      }
+      final report = adapter.checkConfigCompatibility(
+        rawNative,
+        configMode: CoreConfigMode.native,
+      );
+      _state = _state.copyWith(lastCompatibilityReport: report);
+      return report;
+    }
+
+    if (providedContent != null && providedContent.trim().isNotEmpty) {
+      final report = adapter.checkConfigCompatibility(
+        providedContent,
+        configMode: CoreConfigMode.unified,
+      );
+      _state = _state.copyWith(lastCompatibilityReport: report);
+      return report;
+    }
+    return null;
   }
 
   /// Imports and verifies a local desktop core binary (Mihomo or Mihomo Smart),
@@ -463,20 +675,19 @@ class CoreManager {
       );
     }
 
-    CoreCompatibilityReport? compat;
-    if (activeProfileYaml != null && activeProfileYaml.trim().isNotEmpty) {
-      compat = adapter.checkConfigCompatibility(activeProfileYaml);
-      _state = _state.copyWith(lastCompatibilityReport: compat);
-      if (!compat.compatible && !forceIgnoreCompatibilityWarnings) {
-        final msg = '配置兼容性预检未通过：${compat.errors.first}';
-        _state = _state.copyWith(lastError: msg);
-        return CoreSwitchResult(
-          success: false,
-          activeCore: _state.activeCore,
-          message: msg,
-          compatibility: compat,
-        );
-      }
+    final compat = await _runPreFlightCompatibilityCheck(
+      targetCore: targetCore,
+      providedContent: activeProfileYaml,
+    );
+    if (compat != null && !compat.compatible && !forceIgnoreCompatibilityWarnings) {
+      final msg = '配置兼容性预检未通过：${compat.errors.first}';
+      _state = _state.copyWith(lastError: msg);
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: msg,
+        compatibility: compat,
+      );
     }
 
     // Integrity check before switching on desktop.
@@ -605,22 +816,19 @@ class CoreManager {
       );
     }
 
-    CoreCompatibilityReport? compat;
-    if (activeProfileYaml != null && activeProfileYaml.trim().isNotEmpty) {
-      compat = CoreRegistry.adapterFor(
-        target.kind,
-      ).checkConfigCompatibility(activeProfileYaml);
-      _state = _state.copyWith(lastCompatibilityReport: compat);
-      if (!compat.compatible && !forceIgnoreCompatibilityWarnings) {
-        final msg = '回滚目标配置兼容性预检未通过：${compat.errors.first}';
-        _state = _state.copyWith(lastError: msg);
-        return CoreSwitchResult(
-          success: false,
-          activeCore: _state.activeCore,
-          message: msg,
-          compatibility: compat,
-        );
-      }
+    final compat = await _runPreFlightCompatibilityCheck(
+      targetCore: target.kind,
+      providedContent: activeProfileYaml,
+    );
+    if (compat != null && !compat.compatible && !forceIgnoreCompatibilityWarnings) {
+      final msg = '回滚目标配置兼容性预检未通过：${compat.errors.first}';
+      _state = _state.copyWith(lastError: msg);
+      return CoreSwitchResult(
+        success: false,
+        activeCore: _state.activeCore,
+        message: msg,
+        compatibility: compat,
+      );
     }
 
     // Snapshot full prior state before tentative switch (do NOT mutate history yet).
@@ -860,10 +1068,15 @@ class CoreManager {
     final payload = {
       'activeCore': _state.activeCore.id,
       'channel': _state.channel.id,
+      'configMode': _state.configMode.id,
       'versionLocked': _state.versionLocked,
       'installed': {
         for (final entry in _state.installed.entries)
           entry.key.id: entry.value.toJson(),
+      },
+      'nativeConfigPaths': {
+        for (final entry in _state.nativeConfigPaths.entries)
+          entry.key.id: entry.value,
       },
       'history': [for (final rec in _state.history) rec.toJson()],
     };

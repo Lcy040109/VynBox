@@ -701,7 +701,16 @@ class MessageLookup extends MessageLookupByLibrary {
       "Profile Compatibility Check",
     ),
     "coreCheckCompatibilityDesc": MessageLookupByLibrary.simpleMessage(
-      "Inspect active profile for Smart or removed Relay groups",
+      "Check active profile compatibility & translation across all 4 cores",
+    ),
+    "coreConfigMode": MessageLookupByLibrary.simpleMessage(
+      "Multi-Core Config Mode",
+    ),
+    "coreConfigModeNative": MessageLookupByLibrary.simpleMessage(
+      "Native Core Config",
+    ),
+    "coreConfigModeUnified": MessageLookupByLibrary.simpleMessage(
+      "Unified Auto-Translation",
     ),
     "coreConnected": MessageLookupByLibrary.simpleMessage("Подключено"),
     "coreControlSection": MessageLookupByLibrary.simpleMessage(
@@ -712,7 +721,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Default Built-in",
     ),
     "coreDualSection": MessageLookupByLibrary.simpleMessage(
-      "Supported Cores (Dual-Core)",
+      "Supported Cores (Multi-Core)",
     ),
     "coreExperimentalBadge": MessageLookupByLibrary.simpleMessage(
       "Experimental (Not Integrated)",
@@ -726,11 +735,17 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreImportBinaryDesc": MessageLookupByLibrary.simpleMessage(
       "Verify SHA-256 and archive previous binary for rollback",
     ),
+    "coreImportNativeConfig": MessageLookupByLibrary.simpleMessage(
+      "Attach Native Config (JSON)",
+    ),
+    "coreImportNativeConfigDesc": MessageLookupByLibrary.simpleMessage(
+      "Load and validate native JSON directly for sing-box / Xray-core",
+    ),
     "coreInfo": MessageLookupByLibrary.simpleMessage("Информация о ядре"),
     "coreInstalled": MessageLookupByLibrary.simpleMessage("Ready"),
     "coreManagement": MessageLookupByLibrary.simpleMessage("Core Management"),
     "coreManagementDesc": MessageLookupByLibrary.simpleMessage(
-      "Manage Mihomo / Mihomo Smart switching, lock & rollback",
+      "Manage Mihomo / Mihomo Smart / sing-box / Xray-core switching & config mode",
     ),
     "coreMountNosuid": MessageLookupByLibrary.simpleMessage(
       "Ядро находится на файловой системе, смонтированной с nosuid, поэтому file capabilities и setuid не действуют",
@@ -741,6 +756,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreNotInstalled": MessageLookupByLibrary.simpleMessage(
       "Binary not imported",
     ),
+    "coreOptionalBadge": MessageLookupByLibrary.simpleMessage("Optional Core"),
     "corePlannedBadge": MessageLookupByLibrary.simpleMessage("Planned"),
     "coreResetDefault": MessageLookupByLibrary.simpleMessage(
       "Restore Built-in Mihomo",

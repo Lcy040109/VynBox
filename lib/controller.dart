@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive_io.dart';
 import 'package:bett_box/clash/clash.dart';
+import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/helper/helper.dart';
 
@@ -272,6 +273,12 @@ class AppController {
   }
 
   Future<void> _fastStart() async {
+    // Stop any running external CLI core (sing-box / Xray-core) before starting
+    // Mihomo so ports/TUN never contend between engines.
+    final coreMgr = CoreManager.maybeInstance;
+    if (coreMgr != null && coreMgr.externalRunner.isRunning) {
+      await coreMgr.externalRunner.stop();
+    }
     final currentProfile = _ref.read(currentProfileProvider);
     if (currentProfile == null) {
       commonPrint.warn('Start skipped, no profile selected');
@@ -1833,6 +1840,7 @@ class AppController {
       if (proxy != null) {
         await proxy!.stopProxy();
       }
+      await CoreManager.maybeInstance?.externalRunner.stop();
       await clashCore.shutdown();
       if (clashService != null) {
         await clashService!.destroy();

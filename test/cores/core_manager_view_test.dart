@@ -73,10 +73,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // Active Core & Dual Core sections visible
+      // Active Core & Multi-Core sections visible
       expect(find.text('Active Core'), findsOneWidget);
-      expect(find.text('Supported Cores (Dual-Core)'), findsOneWidget);
+      expect(find.text('Supported Cores (Multi-Core)'), findsOneWidget);
       expect(find.textContaining('Mihomo Smart'), findsWidgets);
+      expect(find.textContaining('sing-box'), findsWidgets);
+      expect(find.textContaining('Xray-core'), findsWidgets);
 
       // Scroll cleanly to Version Lock switch and toggle interactively
       final scrollable = find.byType(Scrollable).first;
@@ -96,15 +98,22 @@ void main() {
       expect(container.read(coreManagerProvider).versionLocked, isTrue);
       expect(tester.widget<Switch>(lockSwitch).value, isTrue);
 
-      // Scroll further to verify upcoming cores appear honestly (read-only)
+      // Verify Multi-Core Config Mode option is visible
+      await tester.scrollUntilVisible(
+        find.text('Multi-Core Config Mode'),
+        120,
+        scrollable: scrollable,
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Unified Auto-Translation'), findsOneWidget);
+
+      // Scroll further to verify Concord appears honestly in experimental read-only section
       await tester.scrollUntilVisible(
         find.textContaining('Concord'),
         150,
         scrollable: scrollable,
       );
       await tester.pumpAndSettle();
-      expect(find.textContaining('sing-box'), findsWidgets);
-      expect(find.textContaining('Xray-core'), findsWidgets);
       expect(find.textContaining('Concord'), findsWidgets);
     },
   );

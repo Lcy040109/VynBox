@@ -1532,9 +1532,9 @@
   "actionStyleGroup": "Grouped",
   "actionStyleCapsule": "Capsule",
   "coreManagement": "Core Management",
-  "coreManagementDesc": "Manage Mihomo / Mihomo Smart switching, lock & rollback",
+  "coreManagementDesc": "Manage Mihomo / Mihomo Smart / sing-box / Xray-core switching & config mode",
   "coreActiveSection": "Active Core",
-  "coreDualSection": "Supported Cores (Dual-Core)",
+  "coreDualSection": "Supported Cores (Multi-Core)",
   "coreControlSection": "Version Control & Safety",
   "coreHistorySection": "History & Rollback",
   "coreUpcomingSection": "Multi-Core Capability Matrix (Planned)",
@@ -1544,7 +1544,7 @@
   "coreChannelStable": "Stable",
   "coreChannelBeta": "Beta",
   "coreCheckCompatibility": "Profile Compatibility Check",
-  "coreCheckCompatibilityDesc": "Inspect active profile for Smart or removed Relay groups",
+  "coreCheckCompatibilityDesc": "Check active profile compatibility & translation across all 4 cores",
   "coreImportBinary": "Import Local Core Binary",
   "coreImportBinaryDesc": "Verify SHA-256 and archive previous binary for rollback",
   "coreResetDefault": "Restore Built-in Mihomo",
@@ -1558,5 +1558,11 @@
   "coreExperimentalBadge": "Experimental (Not Integrated)",
   "coreNotInstalled": "Binary not imported",
   "coreInstalled": "Ready",
-  "coreCurrentInUse": "Active"
+  "coreCurrentInUse": "Active",
+  "coreConfigMode": "Multi-Core Config Mode",
+  "coreConfigModeUnified": "Unified Auto-Translation",
+  "coreConfigModeNative": "Native Core Config",
+  "coreImportNativeConfig": "Attach Native Config (JSON)",
+  "coreImportNativeConfigDesc": "Load and validate native JSON directly for sing-box / Xray-core",
+  "coreOptionalBadge": "Optional Core"
 }

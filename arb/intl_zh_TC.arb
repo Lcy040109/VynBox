@@ -1533,9 +1533,9 @@
   "actionStyleGroup": "分組",
   "actionStyleCapsule": "膠囊",
   "coreManagement": "核心管理中心",
-  "coreManagementDesc": "管理 Mihomo / Mihomo Smart 雙核心切換、鎖定與回滾",
+  "coreManagementDesc": "管理 Mihomo / Mihomo Smart / sing-box / Xray-core 多核心切換與設定模式",
   "coreActiveSection": "目前運行核心",
-  "coreDualSection": "已支援核心（雙核心）",
+  "coreDualSection": "已支援核心（四核心）",
   "coreControlSection": "版本控制與安全防護",
   "coreHistorySection": "歷史版本與回滾",
   "coreUpcomingSection": "多核心能力矩陣（規劃中）",
@@ -1545,7 +1545,7 @@
   "coreChannelStable": "穩定版",
   "coreChannelBeta": "測試版",
   "coreCheckCompatibility": "設定相容性預檢",
-  "coreCheckCompatibilityDesc": "檢查目前設定是否包含 Smart 或已移除的 Relay 策略組",
+  "coreCheckCompatibilityDesc": "檢查目前設定在 Mihomo / Smart / sing-box / Xray-core 下的相容性與轉換結果",
   "coreImportBinary": "匯入本機核心執行檔",
   "coreImportBinaryDesc": "匯入並校驗 SHA-256，舊版本自動備份以便回滾",
   "coreResetDefault": "恢復預設內建 Mihomo",
@@ -1559,5 +1559,11 @@
   "coreExperimentalBadge": "實驗性核心（未整合）",
   "coreNotInstalled": "未匯入本機執行檔",
   "coreInstalled": "已就緒",
-  "coreCurrentInUse": "目前使用中"
+  "coreCurrentInUse": "目前使用中",
+  "coreConfigMode": "多核心設定模式",
+  "coreConfigModeUnified": "統一設定自動轉換",
+  "coreConfigModeNative": "核心原生設定模式",
+  "coreImportNativeConfig": "綁定原生設定檔 (JSON)",
+  "coreImportNativeConfigDesc": "原生設定模式下直接載入並校驗 sing-box / Xray-core 原生 JSON",
+  "coreOptionalBadge": "可選獨立核心"
 }
