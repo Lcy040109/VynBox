@@ -417,6 +417,14 @@ class _StaticIspViewState extends ConsumerState<StaticIspView> {
   }
 
   Future<void> _injectToProfile(StaticIspEntry entry) async {
+    final coreState = ref.read(coreManagerProvider);
+    if (!coreState.activeCore.isMihomoFamily &&
+        coreState.configMode == CoreConfigMode.native) {
+      globalState.showNotifier(
+        '当前 ${coreState.activeCore.displayName} 处于原生 JSON 模式，请切换至统一模式或 Mihomo/Smart 后再写入 YAML 落地节点。',
+      );
+      return;
+    }
     final (path, yaml) = await _readCurrentProfileFile(ref);
     if (path == null || yaml == null) {
       globalState.showNotifier('请先导入并选中一份有效订阅配置后再导入落地节点。');

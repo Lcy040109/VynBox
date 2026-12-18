@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"errors"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -164,8 +165,10 @@ func validateDevicePolicies(policies []DevicePolicy) ([]DevicePolicy, error) {
 			return nil, errors.New("invalid device policy for " + mac)
 		}
 		ip := strings.TrimSpace(p.IP)
-		if strings.EqualFold(pol, "reject") && (ip == "127.0.0.1" || ip == "::1") {
-			return nil, errors.New("cannot block loopback management address")
+		if strings.EqualFold(pol, "reject") {
+			if parsed := net.ParseIP(ip); parsed != nil && parsed.IsLoopback() {
+				return nil, errors.New("cannot block loopback management address")
+			}
 		}
 		out = append(out, DevicePolicy{
 			MAC:    mac,
@@ -277,6 +280,15 @@ func DetectChainCycle(rules []RouterChainRule) []string {
 
 func validateRouterChains(rules []RouterChainRule) ([]RouterChainRule, error) {
 	out := make([]RouterChainRule, 0, len(rules))
+	seenLanding := map[string]bool{}
+	seenEdges := map[string]string{}
+	addEdge := func(from, to string) error {
+		if prev, ok := seenEdges[from]; ok && prev != to {
+			return errors.New("conflicting next hop for node: " + from)
+		}
+		seenEdges[from] = to
+		return nil
+	}
 	for _, r := range rules {
 		landing := strings.TrimSpace(r.Landing)
 		relay := strings.TrimSpace(r.Relay)
@@ -286,6 +298,24 @@ func validateRouterChains(rules []RouterChainRule) ([]RouterChainRule, error) {
 		}
 		if landing == front || landing == relay || (relay != "" && relay == front) {
 			return nil, errors.New("self-loop or duplicate hop in chain rule")
+		}
+		if seenLanding[landing] {
+			return nil, errors.New("duplicate chain rule for landing node: " + landing)
+		}
+		seenLanding[landing] = true
+		if relay != "" {
+			if err := addEdge(landing, relay); err != nil {
+				return nil, err
+			}
+			if front != "" {
+				if err := addEdge(relay, front); err != nil {
+					return nil, err
+				}
+			}
+		} else if front != "" {
+			if err := addEdge(landing, front); err != nil {
+				return nil, err
+			}
 		}
 		out = append(out, RouterChainRule{Landing: landing, Relay: relay, Front: front})
 	}

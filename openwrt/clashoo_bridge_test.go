@@ -67,7 +67,16 @@ func TestClashOOBridgeAndPoliciesAPI(t *testing.T) {
 		t.Fatalf("expected 200 on valid device policy, got %d: %s", recGoodDev.Code, recGoodDev.Body.String())
 	}
 
-	// 4) Router chain rules reject indirect cycle and persist acyclic chain
+	// 4) Router chain rules reject indirect cycle, duplicate landing bypass, and loopback reject
+	loopbackDev := bytes.NewBufferString(`{"policies":[{"mac":"11:22:33:44:55:66","ip":"127.0.0.2","policy":"reject"}]}`)
+	reqLoop := httptest.NewRequest(http.MethodPut, "/api/device-policies", loopbackDev)
+	reqLoop.Header.Set("Authorization", "Bearer secret-token")
+	recLoop := httptest.NewRecorder()
+	h.ServeHTTP(recLoop, reqLoop)
+	if recLoop.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on 127.0.0.2 loopback reject, got %d", recLoop.Code)
+	}
+
 	cyclicBody := bytes.NewBufferString(`{"chains":[{"landing":"A","front":"B"},{"landing":"B","front":"A"}]}`)
 	reqCycle := httptest.NewRequest(http.MethodPut, "/api/chains", cyclicBody)
 	reqCycle.Header.Set("Authorization", "Bearer secret-token")
@@ -75,6 +84,15 @@ func TestClashOOBridgeAndPoliciesAPI(t *testing.T) {
 	h.ServeHTTP(recCycle, reqCycle)
 	if recCycle.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 on cyclic chain, got %d", recCycle.Code)
+	}
+
+	bypassBody := bytes.NewBufferString(`{"chains":[{"landing":"A","front":"B"},{"landing":"B","front":"A"},{"landing":"A","front":"C"}]}`)
+	reqBypass := httptest.NewRequest(http.MethodPut, "/api/chains", bypassBody)
+	reqBypass.Header.Set("Authorization", "Bearer secret-token")
+	recBypass := httptest.NewRecorder()
+	h.ServeHTTP(recBypass, reqBypass)
+	if recBypass.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 on duplicate landing cycle bypass, got %d", recBypass.Code)
 	}
 
 	validChain := bytes.NewBufferString(`{"chains":[{"landing":"US-ISP","relay":"SG-Relay","front":"HK-Front"}]}`)
