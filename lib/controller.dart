@@ -340,6 +340,13 @@ class AppController {
       if (setupResult != true) return;
     }
 
+    if (system.isAndroid) {
+      final ready = await _ref
+          .read(coreManagerProvider.notifier)
+          .ensureAndroidBackendReady();
+      if (!ready) return;
+    }
+
     await globalState.handleStart([updateRunTime, updateTraffic]);
 
     _scheduleCheckIpRefresh();
@@ -2724,6 +2731,33 @@ class AppController {
         );
         toProfiles();
       }
+    } finally {
+      _ref.read(loadingProvider.notifier).value = false;
+    }
+  }
+
+  Future<void> addProfileFromContent(
+    String content, {
+    String? label,
+  }) async {
+    _ref.read(loadingProvider.notifier).value = true;
+    try {
+      final profile = await Profile.normal(
+        label: label ?? '导入配置',
+      ).saveFileWithString(content);
+      if (globalState.navigatorKey.currentState?.canPop() ?? false) {
+        globalState.navigatorKey.currentState?.popUntil(
+          (route) => route.isFirst,
+        );
+      }
+      toProfiles();
+      await addProfile(profile);
+    } on Object catch (e) {
+      await globalState.showMessage(
+        title: appLocalizations.add,
+        message: TextSpan(text: e.formatError),
+        cancelable: false,
+      );
     } finally {
       _ref.read(loadingProvider.notifier).value = false;
     }

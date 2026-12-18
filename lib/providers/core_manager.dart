@@ -66,15 +66,36 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       if (mgr.state.versionLocked || !state.installed.containsKey(target)) {
         throw const FormatException('版本已锁定或 APK 未提供此内核。');
       }
+      final isRunning =
+          globalState.isStart || ref.read(runTimeProvider.notifier).isStart;
       final native =
           !target.isMihomoFamily &&
           mgr.state.configMode == CoreConfigMode.native;
       final path = mgr.state.nativeConfigPaths[target];
-      if (native && path == null) throw const FormatException('请先绑定原生 JSON。');
+      final hasNativeFile = path != null && await File(path).exists();
+      if (native && !hasNativeFile) {
+        if (!isRunning) {
+          state = await PackagedCore.sync(mgr.state, target: target, source: '');
+          return CoreSwitchResult(
+            success: true,
+            activeCore: state.activeCore,
+            message: '已预设 ${target.displayName}；绑定原生 JSON 或切换为统一配置模式后启动 VPN 将自动生效。',
+          );
+        }
+        throw const FormatException('请先绑定原生 JSON。');
+      }
       final source = native
           ? await File(path!).readAsString()
           : await _readActiveProfileYaml();
       if (target != CoreKind.mihomo && (source == null || source.isEmpty)) {
+        if (!isRunning) {
+          state = await PackagedCore.sync(mgr.state, target: target, source: '');
+          return CoreSwitchResult(
+            success: true,
+            activeCore: state.activeCore,
+            message: '已预设 ${target.displayName}；导入并选中配置后启动 VPN 时将自动校验并应用。',
+          );
+        }
         throw const FormatException('请先选择有效配置。');
       }
       final config = target == CoreKind.mihomo
@@ -101,6 +122,49 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         activeCore: state.activeCore,
         message: e is FormatException ? e.message : '切换未完成，请检查配置、内核及 VPN 状态。',
       );
+    }
+  }
+
+  /// Ensures Android's packaged non-default backend has an up-to-date, validated
+  /// config snapshot right before starting VPN (supports pre-selecting a core
+  /// before importing a profile, as well as switching/updating profiles later).
+  Future<bool> ensureAndroidBackendReady() async {
+    if (!system.isAndroid) return true;
+    final mgr = await _ensureManager();
+    await _sync(mgr);
+    final target = state.activeCore;
+    if (target == CoreKind.mihomo) return true;
+    try {
+      if (!state.installed.containsKey(target)) {
+        throw const FormatException('当前所选内核不可用，请在内核管理中心重新选择。');
+      }
+      final native =
+          !target.isMihomoFamily &&
+          mgr.state.configMode == CoreConfigMode.native;
+      final path = mgr.state.nativeConfigPaths[target];
+      if (native && (path == null || !await File(path).exists())) {
+        throw FormatException('原生配置模式下尚未绑定 ${target.displayName} 的本地 JSON 文件。');
+      }
+      final source = native
+          ? await File(path!).readAsString()
+          : await _readActiveProfileYaml();
+      if (source == null || source.isEmpty) {
+        throw const FormatException('请先导入并选中有效配置后再启动代理。');
+      }
+      final config = PackagedCore.prepare(target, source, mgr.state.configMode);
+      state = await PackagedCore.sync(
+        mgr.state,
+        target: target,
+        source: config,
+      );
+      return true;
+    } catch (e) {
+      final msg = e is FormatException
+          ? e.message
+          : '${target.displayName} 配置校验失败，请检查订阅或在内核管理中心切换内核。';
+      globalState.showNotifier(msg);
+      await _sync(mgr);
+      return false;
     }
   }
 

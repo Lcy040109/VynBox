@@ -223,14 +223,30 @@ object PackagedBackend {
         if (!external) { check(Core.setBackend(0,"")); return }
         if (healthy()) return
         check(Core.setBackend(-1,""))
-        val plan = prepare(selected, File(dir,"selected.json").readText())
+        val selectedFile = File(dir, "selected.json")
+        check(selectedFile.isFile && selectedFile.length() > 0) { "Missing prepared backend config" }
+        val plan = prepare(selected, selectedFile.readText())
         try { launch(plan) } catch (e: Exception) { stop(); throw e }
     }
 
     // Only the VPN owner may call this. Rollback uses the original working plan.
     @Synchronized fun select(kind: String, source: String, running: Boolean, rebind: () -> Unit) {
-        val next = if (kind == DEFAULT) null else prepare(kind, source)
         check(running == (com.appshub.bettbox.GlobalState.currentRunState == com.appshub.bettbox.RunState.START))
+        if (kind != DEFAULT && !running && source.isEmpty()) {
+            // Allow pre-selecting a verified core while VPN is stopped and no profile is chosen yet.
+            executable(kind)
+            check(Core.setBackend(-1, ""))
+            stop()
+            File(dir, "selected.json").delete()
+            selected = kind
+            check(prefs.edit().putString("kind", kind).commit())
+            recoveryFailed = false
+            return
+        }
+        val next = if (kind == DEFAULT) null else {
+            check(source.isNotEmpty()) { "Config required" }
+            prepare(kind, source)
+        }
         val old = selected
         val previous = current
         val changedOwner = (old == DEFAULT) != (kind == DEFAULT)
