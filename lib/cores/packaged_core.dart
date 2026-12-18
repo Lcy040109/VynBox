@@ -130,6 +130,8 @@ class PackagedCore {
         sanitized[entry.key] = entry.value;
       }
       sanitized['allow-lan'] = false;
+      sanitized['geodata-mode'] = false;
+      sanitized['geo-auto-update'] = false;
       return jsonEncode(sanitized);
     }
     if (mode == CoreConfigMode.native) {

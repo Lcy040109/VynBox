@@ -518,4 +518,38 @@ rules:
     expect(UnifiedConfigAdapter.translateToSingBox(pinnedNode).success, isFalse);
     expect(UnifiedConfigAdapter.translateToXray(pinnedNode).success, isFalse);
   });
+
+  test('Smart preparation forces geodata-mode false so bundled geoip.metadb loads offline', () async {
+    const geoYaml = '''
+geodata-mode: true
+geo-auto-update: true
+proxies:
+  - {name: A, type: http, server: 127.0.0.1, port: 8080}
+rules:
+  - GEOIP,CN,DIRECT
+  - GEOIP,LAN,DIRECT
+  - MATCH,A
+''';
+    final prepared = PackagedCore.prepare(
+      CoreKind.mihomoSmart,
+      geoYaml,
+      CoreConfigMode.unified,
+    );
+    final map = jsonDecode(prepared) as Map<String, dynamic>;
+    expect(map['geodata-mode'], isFalse);
+    expect(map['geo-auto-update'], isFalse);
+    final mmdb = File(r'D:\VynBox\assets\data\geoip.metadb');
+    if (smartExe.existsSync() && mmdb.existsSync()) {
+      final dir = await Directory.systemTemp.createTemp('phase4_smart_geo');
+      addTearDown(() => dir.delete(recursive: true));
+      await mmdb.copy('${dir.path}/geoip.metadb');
+      final f = File('${dir.path}/smart.json');
+      await f.writeAsString(prepared);
+      final sw = Stopwatch()..start();
+      final r = await Process.run(smartExe.path, ['-t', '-d', dir.path, '-f', f.path]);
+      sw.stop();
+      expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+      expect(sw.elapsedMilliseconds, lessThan(5000));
+    }
+  });
 }
