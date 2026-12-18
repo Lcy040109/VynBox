@@ -3019,6 +3019,25 @@ class MessageLookup extends MessageLookupByLibrary {
     "vpnTip": MessageLookupByLibrary.simpleMessage(
       "Restart VPN to apply changes",
     ),
+    "vynboxThemeApplied": MessageLookupByLibrary.simpleMessage("Theme applied"),
+    "vynboxThemeExport": MessageLookupByLibrary.simpleMessage(
+      "Export Theme JSON (vynbox.theme.v1)",
+    ),
+    "vynboxThemeExportDesc": MessageLookupByLibrary.simpleMessage(
+      "Copy portable visual theme JSON for Android, Windows & OpenWrt (no credentials)",
+    ),
+    "vynboxThemeExported": MessageLookupByLibrary.simpleMessage(
+      "Theme JSON copied to clipboard",
+    ),
+    "vynboxThemeImport": MessageLookupByLibrary.simpleMessage(
+      "Import Theme JSON",
+    ),
+    "vynboxThemeImportDesc": MessageLookupByLibrary.simpleMessage(
+      "Validate & apply a vynbox.theme.v1 theme safely",
+    ),
+    "vynboxThemePresets": MessageLookupByLibrary.simpleMessage(
+      "VynBox Presets & Cross-Platform Themes",
+    ),
     "wakelock": MessageLookupByLibrary.simpleMessage("Wakelock"),
     "wakelockDescription": MessageLookupByLibrary.simpleMessage(
       "Keeps the screen on and app active in the background without requiring special CPU wakelock permissions.",

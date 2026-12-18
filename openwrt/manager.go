@@ -18,10 +18,23 @@ import (
 type CoreType string
 
 const (
-	CoreMihomo  CoreType = "mihomo"
-	CoreSingBox CoreType = "sing-box"
-	CoreXray    CoreType = "xray"
+	CoreMihomo      CoreType = "mihomo"
+	CoreMihomoSmart CoreType = "mihomo-smart"
+	CoreSingBox     CoreType = "sing-box"
+	CoreXray        CoreType = "xray"
+	CoreConcord     CoreType = "concord"
 )
+
+type CoreInventoryItem struct {
+	ID         CoreType `json:"id"`
+	Name       string   `json:"name"`
+	License    string   `json:"license"`
+	Selectable bool     `json:"selectable"`
+	Installed  bool     `json:"installed"`
+	Active     bool     `json:"active"`
+	BinaryPath string   `json:"binary_path"`
+	SHA256     string   `json:"sha256,omitempty"`
+}
 
 type CoreSpec struct {
 	Type       CoreType `json:"type"`
@@ -61,7 +74,7 @@ func NewManager(spec CoreSpec) *Manager {
 
 func CoreArgs(coreType CoreType, configPath, workDir string) ([]string, error) {
 	switch coreType {
-	case CoreMihomo:
+	case CoreMihomo, CoreMihomoSmart:
 		return []string{"-d", workDir, "-f", configPath}, nil
 	case CoreSingBox:
 		return []string{"run", "-c", configPath}, nil
@@ -70,6 +83,90 @@ func CoreArgs(coreType CoreType, configPath, workDir string) ([]string, error) {
 	default:
 		return nil, fmt.Errorf("unsupported core type: %s", coreType)
 	}
+}
+
+func DefaultBinaryPath(coreType CoreType) string {
+	switch coreType {
+	case CoreMihomo:
+		return "/usr/bin/mihomo"
+	case CoreMihomoSmart:
+		return "/usr/bin/mihomo-smart"
+	case CoreSingBox:
+		return "/usr/bin/sing-box"
+	case CoreXray:
+		return "/usr/bin/xray"
+	default:
+		return ""
+	}
+}
+
+func (m *Manager) ListCores() []CoreInventoryItem {
+	m.mu.Lock()
+	active := m.spec.Type
+	activeBin := m.spec.BinaryPath
+	m.mu.Unlock()
+
+	defs := []struct {
+		id         CoreType
+		name       string
+		license    string
+		selectable bool
+	}{
+		{CoreMihomo, "Mihomo", "GPL-3.0", true},
+		{CoreMihomoSmart, "Mihomo Smart", "GPL-3.0", true},
+		{CoreSingBox, "sing-box", "GPL-3.0-or-later", true},
+		{CoreXray, "Xray-core", "MPL-2.0", true},
+		{CoreConcord, "Concord", "GPL-3.0-or-later", false},
+	}
+
+	out := make([]CoreInventoryItem, 0, len(defs))
+	for _, d := range defs {
+		bin := DefaultBinaryPath(d.id)
+		if d.id == active && activeBin != "" {
+			bin = activeBin
+		}
+		item := CoreInventoryItem{
+			ID:         d.id,
+			Name:       d.name,
+			License:    d.license,
+			Selectable: d.selectable,
+			Active:     d.id == active,
+			BinaryPath: bin,
+		}
+		if bin != "" {
+			if st, err := os.Stat(bin); err == nil && !st.IsDir() {
+				item.Installed = true
+				if h, err := FileSHA256(bin); err == nil {
+					item.SHA256 = h
+				}
+			}
+		}
+		out = append(out, item)
+	}
+	return out
+}
+
+func (m *Manager) SelectCore(target CoreType) error {
+	if target == CoreConcord {
+		return errors.New("concord is experimental and read-only until phase 6")
+	}
+	bin := DefaultBinaryPath(target)
+	if bin == "" {
+		return fmt.Errorf("unsupported core type: %s", target)
+	}
+	if _, err := os.Stat(bin); err != nil {
+		return fmt.Errorf("core binary not installed: %s", bin)
+	}
+	if err := m.Stop(); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	m.spec.Type = target
+	m.spec.BinaryPath = bin
+	m.lastError = ""
+	m.mu.Unlock()
+	m.appendLog(fmt.Sprintf("selected core %s (%s)", target, bin))
+	return nil
 }
 
 func FileSHA256(path string) (string, error) {
@@ -153,7 +250,7 @@ func ValidateConfigText(coreType CoreType, content string) error {
 		if !strings.HasPrefix(trimmed, "{") || !strings.HasSuffix(trimmed, "}") {
 			return fmt.Errorf("%s requires valid JSON object config", coreType)
 		}
-	case CoreMihomo:
+	case CoreMihomo, CoreMihomoSmart:
 		if !strings.Contains(trimmed, ":") {
 			return errors.New("mihomo requires valid YAML key-value config")
 		}

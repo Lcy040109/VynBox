@@ -6,6 +6,7 @@ import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/providers/config.dart';
 import 'package:bett_box/state.dart';
+import 'package:bett_box/views/vynbox_theme_presets_section.dart';
 import 'package:bett_box/views/wallpaper.dart';
 import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,6 +64,7 @@ class ThemeView extends ConsumerWidget {
         items: [const _ActionStyleItem()],
       ),
       const SizedBox(child: _PrimaryColorItem()),
+      const VynBoxThemePresetsSection(),
       if (toggleItems.isNotEmpty) ...generateSection(items: toggleItems),
     ];
     return generateListView(items);

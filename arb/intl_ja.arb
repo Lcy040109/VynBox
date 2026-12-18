@@ -1580,5 +1580,12 @@
   "coreMatrixStatusUnsupported": "非対応",
   "coreMatrixStatusExperimental": "実験的",
   "coreMatrixTapRowHint": "各項目をタップして5つのコアの詳細を表示",
-  "coreMatrixHonestBoundary": "透明性に関する注記：上流コアのネイティブ対応、VynBox自動変換の対応範囲、および実機検証待ち項目を明確に区別しています。"
+  "coreMatrixHonestBoundary": "透明性に関する注記：上流コアのネイティブ対応、VynBox自動変換の対応範囲、および実機検証待ち項目を明確に区別しています。",
+  "vynboxThemePresets": "VynBox 公式プリセットとテーマ共有",
+  "vynboxThemeExport": "テーマ JSON を書き出し (vynbox.theme.v1)",
+  "vynboxThemeExportDesc": "Android / Windows / OpenWrt 間で共有できるテーマ設定をコピー（認証情報なし）",
+  "vynboxThemeImport": "テーマ JSON を読み込み",
+  "vynboxThemeImportDesc": "vynbox.theme.v1 テーマを安全に検証して適用",
+  "vynboxThemeApplied": "テーマを適用しました",
+  "vynboxThemeExported": "テーマ JSON をクリップボードにコピーしました"
 }

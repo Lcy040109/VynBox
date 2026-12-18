@@ -94,6 +94,37 @@ func buildHandler(mgr *Manager, authToken string) http.Handler {
 		writeJSON(w, http.StatusOK, mgr.Status())
 	}))
 
+	mux.HandleFunc("/api/system", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, CollectSystemMetrics())
+	}))
+
+	mux.HandleFunc("/api/cores", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{"cores": mgr.ListCores()})
+	}))
+
+	mux.HandleFunc("/api/cores/select", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		var body struct {
+			Core string `json:"core"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
+			return
+		}
+		if err := mgr.SelectCore(CoreType(strings.TrimSpace(body.Core))); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, mgr.Status())
+	}))
+
+	mux.HandleFunc("/api/devices", requireAuth(func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, CollectLanDevices())
+	}))
+
 	mux.HandleFunc("/api/logs", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"logs": mgr.Logs()})
 	}))

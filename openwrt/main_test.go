@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -145,5 +146,71 @@ func TestWebUIAssetsSecurityAndZeroCDN(t *testing.T) {
 	h.ServeHTTP(recTrav, httptest.NewRequest(http.MethodGet, "/assets/../main.go", nil))
 	if recTrav.Code == http.StatusOK {
 		t.Fatalf("GET /assets/../main.go must not succeed, got 200")
+	}
+}
+
+func TestSystemCoresDevicesAndLuciMetadata(t *testing.T) {
+	// Pure Linux parsers
+	total, avail := ParseLinuxMeminfo("MemTotal:       512000 kB\nMemFree:        100000 kB\nMemAvailable:   320000 kB\n")
+	if total != 512000 || avail != 320000 {
+		t.Fatalf("unexpected meminfo parse: total=%d avail=%d", total, avail)
+	}
+	leases := ParseDHCPLeases("1799999999 aa:bb:cc:dd:ee:ff 192.168.1.20 phone *\n1799999999 11:22:33:44:55:66 192.168.1.21 * *\n")
+	if leases["aa:bb:cc:dd:ee:ff"] != "phone" || leases["11:22:33:44:55:66"] != "" {
+		t.Fatalf("unexpected dhcp leases parse: %#v", leases)
+	}
+	arp := "IP address       HW type     Flags       HW address            Mask     Device\n" +
+		"192.168.1.20     0x1         0x2         aa:bb:cc:dd:ee:ff     *        br-lan\n" +
+		"192.168.1.99     0x1         0x0         00:00:00:00:00:00     *        br-lan\n"
+	devs := ParseLinuxARP(arp, leases)
+	if len(devs) != 1 || devs[0].Hostname != "phone" || !devs[0].Online || devs[0].Iface != "br-lan" {
+		t.Fatalf("unexpected arp parse: %#v", devs)
+	}
+
+	// API endpoints require auth and reject Concord / missing core selection
+	mgr := NewManager(CoreSpec{Type: CoreMihomo})
+	h := buildHandler(mgr, "tok-99")
+
+	for _, ep := range []string{"/api/system", "/api/cores", "/api/devices"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, ep, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("GET %s without token want 401, got %d", ep, rec.Code)
+		}
+		req := httptest.NewRequest(http.MethodGet, ep, nil)
+		req.Header.Set("Authorization", "Bearer tok-99")
+		rec2 := httptest.NewRecorder()
+		h.ServeHTTP(rec2, req)
+		if rec2.Code != http.StatusOK {
+			t.Fatalf("GET %s with token want 200, got %d", ep, rec2.Code)
+		}
+	}
+
+	// Selecting Concord must always fail (read-only Phase 6)
+	p, _ := json.Marshal(map[string]string{"core": "concord"})
+	req := httptest.NewRequest(http.MethodPost, "/api/cores/select", bytes.NewReader(p))
+	req.Header.Set("Authorization", "Bearer tok-99")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("selecting concord want 400, got %d", rec.Code)
+	}
+
+	// Verify luci-app-vynbox JSON descriptors parse cleanly and stay least-privilege
+	for _, rel := range []string{
+		filepath.Join("luci-app-vynbox", "root", "usr", "share", "luci", "menu.d", "luci-app-vynbox.json"),
+		filepath.Join("luci-app-vynbox", "root", "usr", "share", "rpcd", "acl.d", "luci-app-vynbox.json"),
+	} {
+		raw, err := os.ReadFile(rel)
+		if err != nil {
+			t.Fatalf("missing %s: %v", rel, err)
+		}
+		var obj map[string]any
+		if err := json.Unmarshal(raw, &obj); err != nil {
+			t.Fatalf("invalid json in %s: %v", rel, err)
+		}
+		if strings.Contains(string(raw), `"*"`) {
+			t.Fatalf("%s must not grant wildcard RPC permissions", rel)
+		}
 	}
 }

@@ -2243,6 +2243,23 @@ class MessageLookup extends MessageLookupByLibrary {
       "為 VpnService 附加 HTTP 代理",
     ),
     "vpnTip": MessageLookupByLibrary.simpleMessage("重啟 VPN 後生效"),
+    "vynboxThemeApplied": MessageLookupByLibrary.simpleMessage("主題已套用"),
+    "vynboxThemeExport": MessageLookupByLibrary.simpleMessage(
+      "匯出跨平台主題 JSON (vynbox.theme.v1)",
+    ),
+    "vynboxThemeExportDesc": MessageLookupByLibrary.simpleMessage(
+      "複製可共享至 Android / Windows / OpenWrt 的安全主題設定（不含敏感憑證）",
+    ),
+    "vynboxThemeExported": MessageLookupByLibrary.simpleMessage(
+      "主題 JSON 已複製到剪貼簿",
+    ),
+    "vynboxThemeImport": MessageLookupByLibrary.simpleMessage("匯入跨平台主題 JSON"),
+    "vynboxThemeImportDesc": MessageLookupByLibrary.simpleMessage(
+      "安全驗證並套用 vynbox.theme.v1 主題設定",
+    ),
+    "vynboxThemePresets": MessageLookupByLibrary.simpleMessage(
+      "VynBox 官方預設與跨平台主題",
+    ),
     "wakelock": MessageLookupByLibrary.simpleMessage("亮螢幕鎖"),
     "wakelockDescription": MessageLookupByLibrary.simpleMessage(
       "本功能不需要任何特殊權限，因為它僅啟用螢幕喚醒鎖，而不是任何 CPU 喚醒鎖，應用會在後台保持必要的活躍，且螢幕不會自動熄滅，這在一些場景下會很有用",

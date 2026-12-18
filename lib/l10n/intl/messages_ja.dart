@@ -2554,6 +2554,23 @@ class MessageLookup extends MessageLookupByLibrary {
       "VpnServiceにHTTPプロキシを添付",
     ),
     "vpnTip": MessageLookupByLibrary.simpleMessage("VPN再起動後に有効化されます"),
+    "vynboxThemeApplied": MessageLookupByLibrary.simpleMessage("テーマを適用しました"),
+    "vynboxThemeExport": MessageLookupByLibrary.simpleMessage(
+      "テーマ JSON を書き出し (vynbox.theme.v1)",
+    ),
+    "vynboxThemeExportDesc": MessageLookupByLibrary.simpleMessage(
+      "Android / Windows / OpenWrt 間で共有できるテーマ設定をコピー（認証情報なし）",
+    ),
+    "vynboxThemeExported": MessageLookupByLibrary.simpleMessage(
+      "テーマ JSON をクリップボードにコピーしました",
+    ),
+    "vynboxThemeImport": MessageLookupByLibrary.simpleMessage("テーマ JSON を読み込み"),
+    "vynboxThemeImportDesc": MessageLookupByLibrary.simpleMessage(
+      "vynbox.theme.v1 テーマを安全に検証して適用",
+    ),
+    "vynboxThemePresets": MessageLookupByLibrary.simpleMessage(
+      "VynBox 公式プリセットとテーマ共有",
+    ),
     "wakelock": MessageLookupByLibrary.simpleMessage("画面常時点灯"),
     "wakelockDescription": MessageLookupByLibrary.simpleMessage(
       "画面の自動消灯を防ぐ画面ウェイクロックを有効にします（CPUウェイクは使用しません）。バックグラウンド処理を維持したい場合に便利です。",

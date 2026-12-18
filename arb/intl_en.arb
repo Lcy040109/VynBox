@@ -1579,5 +1579,12 @@
   "coreMatrixStatusUnsupported": "Unsupported",
   "coreMatrixStatusExperimental": "Experimental",
   "coreMatrixTapRowHint": "Tap any row to inspect detailed notes for all 5 cores",
-  "coreMatrixHonestBoundary": "Honest boundary: distinguishes upstream native support, VynBox unified auto-translation, and items pending real-device network testing."
+  "coreMatrixHonestBoundary": "Honest boundary: distinguishes upstream native support, VynBox unified auto-translation, and items pending real-device network testing.",
+  "vynboxThemePresets": "VynBox Presets & Cross-Platform Themes",
+  "vynboxThemeExport": "Export Theme JSON (vynbox.theme.v1)",
+  "vynboxThemeExportDesc": "Copy portable visual theme JSON for Android, Windows & OpenWrt (no credentials)",
+  "vynboxThemeImport": "Import Theme JSON",
+  "vynboxThemeImportDesc": "Validate & apply a vynbox.theme.v1 theme safely",
+  "vynboxThemeApplied": "Theme applied",
+  "vynboxThemeExported": "Theme JSON copied to clipboard"
 }

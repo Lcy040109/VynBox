@@ -3063,6 +3063,27 @@ class MessageLookup extends MessageLookupByLibrary {
     "vpnTip": MessageLookupByLibrary.simpleMessage(
       "تغییرات پس از راه‌اندازی مجدد VPN اعمال می‌شود",
     ),
+    "vynboxThemeApplied": MessageLookupByLibrary.simpleMessage(
+      "پوسته اعمال شد",
+    ),
+    "vynboxThemeExport": MessageLookupByLibrary.simpleMessage(
+      "خروجی JSON پوسته (vynbox.theme.v1)",
+    ),
+    "vynboxThemeExportDesc": MessageLookupByLibrary.simpleMessage(
+      "کپی تنظیمات امن پوسته برای اندروید، ویندوز و OpenWrt (بدون رمز عبور)",
+    ),
+    "vynboxThemeExported": MessageLookupByLibrary.simpleMessage(
+      "JSON پوسته در کلیپ‌بورد کپی شد",
+    ),
+    "vynboxThemeImport": MessageLookupByLibrary.simpleMessage(
+      "ورود JSON پوسته",
+    ),
+    "vynboxThemeImportDesc": MessageLookupByLibrary.simpleMessage(
+      "بررسی امنیتی و اعمال پوسته vynbox.theme.v1",
+    ),
+    "vynboxThemePresets": MessageLookupByLibrary.simpleMessage(
+      "پوسته های رسمی VynBox و همگام سازی",
+    ),
     "wakelock": MessageLookupByLibrary.simpleMessage("قفل روشن ماندن صفحه"),
     "wakelockDescription": MessageLookupByLibrary.simpleMessage(
       "جلوگیری از خاموش شدن خودکار صفحه نمایش برای فعال ماندن برنامه‌ها در پس‌زمینه.",
