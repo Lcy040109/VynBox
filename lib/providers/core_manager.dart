@@ -92,6 +92,10 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       );
     } catch (e) {
       await _sync(mgr);
+      if (state.lastError != null) {
+        globalState.startTime = null;
+        ref.read(runTimeProvider.notifier).value = null;
+      }
       return CoreSwitchResult(
         success: false,
         activeCore: state.activeCore,

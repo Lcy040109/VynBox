@@ -44,12 +44,14 @@ class PackagedCore {
         isBundled: true,
       );
     }
+    final unavailable = result['running'] == true && result['healthy'] != true;
+    if (target != null && unavailable) throw StateError('内核未就绪');
     return base.copyWith(
       activeCore: active,
       installed: installed,
-      platformRestrictionNote: 'Android 内核随 APK 更新。切换使用当前配置快照，修改后请重新应用。VPN 由内建网络层接管，其他内核使用本机认证端口，应用自身不经过该 VPN。未通过验证的内核不可选。',
-      lastError: installed.containsKey(active) ? null : '所选内核不可用，请重新选择。',
-      clearLastError: installed.containsKey(active),
+      platformRestrictionNote: 'Android 内核随 APK 更新。切换使用当前配置快照，修改后请重新应用。VPN 由内建网络层接管，其他内核使用本机认证端口，应用自身不经过该 VPN。外部后端暂时阻断无法保留域名策略的 UDP。未通过验证的内核不可选。',
+      lastError: unavailable ? 'VPN 后端未就绪，转发已暂停。' : (installed.containsKey(active) ? null : '所选内核不可用，请重新选择。'),
+      clearLastError: !unavailable && installed.containsKey(active),
     );
   }
 

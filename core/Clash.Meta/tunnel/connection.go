@@ -14,9 +14,10 @@ import (
 )
 
 type packetSender struct {
-	ctx    context.Context
-	cancel context.CancelFunc
-	ch     chan C.PacketAdapter
+	backend *backendRoute
+	ctx     context.Context
+	cancel  context.CancelFunc
+	ch      chan C.PacketAdapter
 
 	// destination NAT mapping
 	originToTarget map[string]netip.Addr
@@ -30,9 +31,10 @@ func newPacketSender() C.PacketSender {
 	ctx, cancel := context.WithCancel(context.Background())
 	ch := make(chan C.PacketAdapter, senderCapacity)
 	return &packetSender{
-		ctx:    ctx,
-		cancel: cancel,
-		ch:     ch,
+		backend: appBackend.Load(),
+		ctx:     ctx,
+		cancel:  cancel,
+		ch:      ch,
 
 		originToTarget: make(map[string]netip.Addr),
 		targetToOrigin: make(map[netip.Addr]netip.Addr),
@@ -65,6 +67,15 @@ func (s *packetSender) RestoreReadFrom(addr netip.Addr) netip.Addr {
 func (s *packetSender) processPacket(pc C.PacketConn, packet C.PacketAdapter) {
 	defer packet.Drop()
 	metadata := packet.Metadata()
+	if s.backend != appBackend.Load() {
+		return
+	}
+	if s.backend != nil {
+		checked := metadata.Clone()
+		if preHandleMetadata(checked) != nil || rejectAppDatagram(checked) {
+			return
+		}
+	}
 
 	var addr *net.UDPAddr
 
@@ -98,7 +109,9 @@ func (s *packetSender) processPacket(pc C.PacketConn, packet C.PacketAdapter) {
 		s.AddMapping(originMetadata, metadata)
 		addr = metadata.UDPAddr()
 	}
-	_ = handleUDPToRemote(packet, pc, addr)
+	if s.backend == appBackend.Load() {
+		_ = handleUDPToRemote(packet, pc, addr)
+	}
 }
 
 func (s *packetSender) Process(pc C.PacketConn, proxy C.WriteBackProxy) {

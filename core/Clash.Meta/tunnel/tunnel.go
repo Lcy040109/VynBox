@@ -334,7 +334,7 @@ func preHandleMetadata(metadata *C.Metadata) error {
 
 func resolveMetadata(metadata *C.Metadata) (proxy C.Proxy, rule C.Rule, err error) {
 	if route := appBackend.Load(); route != nil {
-		if route.proxy == nil {
+		if route.proxy == nil || (metadata.NetWork == C.UDP && rejectAppDatagram(metadata)) {
 			return nil, nil, errors.New("backend unavailable")
 		}
 		return route.proxy, nil, nil
@@ -455,7 +455,8 @@ func handleUDPConn(packet C.PacketAdapter) {
 	}
 	fixMetadata(metadata) // fix some metadata not set via metadata.SetRemoteAddr or metadata.SetRemoteAddress
 
-	if err := preHandleMetadata(metadata.Clone()); err != nil { // precheck without modify metadata
+	checked := metadata.Clone()
+	if err := preHandleMetadata(checked); err != nil || rejectAppDatagram(checked) {
 		packet.Drop()
 		log.Debugln("[Metadata PreHandle] error: %s", err)
 		return

@@ -196,6 +196,10 @@ _ParseResult _parseProfile(String yamlContent) {
       if (rules.isNotEmpty && rules.last.kind == 'MATCH') {
         return _invalid('MATCH 必须是末条规则。');
       }
+      if (const ['IP-CIDR','IP-CIDR6'].contains(kind) &&
+          (parts.length != 4 || parts.last != 'no-resolve')) {
+        return _invalid('IP 规则需要域名解析，无法等价转换，请使用原生配置。');
+      }
       if (kind == 'MATCH' && parts.length == 2) {
         final target = resolve(parts[1]);
         if (target == null) return _invalid('兜底出口不存在或存在循环。');
