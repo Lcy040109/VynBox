@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 
 /// Bettbox-native Core Management Center for VynBox.
 ///
@@ -28,6 +29,32 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(ref.read(coreManagerProvider.notifier).refresh());
     });
+  }
+
+  String _badgeFor(CoreCapability cap) {
+    if (cap.status == CoreIntegrationStatus.activeBuiltIn) {
+      return appLocalizations.coreDefaultBadge;
+    }
+    if (cap.isVariantOfMihomo) {
+      return appLocalizations.coreVariantBadge;
+    }
+    if (cap.status == CoreIntegrationStatus.optionalReady) {
+      return appLocalizations.coreOptionalBadge;
+    }
+    if (cap.status == CoreIntegrationStatus.experimentalPhase6) {
+      return appLocalizations.coreExperimentalBadge;
+    }
+    return appLocalizations.corePlannedBadge;
+  }
+
+  String _defaultVersionHint(CoreKind kind) {
+    return switch (kind) {
+      CoreKind.mihomo => 'v1.19.35',
+      CoreKind.mihomoSmart => 'alpha-smart-1348c4d',
+      CoreKind.singBox => 'v1.14.9',
+      CoreKind.xray => 'v26.11.9',
+      CoreKind.concord => 'v0.1.0+3',
+    };
   }
 
   Future<void> _handleSwitchCore(CoreKind target) async {
@@ -58,8 +85,8 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
     final versionLabel = await globalState.showCommonDialog<String>(
       child: InputDialog(
         title: '${appLocalizations.coreImportBinary} (${kind.displayName})',
-        value: kind == CoreKind.mihomoSmart ? 'alpha-smart' : 'v1.19.35',
-        hintText: 'e.g. alpha-smart-1348c4d / v1.19.35',
+        value: _defaultVersionHint(kind),
+        hintText: 'e.g. ${_defaultVersionHint(kind)}',
       ),
     );
     if (versionLabel == null || !mounted) return;
@@ -86,48 +113,45 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
     }
   }
 
+  Future<void> _handlePickNativeConfig(CoreKind kind) async {
+    final picked = await picker.pickerFile();
+    final path = picked?.path;
+    if (path == null || path.isEmpty || !mounted) return;
+    await ref
+        .read(coreManagerProvider.notifier)
+        .setNativeConfigPath(kind, path);
+    if (!mounted) return;
+    globalState.showNotifier('${kind.displayName}: ${p.basename(path)}');
+  }
+
   Future<void> _handleCompatibilityCheck() async {
     final notifier = ref.read(coreManagerProvider.notifier);
-    final stdReport = await notifier.checkCurrentProfileCompatibility(
-      targetCore: CoreKind.mihomo,
-    );
-    final smartReport = await notifier.checkCurrentProfileCompatibility(
-      targetCore: CoreKind.mihomoSmart,
-    );
-    if (!mounted) return;
-
     final lines = <String>[];
-    if (stdReport != null) {
-      lines.add(
-        'Mihomo (${appLocalizations.coreDefaultBadge}): '
-        '${stdReport.compatible ? "PASS" : "BLOCKED"}',
+
+    for (final cap in CoreRegistry.selectableCapabilities) {
+      final report = await notifier.checkCurrentProfileCompatibility(
+        targetCore: cap.kind,
       );
-      for (final err in stdReport.errors) {
-        lines.add('  • [Error] $err');
-      }
-      for (final warn in stdReport.warnings) {
-        lines.add('  • [Warn] $warn');
-      }
-    }
-    if (smartReport != null) {
-      lines.add('');
+      if (report == null) continue;
+      if (lines.isNotEmpty) lines.add('');
       lines.add(
-        'Mihomo Smart (${appLocalizations.coreVariantBadge}): '
-        '${smartReport.compatible ? "PASS" : "BLOCKED"}',
+        '${cap.kind.displayName} (${_badgeFor(cap)}): '
+        '${report.compatible ? "PASS" : "BLOCKED"}',
       );
-      if (smartReport.detectedSmartGroups.isNotEmpty) {
+      if (report.detectedSmartGroups.isNotEmpty) {
         lines.add(
-          '  • Smart groups: ${smartReport.detectedSmartGroups.join(", ")}',
+          '  • Smart groups: ${report.detectedSmartGroups.join(", ")}',
         );
       }
-      for (final err in smartReport.errors) {
+      for (final err in report.errors) {
         lines.add('  • [Error] $err');
       }
-      for (final warn in smartReport.warnings) {
+      for (final warn in report.warnings) {
         lines.add('  • [Warn] $warn');
       }
     }
 
+    if (!mounted) return;
     await globalState.showMessage(
       title: appLocalizations.coreCheckCompatibility,
       message: TextSpan(text: lines.join('\n')),
@@ -183,6 +207,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
       'TUN: ${cap.supportsTun ? "Yes" : "No"}',
       'dialer-proxy: ${cap.supportsDialerProxy ? "Yes" : "No"}',
       'Legacy relay group: ${cap.supportsLegacyRelayGroup ? "Yes" : "No (removed)"}',
+      'Native IPC: ${cap.supportsNativeIpc ? "Yes" : "No (External CLI Runner)"}',
       'Protocols: ${cap.protocols.join(", ")}',
     ];
     unawaited(
@@ -197,9 +222,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
   Widget _buildActiveCoreSection(BuildContext context, CoreManagerState state) {
     final activeCap = CoreRegistry.adapterFor(state.activeCore).capability;
     final rec = state.activeRecord;
-    final badge = activeCap.isVariantOfMihomo
-        ? appLocalizations.coreVariantBadge
-        : appLocalizations.coreDefaultBadge;
+    final badge = _badgeFor(activeCap);
 
     final items = <Widget>[
       ListItem(
@@ -256,14 +279,15 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
     );
   }
 
-  Widget _buildDualCoreSection(BuildContext context, CoreManagerState state) {
+  Widget _buildSelectableCoresSection(
+    BuildContext context,
+    CoreManagerState state,
+  ) {
     final items = <Widget>[];
-    for (final cap in CoreRegistry.phase3SelectableCapabilities) {
+    for (final cap in CoreRegistry.selectableCapabilities) {
       final isActive = state.activeCore == cap.kind;
       final installedRec = state.installed[cap.kind];
-      final badge = cap.isVariantOfMihomo
-          ? appLocalizations.coreVariantBadge
-          : appLocalizations.coreDefaultBadge;
+      final badge = _badgeFor(cap);
       final statusText = isActive
           ? appLocalizations.coreCurrentInUse
           : (installedRec != null
@@ -280,7 +304,9 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
       items.add(
         ListItem(
           leading: AppIcon(
-            isActive ? Icons.check_circle_outline : Icons.developer_board_outlined,
+            isActive
+                ? Icons.check_circle_outline
+                : Icons.developer_board_outlined,
           ),
           title: Text('${cap.kind.displayName} · $badge'),
           subtitle: Text(
@@ -338,6 +364,26 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
               : (value) => unawaited(notifier.setVersionLocked(value)),
         ),
       ),
+      ListItem<CoreConfigMode>.options(
+        leading: const AppIcon(Icons.tune_outlined),
+        title: Text(appLocalizations.coreConfigMode),
+        subtitle: Text(
+          state.configMode == CoreConfigMode.unified
+              ? appLocalizations.coreConfigModeUnified
+              : appLocalizations.coreConfigModeNative,
+        ),
+        delegate: OptionsDelegate<CoreConfigMode>(
+          title: appLocalizations.coreConfigMode,
+          options: CoreConfigMode.values,
+          value: state.configMode,
+          textBuilder: (m) => m == CoreConfigMode.unified
+              ? appLocalizations.coreConfigModeUnified
+              : appLocalizations.coreConfigModeNative,
+          onChanged: (m) {
+            if (m != null) unawaited(notifier.setConfigMode(m));
+          },
+        ),
+      ),
       ListItem<CoreChannel>.options(
         leading: const AppIcon(Icons.track_changes_outlined),
         title: Text(appLocalizations.coreChannel),
@@ -364,15 +410,24 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
         subtitle: Text(appLocalizations.coreCheckCompatibilityDesc),
         onTap: state.isBusy ? null : () => unawaited(_handleCompatibilityCheck()),
       ),
+      if (state.isDesktopDynamicSwitchSupported &&
+          state.configMode == CoreConfigMode.native) ...[
+        for (final kind in const [CoreKind.singBox, CoreKind.xray])
+          ListItem(
+            leading: const AppIcon(Icons.description_outlined),
+            title: Text(
+              '${appLocalizations.coreImportNativeConfig} (${kind.displayName})',
+            ),
+            subtitle: Text(
+              state.nativeConfigPaths[kind] ??
+                  appLocalizations.coreImportNativeConfigDesc,
+            ),
+            onTap: state.isBusy
+                ? null
+                : () => unawaited(_handlePickNativeConfig(kind)),
+          ),
+      ],
       if (state.isDesktopDynamicSwitchSupported) ...[
-        ListItem(
-          leading: const AppIcon(Icons.file_upload_outlined),
-          title: Text('${appLocalizations.coreImportBinary} (Mihomo Smart)'),
-          subtitle: Text(appLocalizations.coreImportBinaryDesc),
-          onTap: state.isBusy || state.versionLocked
-              ? null
-              : () => unawaited(_handleImportBinary(CoreKind.mihomoSmart)),
-        ),
         ListItem(
           leading: const AppIcon(Icons.restore_outlined),
           title: Text(appLocalizations.coreResetDefault),
@@ -431,8 +486,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
           leading: const AppIcon(Icons.extension_outlined),
           title: Text('${cap.kind.displayName} (${cap.verifiedUpstreamVersion})'),
           subtitle: Text(
-            '${cap.upstreamRepo} · ${cap.license} · '
-            '${cap.status == CoreIntegrationStatus.experimentalPhase6 ? appLocalizations.coreExperimentalBadge : appLocalizations.corePlannedBadge}',
+            '${cap.upstreamRepo} · ${cap.license} · ${_badgeFor(cap)}',
           ),
           onTap: () => _showCapabilityDetail(cap),
         ),
@@ -456,7 +510,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
         ),
         children: [
           _buildActiveCoreSection(context, state),
-          _buildDualCoreSection(context, state),
+          _buildSelectableCoresSection(context, state),
           _buildControlSection(context, state),
           _buildHistorySection(context, state),
           _buildUpcomingMatrixSection(context),

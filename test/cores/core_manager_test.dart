@@ -31,15 +31,22 @@ void main() {
       expect(smart.supportsSmartGroup, isTrue);
       expect(smart.upstreamRepo, 'vernesong/mihomo');
 
-      for (final planned in [CoreKind.singBox, CoreKind.xray, CoreKind.concord]) {
-        final adapter = CoreRegistry.adapterFor(planned);
-        expect(adapter.capability.isSelectableInPhase3, isFalse);
-        expect(adapter.activationBlocker(isAndroid: false), isNotNull);
-        expect(
-          adapter.checkConfigCompatibility('mixed-port: 7890').compatible,
-          isFalse,
-        );
+      for (final phase4 in [CoreKind.singBox, CoreKind.xray]) {
+        final adapter = CoreRegistry.adapterFor(phase4);
+        expect(adapter.capability.status, CoreIntegrationStatus.optionalReady);
+        expect(adapter.capability.isSelectable, isTrue);
+        expect(adapter.activationBlocker(isAndroid: false), isNull);
+        expect(adapter.activationBlocker(isAndroid: true), isNotNull);
       }
+
+      final concord = CoreRegistry.adapterFor(CoreKind.concord);
+      expect(concord.capability.status, CoreIntegrationStatus.experimentalPhase6);
+      expect(concord.capability.isSelectable, isFalse);
+      expect(concord.activationBlocker(isAndroid: false), isNotNull);
+      expect(
+        concord.checkConfigCompatibility('mixed-port: 7890').compatible,
+        isFalse,
+      );
     });
 
     test('GroupType recognizes smart proxy groups as computed selected', () {

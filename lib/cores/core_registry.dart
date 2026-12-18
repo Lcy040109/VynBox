@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:yaml/yaml.dart';
 
+import 'config_adapter.dart';
 import 'core_types.dart';
 
 /// Unified interface implemented by every proxy core adapter in VynBox.
@@ -19,8 +20,11 @@ abstract class CoreAdapter {
   /// Human-readable reason if this core cannot be activated right now.
   String? activationBlocker({required bool isAndroid});
 
-  /// Real structural YAML/config pre-check against this core's verified rules.
-  CoreCompatibilityReport checkConfigCompatibility(String configContent);
+  /// Real structural YAML/JSON config pre-check against this core's verified rules.
+  CoreCompatibilityReport checkConfigCompatibility(
+    String configContent, {
+    CoreConfigMode configMode = CoreConfigMode.unified,
+  });
 }
 
 /// Shared Mihomo-family YAML structural checker grounded in Clash.Meta parser rules.
@@ -151,7 +155,10 @@ class MihomoStandardAdapter extends CoreAdapter {
   String? activationBlocker({required bool isAndroid}) => null;
 
   @override
-  CoreCompatibilityReport checkConfigCompatibility(String configContent) {
+  CoreCompatibilityReport checkConfigCompatibility(
+    String configContent, {
+    CoreConfigMode configMode = CoreConfigMode.unified,
+  }) {
     return _analyzeMihomoFamilyYaml(
       configContent,
       targetCore: CoreKind.mihomo,
@@ -207,11 +214,144 @@ class MihomoSmartAdapter extends CoreAdapter {
   }
 
   @override
-  CoreCompatibilityReport checkConfigCompatibility(String configContent) {
+  CoreCompatibilityReport checkConfigCompatibility(
+    String configContent, {
+    CoreConfigMode configMode = CoreConfigMode.unified,
+  }) {
     return _analyzeMihomoFamilyYaml(
       configContent,
       targetCore: CoreKind.mihomoSmart,
       allowSmartGroup: true,
+    );
+  }
+}
+
+class SingBoxAdapter extends CoreAdapter {
+  static const _cap = CoreCapability(
+    kind: CoreKind.singBox,
+    status: CoreIntegrationStatus.optionalReady,
+    isVariantOfMihomo: false,
+    upstreamRepo: 'SagerNet/sing-box',
+    license: 'GPL-3.0-or-later',
+    verifiedUpstreamVersion: 'v1.14.9',
+    supportsSmartGroup: false,
+    supportsRuleProviders: false,
+    supportsDialerProxy: true,
+    supportsLegacyRelayGroup: false,
+    supportsTun: true,
+    supportsNativeIpc: false,
+    protocols: [
+      'SOCKS5',
+      'HTTP/HTTPS',
+      'Shadowsocks',
+      'Shadowsocks-2022',
+      'VMess',
+      'VLESS',
+      'Trojan',
+      'Hysteria2',
+      'TUIC',
+      'WireGuard',
+      'ShadowTLS',
+    ],
+  );
+
+  @override
+  CoreKind get kind => CoreKind.singBox;
+
+  @override
+  CoreCapability get capability => _cap;
+
+  @override
+  bool isBinarySwapSupportedOn({required bool isAndroid}) => !isAndroid;
+
+  @override
+  String? activationBlocker({required bool isAndroid}) {
+    if (isAndroid) {
+      return 'Android 平台受系统 W^X 安全策略限制，sing-box 需独立封装或随专用安装包集成，暂不支持动态导入运行。';
+    }
+    return null;
+  }
+
+  @override
+  CoreCompatibilityReport checkConfigCompatibility(
+    String configContent, {
+    CoreConfigMode configMode = CoreConfigMode.unified,
+  }) {
+    final trimmed = configContent.trim();
+    final translation = configMode == CoreConfigMode.native
+        ? UnifiedConfigAdapter.validateNativeJson(
+            targetCore: CoreKind.singBox,
+            rawJson: trimmed,
+          )
+        : UnifiedConfigAdapter.translateToSingBox(trimmed);
+    return CoreCompatibilityReport(
+      targetCore: CoreKind.singBox,
+      compatible: translation.success,
+      errors: translation.errors,
+      warnings: translation.warnings,
+    );
+  }
+}
+
+class XrayCoreAdapter extends CoreAdapter {
+  static const _cap = CoreCapability(
+    kind: CoreKind.xray,
+    status: CoreIntegrationStatus.optionalReady,
+    isVariantOfMihomo: false,
+    upstreamRepo: 'XTLS/Xray-core',
+    license: 'MPL-2.0',
+    verifiedUpstreamVersion: 'v26.11.9',
+    supportsSmartGroup: false,
+    supportsRuleProviders: false,
+    supportsDialerProxy: true,
+    supportsLegacyRelayGroup: false,
+    supportsTun: false,
+    supportsNativeIpc: false,
+    protocols: [
+      'SOCKS5',
+      'HTTP',
+      'Shadowsocks',
+      'VMess',
+      'VLESS + XTLS Vision/Reality',
+      'Trojan',
+      'WireGuard',
+    ],
+  );
+
+  @override
+  CoreKind get kind => CoreKind.xray;
+
+  @override
+  CoreCapability get capability => _cap;
+
+  @override
+  bool isBinarySwapSupportedOn({required bool isAndroid}) => !isAndroid;
+
+  @override
+  String? activationBlocker({required bool isAndroid}) {
+    if (isAndroid) {
+      return 'Android 平台受系统 W^X 安全策略限制，Xray-core 需独立封装或随专用安装包集成，暂不支持动态导入运行。';
+    }
+    return null;
+  }
+
+  @override
+  CoreCompatibilityReport checkConfigCompatibility(
+    String configContent, {
+    CoreConfigMode configMode = CoreConfigMode.unified,
+  }) {
+    final trimmed = configContent.trim();
+    final translation = configMode == CoreConfigMode.native
+        ? UnifiedConfigAdapter.validateNativeJson(
+            targetCore: CoreKind.xray,
+            rawJson: trimmed,
+          )
+        : UnifiedConfigAdapter.translateToXray(trimmed);
+    return CoreCompatibilityReport(
+      targetCore: CoreKind.xray,
+      compatible: translation.success,
+      errors: translation.errors,
+      warnings: translation.warnings,
     );
   }
 }
@@ -234,7 +374,10 @@ class PlannedCoreAdapter extends CoreAdapter {
   String? activationBlocker({required bool isAndroid}) => reason;
 
   @override
-  CoreCompatibilityReport checkConfigCompatibility(String configContent) {
+  CoreCompatibilityReport checkConfigCompatibility(
+    String configContent, {
+    CoreConfigMode configMode = CoreConfigMode.unified,
+  }) {
     return CoreCompatibilityReport(
       targetCore: kind,
       compatible: false,
@@ -248,62 +391,8 @@ class CoreRegistry {
   static final Map<CoreKind, CoreAdapter> _adapters = {
     CoreKind.mihomo: MihomoStandardAdapter(),
     CoreKind.mihomoSmart: MihomoSmartAdapter(),
-    CoreKind.singBox: PlannedCoreAdapter(
-      capability: const CoreCapability(
-        kind: CoreKind.singBox,
-        status: CoreIntegrationStatus.plannedPhase4,
-        isVariantOfMihomo: false,
-        upstreamRepo: 'SagerNet/sing-box',
-        license: 'GPL-3.0-or-later',
-        verifiedUpstreamVersion: 'v1.14.9',
-        supportsSmartGroup: false,
-        supportsRuleProviders: false,
-        supportsDialerProxy: true,
-        supportsLegacyRelayGroup: false,
-        supportsTun: true,
-        supportsNativeIpc: false,
-        protocols: [
-          'SOCKS5',
-          'HTTP',
-          'Shadowsocks',
-          'VMess',
-          'VLESS',
-          'Trojan',
-          'Hysteria2',
-          'TUIC',
-          'WireGuard',
-          'ShadowTLS',
-        ],
-      ),
-      reason: 'sing-box adapter is scheduled for Phase 4 (not yet integrated).',
-    ),
-    CoreKind.xray: PlannedCoreAdapter(
-      capability: const CoreCapability(
-        kind: CoreKind.xray,
-        status: CoreIntegrationStatus.plannedPhase4,
-        isVariantOfMihomo: false,
-        upstreamRepo: 'XTLS/Xray-core',
-        license: 'MPL-2.0',
-        verifiedUpstreamVersion: 'v26.11.9',
-        supportsSmartGroup: false,
-        supportsRuleProviders: false,
-        supportsDialerProxy: true,
-        supportsLegacyRelayGroup: false,
-        supportsTun: false,
-        supportsNativeIpc: false,
-        protocols: [
-          'SOCKS5',
-          'HTTP',
-          'Shadowsocks',
-          'VMess',
-          'VLESS + XTLS Vision/Reality',
-          'Trojan',
-          'WireGuard',
-        ],
-      ),
-      reason:
-          'Xray-core adapter is scheduled for Phase 4 (not yet integrated).',
-    ),
+    CoreKind.singBox: SingBoxAdapter(),
+    CoreKind.xray: XrayCoreAdapter(),
     CoreKind.concord: PlannedCoreAdapter(
       capability: const CoreCapability(
         kind: CoreKind.concord,
@@ -330,11 +419,14 @@ class CoreRegistry {
   static List<CoreCapability> get allCapabilities =>
       CoreKind.values.map((k) => _adapters[k]!.capability).toList();
 
+  static List<CoreCapability> get selectableCapabilities =>
+      allCapabilities.where((c) => c.isSelectable).toList();
+
   static List<CoreCapability> get phase3SelectableCapabilities =>
-      allCapabilities.where((c) => c.isSelectableInPhase3).toList();
+      selectableCapabilities;
 
   static List<CoreCapability> get upcomingCapabilities =>
-      allCapabilities.where((c) => !c.isSelectableInPhase3).toList();
+      allCapabilities.where((c) => !c.isSelectable).toList();
 
   /// Checks basic native executable magic bytes for the host OS.
   static bool hasValidExecutableMagic(

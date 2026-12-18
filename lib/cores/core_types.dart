@@ -40,6 +40,23 @@ enum CoreChannel {
   }
 }
 
+/// Configuration adaptation strategy for multi-core engines.
+enum CoreConfigMode {
+  /// Translate unified Clash/Mihomo YAML profiles to target core JSON automatically.
+  unified('unified'),
+
+  /// Load target core's native JSON/YAML configuration directly after validation.
+  native('native');
+
+  final String id;
+
+  const CoreConfigMode(this.id);
+
+  static CoreConfigMode fromId(String? value) {
+    return value == native.id ? native : unified;
+  }
+}
+
 /// Real integration maturity of each core in the current VynBox build.
 enum CoreIntegrationStatus {
   /// Default built-in core (ordinary Mihomo).
@@ -88,9 +105,11 @@ class CoreCapability {
     required this.protocols,
   });
 
-  bool get isSelectableInPhase3 =>
+  bool get isSelectable =>
       status == CoreIntegrationStatus.activeBuiltIn ||
       status == CoreIntegrationStatus.optionalReady;
+
+  bool get isSelectableInPhase3 => isSelectable;
 }
 
 /// A verified core binary record (bundled, imported, or archived in history).
@@ -199,10 +218,12 @@ class CoreSwitchResult {
 class CoreManagerState {
   final CoreKind activeCore;
   final CoreChannel channel;
+  final CoreConfigMode configMode;
   final bool versionLocked;
   final bool isDesktopDynamicSwitchSupported;
   final String platformRestrictionNote;
   final Map<CoreKind, CoreBinaryRecord> installed;
+  final Map<CoreKind, String> nativeConfigPaths;
   final List<CoreBinaryRecord> history;
   final CoreCompatibilityReport? lastCompatibilityReport;
   final bool isBusy;
@@ -211,10 +232,12 @@ class CoreManagerState {
   const CoreManagerState({
     this.activeCore = CoreKind.mihomo,
     this.channel = CoreChannel.stable,
+    this.configMode = CoreConfigMode.unified,
     this.versionLocked = false,
     this.isDesktopDynamicSwitchSupported = false,
     this.platformRestrictionNote = '',
     this.installed = const {},
+    this.nativeConfigPaths = const {},
     this.history = const [],
     this.lastCompatibilityReport,
     this.isBusy = false,
@@ -226,10 +249,12 @@ class CoreManagerState {
   CoreManagerState copyWith({
     CoreKind? activeCore,
     CoreChannel? channel,
+    CoreConfigMode? configMode,
     bool? versionLocked,
     bool? isDesktopDynamicSwitchSupported,
     String? platformRestrictionNote,
     Map<CoreKind, CoreBinaryRecord>? installed,
+    Map<CoreKind, String>? nativeConfigPaths,
     List<CoreBinaryRecord>? history,
     CoreCompatibilityReport? lastCompatibilityReport,
     bool clearCompatibilityReport = false,
@@ -240,6 +265,7 @@ class CoreManagerState {
     return CoreManagerState(
       activeCore: activeCore ?? this.activeCore,
       channel: channel ?? this.channel,
+      configMode: configMode ?? this.configMode,
       versionLocked: versionLocked ?? this.versionLocked,
       isDesktopDynamicSwitchSupported:
           isDesktopDynamicSwitchSupported ??
@@ -247,6 +273,7 @@ class CoreManagerState {
       platformRestrictionNote:
           platformRestrictionNote ?? this.platformRestrictionNote,
       installed: installed ?? this.installed,
+      nativeConfigPaths: nativeConfigPaths ?? this.nativeConfigPaths,
       history: history ?? this.history,
       lastCompatibilityReport: clearCompatibilityReport
           ? null
