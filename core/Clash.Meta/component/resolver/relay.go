@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"io"
 	"net"
+	stdatomic "sync/atomic"
 	"time"
 
 	"github.com/metacubex/mihomo/common/pool"
@@ -85,13 +86,24 @@ func RelayDnsConn(ctx context.Context, conn net.Conn, readTimeout time.Duration)
 	return nil
 }
 
+// The TUN DNS hijacker handles both transports outside normal proxy routing.
+var relayPaused stdatomic.Bool
+
+func PauseAppDNS(paused bool) { relayPaused.Store(paused) }
+
 func relayDnsPacket(ctx context.Context, payload []byte, target []byte, maxSize int) ([]byte, error) {
+	if relayPaused.Load() {
+		return nil, context.Canceled
+	}
 	msg := &D.Msg{}
 	if err := msg.Unpack(payload); err != nil {
 		return nil, err
 	}
 
 	r, err := ServeMsg(ctx, msg)
+	if relayPaused.Load() {
+		return nil, context.Canceled
+	}
 	if err != nil {
 		m := new(D.Msg)
 		m.SetRcode(msg, D.RcodeServerFailure)

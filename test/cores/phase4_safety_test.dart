@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/cores/packaged_core.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 const nodes = '''
@@ -13,6 +14,48 @@ proxies:
 
 const safe = '${nodes}rules: ["MATCH,A"]';
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  test(
+    'Android failed rollback never reports the selected core healthy',
+    () async {
+      const channel = MethodChannel('service');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var ready = false;
+      messenger.setMockMethodCallHandler(
+        channel,
+        (call) async => {
+          'selected': 'mihomo',
+          'available': <String>[],
+          'running': true,
+          'healthy': ready,
+        },
+      );
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final record = CoreBinaryRecord(
+        id: 'fixture',
+        kind: CoreKind.mihomo,
+        version: 'local',
+        channel: CoreChannel.stable,
+        filePath: 'apk',
+        sha256: 'fixture',
+        sizeBytes: 0,
+        installedAt: DateTime.utc(2026),
+      );
+      final base = CoreManagerState(installed: {CoreKind.mihomo: record});
+      await expectLater(
+        PackagedCore.sync(base, target: CoreKind.mihomo),
+        throwsStateError,
+      );
+      expect((await PackagedCore.sync(base)).lastError, isNotNull);
+      ready = true;
+      expect(
+        (await PackagedCore.sync(base, target: CoreKind.mihomo)).lastError,
+        isNull,
+      );
+    },
+  );
+
   test('Android preserves selected route and refuses custom native ingress', () {
     final yaml = UnifiedConfigAdapter.withSelections(
       '${nodes}proxy-groups: [{name: G, type: select, proxies: [A,B]}]\nrules: ["MATCH,G"]',
@@ -45,7 +88,21 @@ void main() {
 
   for (final kind in [CoreKind.singBox, CoreKind.xray]) {
     final adapter = CoreRegistry.adapterFor(kind);
+    test('$kind accepts explicitly non-resolving IP rules', () {
+      expect(
+        adapter
+            .checkConfigCompatibility(
+              '${nodes}rules: ["IP-CIDR,127.0.0.0/8,REJECT,no-resolve","MATCH,DIRECT"]',
+            )
+            .compatible,
+        isTrue,
+      );
+    });
     final invalid = {
+      'resolve ipv4':
+          '${nodes}rules: ["IP-CIDR,127.0.0.0/8,REJECT","MATCH,DIRECT"]',
+      'resolve ipv6':
+          '${nodes}rules: ["IP-CIDR6,::1/128,REJECT","MATCH,DIRECT"]',
       'providers only':
           'proxy-providers: {remote: {type: http}}\nrules: ["MATCH,Proxy"]',
       'unknown group': '${nodes}rules: ["MATCH,Unknown"]',

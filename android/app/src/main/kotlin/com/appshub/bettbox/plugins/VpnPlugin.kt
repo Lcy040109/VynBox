@@ -613,7 +613,7 @@ data object VpnPlugin {
 
     fun selectBackend(kind: String, source: String) {
         val running = GlobalState.currentRunState == RunState.START
-        if (running) check(tunnelReady && options?.enable == true)
+        if (running) check(options?.enable == true && (tunnelReady || kind == PackagedBackend.DEFAULT))
         PackagedBackend.select(kind, source, running) {
             // Establish a replacement descriptor before releasing the previous VPN.
             val service = bettBoxService as? BettboxVpnService ?: error("VPN unavailable")

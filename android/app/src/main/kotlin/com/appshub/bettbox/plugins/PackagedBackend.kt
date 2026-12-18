@@ -56,7 +56,8 @@ object PackagedBackend {
     }
 
     private fun alive(process: Process) = runCatching { process.exitValue() }.isFailure
-    @Synchronized fun healthy() = !external || (current?.kind == selected && child?.let(::alive) == true)
+    @Volatile private var recoveryFailed = false
+    @Synchronized fun healthy() = !recoveryFailed && (!external || (current?.kind == selected && child?.let(::alive) == true))
 
     fun inventory(): Map<String, Any> = mapOf(
         "selected" to selected,
@@ -64,7 +65,8 @@ object PackagedBackend {
         "hashes" to assets.mapValues { it.value.second },
         "sizes" to assets.mapValues { File(app.applicationInfo.nativeLibraryDir, it.value.first).length() },
         "installedAt" to File(app.applicationInfo.sourceDir).lastModified(),
-        "healthy" to healthy()
+        "running" to (com.appshub.bettbox.GlobalState.currentRunState == com.appshub.bettbox.RunState.START),
+        "healthy" to VpnPlugin.ready
     )
 
     private fun spawn(plan: Plan, checkOnly: Boolean): Process {
@@ -186,6 +188,7 @@ object PackagedBackend {
     }
 
     @Synchronized fun start() {
+        recoveryFailed = false
         if (!external) { check(Core.setBackend(0,"")); return }
         if (healthy()) return
         check(Core.setBackend(-1,""))
@@ -211,19 +214,28 @@ object PackagedBackend {
             if (next == null) check(Core.setBackend(0,""))
             File(dir, "next.tmp").also { it.writeText(source); check(it.renameTo(file)) }
             check(prefs.edit().putString("kind",kind).commit())
+            recoveryFailed = false
         } catch (e: Exception) {
-            stop()
             selected = old
-            if (saved != null) file.writeText(saved)
-            if (running && changedOwner) rebind()
-            if (running && previous != null) {
-                try { launch(previous) } catch (rollbackFailure: Exception) {
+            try {
+                if (running) check(Core.setBackend(-1,""))
+                stop()
+                if (saved != null) file.writeText(saved)
+                check(prefs.edit().putString("kind",old).commit())
+                if (running && changedOwner) rebind()
+                if (running && old != DEFAULT) launch(requireNotNull(previous))
+                if (old == DEFAULT) check(Core.setBackend(0,""))
+                recoveryFailed = false
+            } catch (failure: Exception) {
+                recoveryFailed = true
+                try {
+                    Core.setBackend(-1,"")
                     stop()
+                } finally {
                     ServicePlugin.notifyBackendBlocked()
-                    throw rollbackFailure
                 }
+                throw failure
             }
-            if (old == DEFAULT) check(Core.setBackend(0,""))
             throw e
         }
     }
