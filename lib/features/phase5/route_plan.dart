@@ -103,14 +103,14 @@ class RoutePlan {
         _checkGroup(front, membersOf(config, 'proxy-groups'), nodes, {});
         continue;
       }
-      final node = _resolve(key, nodes, entries);
+      final node = resolveNode(key, nodes, entries);
       output.add({...node, 'name': alias(i), 'dialer-proxy': ?front});
       front = alias(i);
     }
     return output;
   }
 
-  bool _compatible(Map<String, dynamic> node) {
+  static bool _compatible(Map<String, dynamic> node) {
     const supported = {'http', 'socks5', ...StaticIspEntry.nativeProtocols};
     return supported.contains(node['type']) &&
         !node.containsKey('dialer-proxy') &&
@@ -118,7 +118,8 @@ class RoutePlan {
             node['skip-cert-verify'] == false);
   }
 
-  Map<String, dynamic> _resolve(
+  /// Resolve a concrete, compatible hop, shared by profile and expert sessions.
+  static Map<String, dynamic> resolveNode(
     String key,
     List<Map<String, dynamic>> nodes,
     List<StaticIspEntry> entries,

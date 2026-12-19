@@ -8,20 +8,7 @@ Future<String> _exit(String name) async {
       ..connectionTimeout = const Duration(seconds: 8)
       ..findProxy = (_) => clashCore.toolProxyRoute(name, port);
     try {
-      final req = await client.getUrl(Uri.https('get.geojs.io', '/v1/ip'));
-      req.followRedirects = false;
-      final res = await req.close().timeout(const Duration(seconds: 8));
-      if (res.statusCode != 200) throw const FormatException('出口检测请求失败。');
-      final bytes = await res
-          .expand((chunk) => chunk)
-          .take(65)
-          .toList()
-          .timeout(const Duration(seconds: 8));
-      final ip = ascii.decode(bytes).trim();
-      if (bytes.length >= 65 || InternetAddress.tryParse(ip) == null) {
-        throw const FormatException('出口检测未返回有效 IP。');
-      }
-      return ip;
+      return await _fetchExitIp(client);
     } finally {
       client.close(force: true);
     }
@@ -209,4 +196,21 @@ Future<SubAggregateResult?> _downloadSources(
   } finally {
     await clashCore.stopToolProxy();
   }
+}
+
+Future<String> _fetchExitIp(HttpClient client) async {
+  final req = await client.getUrl(Uri.https('get.geojs.io', '/v1/ip'));
+  req.followRedirects = false;
+  final res = await req.close().timeout(const Duration(seconds: 8));
+  if (res.statusCode != 200) throw const FormatException('出口检测请求失败。');
+  final bytes = await res
+      .expand((chunk) => chunk)
+      .take(65)
+      .toList()
+      .timeout(const Duration(seconds: 8));
+  final ip = ascii.decode(bytes).trim();
+  if (bytes.length >= 65 || InternetAddress.tryParse(ip) == null) {
+    throw const FormatException('出口检测未返回有效 IP。');
+  }
+  return ip;
 }

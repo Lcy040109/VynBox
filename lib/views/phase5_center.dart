@@ -1,4 +1,6 @@
 import 'package:bett_box/features/phase5/profile_guard.dart';
+import 'package:bett_box/features/cross_core/session.dart';
+import 'package:file_picker/file_picker.dart' show FilePicker;
 
 import 'dart:convert';
 
@@ -25,6 +27,7 @@ part 'phase5_apply.dart';
 part 'phase5_library.dart';
 part 'phase5_import.dart';
 part 'phase5_editor.dart';
+part 'phase5_cross_core.dart';
 part 'phase5_diagnostics.dart';
 
 Future<(String? path, String? yaml)> _readCurrentProfileFile(

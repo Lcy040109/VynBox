@@ -284,6 +284,19 @@ class _EditorState extends ConsumerState<_Editor> {
                       icon: const Icon(Icons.link),
                       label: const Text('添加代理'),
                     ),
+                    if (Platform.isWindows)
+                      OutlinedButton.icon(
+                        onPressed: () => run(
+                          () => _openCrossCore(
+                            context,
+                            hops,
+                            widget.config,
+                            entries,
+                          ),
+                        ),
+                        icon: const Icon(Icons.hub_outlined),
+                        label: const Text('跨内核组合 · 专家模式'),
+                      ),
                   ],
                 ),
               if (busy) const LinearProgressIndicator(),

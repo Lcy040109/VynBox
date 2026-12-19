@@ -6,7 +6,10 @@ import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/cores/packaged_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const root = r'D:\tmp\islet-build-1218';
+const root = String.fromEnvironment(
+  'VYNBOX_PROBE_ROOT',
+  defaultValue: r'D:\tmp\islet-build-1218',
+);
 const binaries = {
   CoreKind.mihomo: '$root\\mihomo-windows-amd64-compatible.exe',
   CoreKind.singBox:
