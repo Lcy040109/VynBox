@@ -171,7 +171,7 @@ class System {
     }
 
     if (system.isMacOS) {
-      return _isSetuidRootOwned(appPath.corePath, 'root:admin');
+      return false;
     }
 
     if (Platform.isLinux) {
@@ -199,50 +199,7 @@ class System {
       return result == true ? AuthorizeCode.success : AuthorizeCode.error;
     }
 
-    if (system.isMacOS) {
-      var quarantineCleared = true;
-      const quarantineAttr = 'com.apple.quarantine';
-      final core = _shellEscape(appPath.corePath);
-
-      final xattrCheck = await Process.run('/usr/bin/xattr', [
-        '-p',
-        quarantineAttr,
-        appPath.corePath,
-      ]);
-      if (xattrCheck.exitCode == 0) {
-        final removeResult = await Process.run('/usr/bin/xattr', [
-          '-d',
-          quarantineAttr,
-          appPath.corePath,
-        ]);
-        if (removeResult.exitCode == 0) {
-          commonPrint.log('Core quarantine cleared', module: 'System');
-        } else {
-          quarantineCleared = false;
-          commonPrint.warn(
-            'Clear core quarantine failed: ${removeResult.stderr.toString().trim()}',
-            module: 'System',
-          );
-        }
-      }
-
-      final shell = 'chown root:admin $core && chmod u+s $core';
-      final result = await Process.run('osascript', [
-        '-e',
-        'do shell script "$shell" with administrator privileges',
-      ]);
-
-      if (result.exitCode != 0) {
-        globalState.showNotifier(
-          !quarantineCleared
-              ? 'Failed to authorize VynBoxCore. Try: xattr -dr com.apple.quarantine /Applications/VynBox.app'
-              : appLocalizations.tunEnableRequireAdmin,
-        );
-        return AuthorizeCode.error;
-      }
-      return AuthorizeCode.success;
-    }
-
+    // macOS TUN requires a signed and validated network extension.
     return AuthorizeCode.error;
   }
 

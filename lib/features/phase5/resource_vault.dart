@@ -39,7 +39,7 @@ abstract final class ResourceVault {
     required bool seal,
   }) async {
     if (Platform.isWindows) return _dpapi(data, seal: seal);
-    if (Platform.isAndroid) {
+    if (Platform.isAndroid || Platform.isIOS || Platform.isMacOS) {
       final result = await _channel.invokeMethod<Uint8List>(
         seal ? 'seal' : 'open',
         data,

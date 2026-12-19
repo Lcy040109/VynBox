@@ -1402,6 +1402,11 @@ class AppController {
   }
 
   Future<Result<bool>> _requestAdmin(bool enableTun) async {
+    if (enableTun && system.isMacOS) {
+      _ref.read(realTunEnableProvider.notifier).value = false;
+      globalState.showNotifier('macOS 网络扩展尚未签名验证，TUN 不可用。');
+      return Result.success(false);
+    }
     final realTunEnable = _ref.read(realTunEnableProvider);
     final hasAdmin = await system.checkIsAdmin();
     if (enableTun && (!realTunEnable || !hasAdmin)) {

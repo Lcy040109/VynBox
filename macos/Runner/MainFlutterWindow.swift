@@ -22,12 +22,37 @@ class MainFlutterWindow: NSWindow {
             case "launchAtStartupIsEnabled":
                 result(LaunchAtLogin.isEnabled)
             case "launchAtStartupSetEnabled":
-                if let arguments = call.arguments as? [String: Any] {
-                    LaunchAtLogin.isEnabled = arguments["setEnabledValue"] as! Bool
+                guard let arguments = call.arguments as? [String: Any],
+                      let enabled = arguments["setEnabledValue"] as? Bool else {
+                    result(FlutterError(code: "INVALID_ARGUMENT", message: nil, details: nil))
+                    return
                 }
+                LaunchAtLogin.isEnabled = enabled
                 result(nil)
             default:
                 result(FlutterMethodNotImplemented)
+            }
+        }
+
+        let vault = ResourceVault()
+        FlutterMethodChannel(
+            name: "vynbox/resource-vault",
+            binaryMessenger: flutterViewController.engine.binaryMessenger
+        ).setMethodCallHandler { call, result in
+            guard call.method == "seal" || call.method == "open" else {
+                result(FlutterMethodNotImplemented)
+                return
+            }
+            guard let bytes = call.arguments as? FlutterStandardTypedData else {
+                result(FlutterError(code: "INVALID_ARGUMENT", message: nil, details: nil))
+                return
+            }
+            vault.transform(bytes.data, seal: call.method == "seal") { output in
+                if let output = output {
+                    result(FlutterStandardTypedData(bytes: output))
+                } else {
+                    result(FlutterError(code: "VAULT_UNAVAILABLE", message: nil, details: nil))
+                }
             }
         }
 

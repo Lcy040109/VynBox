@@ -1,0 +1,119 @@
+name: VynBox Apple build checks
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [vynbox/develop]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apple-check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apple:
+    name: ${{ matrix.platform }} / ${{ matrix.cpu }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {platform: macOS, cpu: arm64, runner: macos-15}
+          - {platform: macOS, cpu: x86_64, runner: macos-15-intel}
+          - {platform: iOS-iPadOS, cpu: arm64, runner: macos-15}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    env:
+      CPU: ${{ matrix.cpu }}
+      SENTRY_BACKEND: none
+      COCOAPODS_DISABLE_STATS: 'true'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Inspect host and pinned Flutter SDK
+        id: sdk
+        run: |
+          test "$(uname -m)" = "$CPU"
+          xcodebuild -version
+          pod --version
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, re
+          from pathlib import Path
+          flutter = json.loads(Path('.fvmrc').read_text())['flutter']
+          assert re.fullmatch(r'\d+\.\d+\.\d+', flutter)
+          version, = re.findall(r'^version: (\d+\.\d+\.\d+)\+\d+$', Path('pubspec.yaml').read_text(), re.M)
+          print('flutter=' + flutter)
+          print('version=' + version)
+          PY
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ steps.sdk.outputs.flutter }}
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: ${{ matrix.platform == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || 'aarch64-apple-ios' }}
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        if: matrix.platform == 'macOS'
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: core/go.sum
+      - name: Prepare shared sources and test imports
+        env:
+          TARGET: ${{ matrix.platform }}
+        run: |
+          if [[ "$TARGET" == iOS-iPadOS ]]; then
+            flutter config --no-enable-swift-package-manager
+          else
+            flutter config --enable-swift-package-manager
+          fi
+          flutter pub get
+          dart setup.dart assets
+          dart run build_runner build
+          flutter test --no-pub test/phase5/proxy_import_test.dart
+      - name: Test CryptoKit envelope without persisting keys
+        if: matrix.platform == 'macOS'
+        run: |
+          xcrun swiftc macos/Runner/ResourceVault.swift macos/Tests/VaultCheck.swift -o "$RUNNER_TEMP/vault-check"
+          "$RUNNER_TEMP/vault-check"
+      - name: Build universal CLI and check native application slice
+        if: matrix.platform == 'macOS'
+        env:
+          VERSION: ${{ steps.sdk.outputs.version }}
+        run: |
+          mkdir -p libclash/macos
+          for arch in arm64 amd64; do
+            (cd core && CGO_ENABLED=0 GOOS=darwin GOARCH="$arch" GOAMD64=v1 \
+              go build -trimpath -ldflags "-w -s -X github.com/metacubex/mihomo/constant.Version=v1.19.35" \
+                -tags "no_easytier,no_tailscale,no_zerotier,no_fake_tcp,with_low_memory" \
+                -o "$RUNNER_TEMP/core-$arch" .)
+          done
+          lipo -create "$RUNNER_TEMP/core-arm64" "$RUNNER_TEMP/core-amd64" -output libclash/macos/VynBoxCore
+          chmod 755 libclash/macos/VynBoxCore
+          flutter build macos --release --no-pub --target lib/main.dart --dart-define=APP_ENV=stable
+          contents=build/macos/Build/Products/Release/VynBox.app/Contents
+          test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = "com.vynbox.client"
+          test "$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")" = "$VERSION"
+          for binary in "$contents/MacOS/VynBox" "$contents/MacOS/VynBoxCore" "$contents/Frameworks/App.framework/App"; do
+            test -x "$binary"
+            lipo "$binary" -verify_arch "$CPU"
+            lipo -archs "$binary"
+          done
+      - name: Build iPhone and iPad without signing and inspect the embedded extension
+        if: matrix.platform == 'iOS-iPadOS'
+        env:
+          VERSION: ${{ steps.sdk.outputs.version }}
+        run: |
+          flutter test --no-pub test/apple
+          flutter build ios --release --no-codesign --no-pub --target lib/main_apple.dart
+          app=build/ios/iphoneos/Runner.app
+          provider="$app/PlugIns/PacketTunnel.appex"
+          test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$VERSION"
+          test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$provider/Info.plist")" = "com.apple.networkextension.packet-tunnel"
+          plutil -extract UIDeviceFamily json -o - "$app/Info.plist" | python3 -c 'import json,sys; assert {1,2}.issubset(json.load(sys.stdin))'
+          lipo "$app/Runner" -verify_arch arm64
+          lipo "$provider/PacketTunnel" -verify_arch arm64
+      - name: Record verification boundary
+        run: |
+          echo "Build and architecture checks only. Device, entitlement, VPN, signing, distribution and notarization checks remain outstanding. No app is published." >> "$GITHUB_STEP_SUMMARY"
