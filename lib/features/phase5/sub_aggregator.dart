@@ -1,3 +1,6 @@
+import 'profile_guard.dart';
+import 'resource_vault.dart';
+
 import 'dart:convert';
 import 'dart:io';
 
@@ -5,6 +8,8 @@ import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/cores/packaged_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
+
+part 'sub_source_store.dart';
 
 enum SubSourceRole {
   primary('主订阅'),
@@ -15,9 +20,9 @@ enum SubSourceRole {
   const SubSourceRole(this.label);
 
   static SubSourceRole fromId(String? id) => SubSourceRole.values.firstWhere(
-        (e) => e.name == id,
-        orElse: () => SubSourceRole.supplement,
-      );
+    (e) => e.name == id,
+    orElse: () => SubSourceRole.supplement,
+  );
 }
 
 class AggregatedSubSource {
@@ -72,18 +77,18 @@ class AggregatedSubSource {
   }
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'name': name,
-        'role': role.name,
-        'uriOrPath': uriOrPath,
-        'prefix': prefix,
-        'enabled': enabled,
-        'priority': priority,
-        if (lastSuccessAt != null)
-          'lastSuccessAt': lastSuccessAt!.toUtc().toIso8601String(),
-        if (lastError != null) 'lastError': lastError,
-        'lastNodeCount': lastNodeCount,
-      };
+    'id': id,
+    'name': name,
+    'role': role.name,
+    'uriOrPath': uriOrPath,
+    'prefix': prefix,
+    'enabled': enabled,
+    'priority': priority,
+    if (lastSuccessAt != null)
+      'lastSuccessAt': lastSuccessAt!.toUtc().toIso8601String(),
+    if (lastError != null) 'lastError': lastError,
+    'lastNodeCount': lastNodeCount,
+  };
 
   static AggregatedSubSource fromJson(Map<String, dynamic> map) =>
       AggregatedSubSource(
@@ -139,20 +144,33 @@ typedef SubHttpFetcher = Future<String> Function(String uri);
 /// - Preserves all `REJECT` / `REJECT-DROP` security rules from active sources.
 /// - Never emits `\/` escapes (uses `YamlSafeSerializer`).
 class SubAggregatorEngine {
-  static Future<String> _defaultHttpFetch(String uri) async {
+  static Future<String> fetchSubscription(String uri, {String? proxy}) async {
     final parsed = Uri.tryParse(uri);
-    if (parsed == null || (parsed.scheme != 'http' && parsed.scheme != 'https')) {
-      throw FormatException('无效订阅地址：$uri');
+    if (parsed == null ||
+        (parsed.scheme != 'http' && parsed.scheme != 'https')) {
+      throw const FormatException('无效订阅地址。');
     }
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 15);
+    final client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15);
     try {
+      if (proxy != null) {
+        if (!RegExp(r'^PROXY [0-9a-f]+:x@127\.0\.0\.1:[0-9]+$')
+                .hasMatch(proxy) ||
+            parsed.scheme != 'https') {
+          throw const FormatException('指定出口仅支持 HTTPS 订阅和内置检测代理。');
+        }
+        client.findProxy = (_) => proxy;
+      }
       final req = await client.getUrl(parsed);
-      req.headers.set(HttpHeaders.userAgentHeader, 'VynBox/1.1.0');
+      if (proxy != null) req.followRedirects = false;
+      req.headers.set(HttpHeaders.userAgentHeader, 'VynBox/1.1.1');
       final res = await req.close().timeout(const Duration(seconds: 20));
       if (res.statusCode < 200 || res.statusCode >= 300) {
         throw HttpException('HTTP ${res.statusCode}');
       }
-      return await res.transform(const Utf8Decoder(allowMalformed: true)).join();
+      return await res
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join();
     } finally {
       client.close(force: true);
     }
@@ -171,6 +189,7 @@ class SubAggregatorEngine {
         : await File(target).readAsString();
     final converted = SubscriptionConverter.normalizeToClashYaml(raw);
     final yamlText = converted.converted ? converted.outputContent : raw;
+    guardPrivateSource(yamlText);
     final loaded = loadYaml(PackagedCore.quoteShortIds(yamlText));
     if (loaded is! YamlMap) {
       throw const FormatException('订阅内容无法解析为有效的 YAML 配置');
@@ -188,7 +207,7 @@ class SubAggregatorEngine {
     List<AggregatedSubSource> sources, {
     SubHttpFetcher? httpFetcher,
   }) async {
-    final fetcher = httpFetcher ?? _defaultHttpFetch;
+    final fetcher = httpFetcher ?? fetchSubscription;
     final enabled = sources.where((s) => s.enabled).toList();
     if (enabled.isEmpty) {
       return SubAggregateResult(
@@ -233,7 +252,7 @@ class SubAggregatorEngine {
         );
         return true;
       } catch (e) {
-        final msg = e.toString().replaceAll(RegExp(r'https?://\S+'), '<url>');
+        final msg = e is HttpException ? '订阅请求失败' : '读取或解析订阅失败';
         failed[src.name] = msg;
         updatedById[src.id] = src.copyWith(lastError: msg);
         return false;
@@ -315,7 +334,9 @@ class SubAggregatorEngine {
       );
     }
 
-    final allNodeNames = mergedProxies.map((m) => m['name'].toString()).toList();
+    final allNodeNames = mergedProxies
+        .map((m) => m['name'].toString())
+        .toList();
     final primaryDoc = activeDocs.first.$2;
 
     // Preserve all non-terminal REJECT rules (including parameterized ones like
@@ -454,42 +475,5 @@ class SubAggregatorEngine {
       warnings: List.unmodifiable(warnings),
       updatedSources: [for (final s in sources) updatedById[s.id]!],
     );
-  }
-}
-
-/// Atomic local store for multi-subscription sources.
-class SubAggregatorStore {
-  final String storageDir;
-
-  const SubAggregatorStore(this.storageDir);
-
-  File get _file => File(p.join(storageDir, 'sub_aggregator_sources.json'));
-
-  List<AggregatedSubSource> loadSync() {
-    if (!_file.existsSync()) return const [];
-    try {
-      final decoded = jsonDecode(_file.readAsStringSync());
-      if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map<dynamic, dynamic>>()
-          .map((m) => AggregatedSubSource.fromJson(m.cast<String, dynamic>()))
-          .where((s) => s.id.isNotEmpty && s.name.isNotEmpty)
-          .toList();
-    } catch (_) {
-      return const [];
-    }
-  }
-
-  Future<List<AggregatedSubSource>> load() async => loadSync();
-
-  Future<void> save(List<AggregatedSubSource> sources) async {
-    await Directory(storageDir).create(recursive: true);
-    final tmp = File('${_file.path}.tmp');
-    await tmp.writeAsString(
-      const JsonEncoder.withIndent('  ')
-          .convert(sources.map((s) => s.toJson()).toList()),
-      flush: true,
-    );
-    await tmp.rename(_file.path);
   }
 }

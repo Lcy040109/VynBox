@@ -6,6 +6,7 @@ import 'package:bett_box/clash/core.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/cores/subscription_converter.dart';
 import 'package:bett_box/enum/enum.dart';
+import 'package:bett_box/features/phase5/profile_guard.dart';
 import 'package:bett_box/state.dart';
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -330,6 +331,7 @@ extension ProfileExtension on Profile {
         }
       }
       final setup = validate ? await globalState.buildValidateParams(this) : null;
+      await guardProfileRefresh(await appPath.getProfilePath(id));
       final message = await clashCore.importProfile(
         source: effectiveSource,
         output: await appPath.getProfilePath(id),

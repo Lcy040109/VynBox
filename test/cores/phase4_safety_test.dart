@@ -182,12 +182,16 @@ rules: ["DOMAIN,example.invalid,two","MATCH,one"]
   }
 
   test('Xray refuses plaintext downgrade of TLS HTTP', () {
-    expect(
-      UnifiedConfigAdapter.translateToXray(
-        safe.replaceFirst('type: http', 'type: http, tls: true'),
-      ).success,
-      isFalse,
+    final result = UnifiedConfigAdapter.translateToXray(
+      safe.replaceFirst('type: http', 'type: http, tls: true'),
     );
+    expect(result.success, isTrue);
+    final config = jsonDecode(result.outputContent!) as Map;
+    final node = (config['outbounds'] as List).cast<Map<String,Object?>>()
+        .singleWhere((ob) => ob['tag'] == 'A');
+    final stream = node['streamSettings'] as Map;
+    expect(stream['security'], 'tls');
+    expect((stream['tlsSettings'] as Map)['allowInsecure'], isNull);
   });
 
   test('failed restoration never claims rollback', () async {

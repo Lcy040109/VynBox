@@ -107,6 +107,7 @@ class MainActivity : FlutterActivity() {
         }
 
         setupHapticsChannel(flutterEngine)
+        ResourceVault.register(flutterEngine.dartExecutor.binaryMessenger)
 
         GlobalState.flutterEngine = flutterEngine
     }

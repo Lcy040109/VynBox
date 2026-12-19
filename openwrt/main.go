@@ -13,13 +13,14 @@ import (
 	"strings"
 )
 
-//go:embed web/index.html web/tokens.css web/app.css web/app.js
+//go:embed web/index.html web/tokens.css web/app.css web/app.js web/library.js
 var webFS embed.FS
 
 var allowedStaticAssets = map[string]string{
 	"tokens.css": "text/css; charset=utf-8",
 	"app.css":    "text/css; charset=utf-8",
 	"app.js":     "application/javascript; charset=utf-8",
+	"library.js": "application/javascript; charset=utf-8",
 }
 
 func isLoopbackListen(addr string) bool {
@@ -157,6 +158,7 @@ func buildHandler(mgr *Manager, authToken string) http.Handler {
 		}
 	}))
 
+	mux.HandleFunc("/api/library", requireAuth(mgr.libraryAPI(authToken != "")))
 	mux.HandleFunc("/api/chains", requireAuth(func(w http.ResponseWriter, r *http.Request) {
 		switch r.Method {
 		case http.MethodGet:

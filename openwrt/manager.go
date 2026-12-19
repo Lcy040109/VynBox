@@ -56,6 +56,7 @@ type StatusSnapshot struct {
 }
 
 type Manager struct {
+	live      *runtimeSnapshot
 	mu        sync.Mutex
 	spec      CoreSpec
 	cmd       *exec.Cmd
@@ -309,31 +310,50 @@ func (m *Manager) Start() error {
 		m.mu.Unlock()
 		return errors.New(m.lastError)
 	}
-	args, err := CoreArgs(m.spec.Type, m.spec.ConfigPath, m.spec.WorkDir)
+	live, err := m.spec.runtimeConfig()
+	if err != nil {
+		m.lastError = err.Error()
+		m.mu.Unlock()
+		return err
+	}
+	path := live.path
+	private := path != m.spec.ConfigPath
+	args, err := CoreArgs(m.spec.Type, path, m.spec.WorkDir)
 	if err != nil {
 		m.lastError = err.Error()
 		m.mu.Unlock()
 		return err
 	}
 	cmd := exec.Command(m.spec.BinaryPath, args...)
-	stdout, _ := cmd.StdoutPipe()
-	stderr, _ := cmd.StderrPipe()
+	var stdout, stderr io.ReadCloser
+	// A native error can include full authentication fields. Never stream it for private chains.
+	if !private {
+		stdout, _ = cmd.StdoutPipe()
+		stderr, _ = cmd.StderrPipe()
+	}
 	if err := cmd.Start(); err != nil {
+		if private {
+			os.Remove(path)
+		}
 		m.lastError = err.Error()
 		m.mu.Unlock()
 		return err
 	}
 	m.cmd = cmd
+	m.live = live
 	m.startedAt = time.Now()
 	m.lastError = ""
 	m.mu.Unlock()
 
 	m.appendLog(fmt.Sprintf("started %s (pid=%d)", m.spec.Type, cmd.Process.Pid))
-	go m.pipeLogs(stdout)
-	go m.pipeLogs(stderr)
+	go m.pipeLogs(stdout, live)
+	go m.pipeLogs(stderr, live)
 	go func() {
 		err := cmd.Wait()
 		m.mu.Lock()
+		if live.path != m.spec.ConfigPath {
+			os.Remove(live.path)
+		}
 		if m.cmd == cmd {
 			m.cmd = nil
 			if err != nil {
@@ -346,13 +366,18 @@ func (m *Manager) Start() error {
 	return nil
 }
 
-func (m *Manager) pipeLogs(r io.Reader) {
+func (m *Manager) pipeLogs(r io.Reader, source *runtimeSnapshot) {
 	if r == nil {
 		return
 	}
 	sc := bufio.NewScanner(r)
 	for sc.Scan() {
-		m.appendLog(sc.Text())
+		m.mu.Lock()
+		hidden := source == nil || source.private || source != m.live
+		m.mu.Unlock()
+		if !hidden {
+			m.appendLog(sc.Text())
+		}
 	}
 }
 

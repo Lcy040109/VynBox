@@ -7,6 +7,7 @@ import 'core_types.dart';
 import 'yaml_serializer.dart';
 
 part 'profile_parser.dart';
+part 'chain_translation.dart';
 part 'node_translation.dart';
 
 const List<String> _privateLanCidrs = [
@@ -79,6 +80,8 @@ class UnifiedProfileConfig {
   final String mode;
   final List<UnifiedProxyNode> nodes;
   final Map<String, List<String>> groups;
+  final Set<String> staticSelectors;
+  final bool hasPrivateRoutes;
   final String? primaryTarget;
   final String? selectedNodeName;
   final List<UnifiedRoutingRule> rules;
@@ -93,6 +96,8 @@ class UnifiedProfileConfig {
     required this.mode,
     required this.nodes,
     this.groups = const {},
+    this.staticSelectors = const {},
+    this.hasPrivateRoutes = false,
     this.primaryTarget,
     required this.selectedNodeName,
     required this.rules,
@@ -162,6 +167,11 @@ class UnifiedConfigAdapter {
       final doc = loadYaml(quoted);
       if (doc is! YamlMap || doc['proxy-groups'] is! YamlList) return yaml;
       final plainDoc = (_yamlToJsonSafe(doc) as Map).cast<String, Object?>();
+      final nodes = plainDoc['proxies'];
+      final strict = plainDoc.containsKey('x-vynbox-private-routes') ||
+          (nodes is List && nodes.whereType<Map<Object?, Object?>>().any(
+            (n) => n.containsKey('dialer-proxy'),
+          ));
       final rawGroups = plainDoc['proxy-groups'];
       if (rawGroups is! List) return yaml;
       final groups = <Object?>[];
@@ -174,6 +184,11 @@ class UnifiedConfigAdapter {
         final name = groupMap['name']?.toString();
         final selected = name == null ? null : selections[name];
         final options = groupMap['proxies'];
+        if (strict && selected != null && selected.isNotEmpty &&
+            groupMap['type'] == 'select' && !groupMap.containsKey('use') &&
+            (options is! List || !options.contains(selected))) {
+          throw const FormatException('已选中转或出口不在当前策略组内，请重新选择。');
+        }
         if (selected == null ||
             options is! List ||
             !options.contains(selected)) {
@@ -187,6 +202,8 @@ class UnifiedConfigAdapter {
       }
       plainDoc['proxy-groups'] = groups;
       return YamlSafeSerializer.encode(plainDoc);
+    } on FormatException {
+      rethrow;
     } catch (_) {
       return yaml;
     }
@@ -324,6 +341,16 @@ class UnifiedConfigAdapter {
 
     final allNames = cfg.nodes.map((n) => n.name).toSet();
     final allowed = translatedNames.toSet();
+    final chainError = _wireChains(cfg, CoreKind.singBox, outbounds);
+    if (chainError != null) {
+      return ConfigTranslationResult(
+        targetCore: CoreKind.singBox,
+        configMode: CoreConfigMode.unified,
+        success: false,
+        errors: [chainError],
+        unsupportedNodes: List.unmodifiable(unsupportedNodes),
+      );
+    }
     if (allowed.isEmpty) {
       return ConfigTranslationResult(
         targetCore: CoreKind.singBox,
@@ -569,6 +596,16 @@ class UnifiedConfigAdapter {
 
     final allNames = cfg.nodes.map((n) => n.name).toSet();
     final allowed = translatedNames.toSet();
+    final chainError = _wireChains(cfg, CoreKind.xray, outbounds);
+    if (chainError != null) {
+      return ConfigTranslationResult(
+        targetCore: CoreKind.xray,
+        configMode: CoreConfigMode.unified,
+        success: false,
+        errors: [chainError],
+        unsupportedNodes: List.unmodifiable(unsupportedNodes),
+      );
+    }
     if (allowed.isEmpty) {
       return ConfigTranslationResult(
         targetCore: CoreKind.xray,

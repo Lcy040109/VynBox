@@ -4,6 +4,9 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import 'core_types.dart';
+import 'config_adapter.dart';
+
+part 'unified_proxy_snapshot.dart';
 
 /// Real outbound node parsed from a native sing-box or Xray-core JSON profile.
 @immutable
@@ -73,6 +76,7 @@ class CoreProxyCompatibility {
     'socks5',
     'socks',
     'http',
+    'https',
     'direct',
     'reject',
     'rejectdrop',
@@ -87,7 +91,6 @@ class CoreProxyCompatibility {
     ..._xrayUnifiedSupported,
     'hysteria2',
     'tuic',
-    'https',
   };
 
   /// Returns null if supported, or a concise Chinese reason if the active core
@@ -115,6 +118,13 @@ class NativeCoreProxyAdapter {
   static const _singBoxGroupTypes = {'selector', 'urltest'};
   static const _singBoxBuiltinTypes = {'direct', 'block', 'dns'};
   static const _xrayBuiltinProtocols = {'freedom', 'blackhole', 'dns'};
+
+  /// Read the actual unified subscription when the IPC backend has no groups.
+  static NativeCoreProxySnapshot parseUnified(
+    CoreKind core,
+    String yaml,
+    Map<String,String> selections,
+  ) => _parseUnifiedSnapshot(core, yaml, selections);
 
   static NativeCoreProxySnapshot parse(CoreKind core, String rawJson) {
     if (rawJson.trim().isEmpty) {

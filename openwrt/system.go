@@ -118,7 +118,7 @@ func CollectSystemMetrics() SystemMetrics {
 	runtime.ReadMemStats(&ms)
 
 	metrics := SystemMetrics{
-		Version: "1.1.0",
+		Version: "1.1.1",
 		GOOS:    runtime.GOOS,
 		GOARCH:  runtime.GOARCH,
 		NumCPU:  runtime.NumCPU(),

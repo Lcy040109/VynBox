@@ -18,11 +18,15 @@ import 'package:material_ui/material_ui.dart';
 class NativeCoreProxiesView extends ConsumerStatefulWidget {
   final CoreKind activeCore;
   final String? nativeConfigPath;
+  final NativeCoreProxySnapshot? unified;
+  final Future<void> Function(String, String)? onUnifiedSelect;
 
   const NativeCoreProxiesView({
     super.key,
     required this.activeCore,
-    required this.nativeConfigPath,
+    this.nativeConfigPath,
+    this.unified,
+    this.onUnifiedSelect,
   });
 
   @override
@@ -47,13 +51,18 @@ class _NativeCoreProxiesViewState extends ConsumerState<NativeCoreProxiesView> {
   @override
   void didUpdateWidget(covariant NativeCoreProxiesView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.activeCore != widget.activeCore ||
+    if (oldWidget.unified != widget.unified ||
+        oldWidget.activeCore != widget.activeCore ||
         oldWidget.nativeConfigPath != widget.nativeConfigPath) {
       _loadSnapshot();
     }
   }
 
   void _loadSnapshot() {
+    if (widget.unified != null) {
+      _snapshot = widget.unified;
+      return;
+    }
     final path = widget.nativeConfigPath;
     if (path == null || path.isEmpty || !File(path).existsSync()) {
       _snapshot = NativeCoreProxySnapshot(
@@ -98,7 +107,11 @@ class _NativeCoreProxiesViewState extends ConsumerState<NativeCoreProxiesView> {
 
   Future<void> _selectNode(NativeCoreGroup group, String member) async {
     if (!group.editable) {
-      globalState.showNotifier('${group.name} 为只读均衡组，由内核自动调度。');
+      globalState.showNotifier('${group.name} 为只读列表，请在兼容的手选策略组中切换。');
+      return;
+    }
+    if (widget.unified != null) {
+      await widget.onUnifiedSelect?.call(group.name, member);
       return;
     }
     final ok = await ref
@@ -115,7 +128,7 @@ class _NativeCoreProxiesViewState extends ConsumerState<NativeCoreProxiesView> {
     if (ms == null) return const SizedBox.shrink();
     final isTimeout = ms < 0;
     return Text(
-      isTimeout ? 'Timeout' : '${ms}ms',
+      isTimeout ? 'TCP 超时' : 'TCP ${ms}ms',
       style: context.textTheme.labelSmall?.copyWith(
         color: isTimeout
             ? context.colorScheme.error

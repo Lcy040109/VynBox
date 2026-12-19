@@ -146,9 +146,19 @@ Map<String, Object?>? _buildSingBoxTls(
   return (valid: false, transport: null);
 }
 
+bool _invalidProxyOptions(UnifiedProxyNode node) {
+  if (!const {'http', 'socks5'}.contains(node.type)) return false;
+  final r = node.raw;
+  return (r['username'] == null) != (r['password'] == null) ||
+      r['skip-cert-verify'] == true ||
+      r.containsKey('headers') ||
+      r.containsKey('reality-opts') ||
+      (r.containsKey('tls') && r['tls'] is! bool);
+}
+
 Map<String, Object?>? _translateNodeToSingBox(UnifiedProxyNode node) {
   final r = node.raw;
-  if (r.containsKey('dialer-proxy')) return null;
+  if (_invalidProxyOptions(node)) return null;
 
   switch (node.type) {
     case 'http':
@@ -382,15 +392,16 @@ Map<String, Object?>? _buildXrayStreamSettings(
 
 Map<String, Object?>? _translateNodeToXray(UnifiedProxyNode node) {
   final r = node.raw;
-  if (r.containsKey('dialer-proxy')) return null;
+  if (_invalidProxyOptions(node)) return null;
 
   switch (node.type) {
     case 'http':
-      // Never silently downgrade TLS HTTP to plaintext in Xray-core.
-      if (r['tls'] == true) return null;
+      final stream = _buildXrayStreamSettings(r, forceTls: false);
+      if (stream == null || stream['network'] != 'tcp') return null;
       return {
         'tag': node.name,
         'protocol': 'http',
+        if (r['tls'] == true) 'streamSettings': stream,
         'settings': {
           'servers': [
             {
