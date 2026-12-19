@@ -1,0 +1,434 @@
+name: VynBox verified packages
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vynbox-packages-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: false
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.vfs.watch=false
+  SENTRY_BACKEND: none
+
+jobs:
+  version:
+    if: github.repository == 'Lcy040109/VynBox' && (github.event_name == 'workflow_dispatch' || github.ref_name != 'v1.1.2')
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.read.outputs.version }}
+      publish: ${{ steps.read.outputs.publish }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: read
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          version, = re.findall(r'^version:\s*(\d+\.\d+\.\d+)\+\d+$', Path("pubspec.yaml").read_text(), re.M)
+          publish = os.environ['GITHUB_EVENT_NAME'] == 'push'
+          if publish and (os.environ['GITHUB_REF_NAME'] != 'v'+version or tuple(map(int,version.split('.'))) < (1,1,3)):
+              raise SystemExit("Tag and pubspec must agree. Automatic previews start at 1.1.3.")
+          with open(os.environ['GITHUB_OUTPUT'], 'a') as output:
+              print("version="+version, "publish="+str(publish).lower(), sep="\n", file=output)
+          PY
+
+  openwrt:
+    name: OpenWrt ${{ matrix.series }} / ${{ matrix.format }}
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {series: '24.10', format: ipk}
+          - {series: '25.12', format: apk}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: openwrt/go.sum
+      - name: Test and stage both architectures
+        run: |
+          (cd openwrt && go vet ./...)
+          python3 tools/build_openwrt_packages.py --out dist/openwrt --stage-apk dist/openwrt-stage
+      - name: Build Alpine package format with apk-tools 3
+        if: matrix.format == 'apk'
+        run: |
+          docker run --rm --network none -v "$PWD:/work" -w /work alpine:3.23 \
+            sh tools/openwrt_apk.sh dist/openwrt-stage dist/openwrt
+          python3 tools/verify_openwrt_packages.py dist/openwrt-stage dist/openwrt
+      - name: Check package matrix
+        env:
+          PREFIX: VynBox-OpenWrt-${{ matrix.series }}-v${{ needs.version.outputs.version }}
+          EXT: ${{ matrix.format }}
+        run: |
+          mkdir publish
+          for arch in aarch64_cortex-a53 aarch64_generic x86_64 LuCI-all; do
+            name="$PREFIX-$arch.$EXT"
+            test -s "dist/openwrt/$name"
+            cp "dist/openwrt/$name" publish/
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-openwrt-${{ matrix.format }}
+          path: publish/
+          if-no-files-found: error
+
+  android:
+    name: Android ARM64 APK
+    runs-on: ubuntu-24.04
+    needs: version
+    timeout-minutes: 55
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Java 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: core/go.sum
+
+      - name: Setup Rust (Android)
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: aarch64-linux-android
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version-file: '.fvmrc'
+          cache: true
+
+      - name: Install Android NDK 28.2.13676358 & libclang
+        shell: bash
+        run: |
+          sudo apt-get update && sudo apt-get install -y libclang-dev
+          NDK_VERSION="28.2.13676358"
+          yes | "${ANDROID_SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager" --install "ndk;${NDK_VERSION}" >/dev/null 2>&1 || true
+          test -d "${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
+          echo "ANDROID_NDK=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}" >> "$GITHUB_ENV"
+
+      - name: Test Go Core
+        working-directory: core
+        run: go test -tags "no_easytier,no_tailscale,no_zerotier,no_fake_tcp,with_low_memory" .
+
+      - name: Build Android ARM64 libmeta.so
+        shell: bash
+        run: |
+          mkdir -p libclash/android/arm64-v8a
+          CC="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang"
+          CXX="${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android24-clang++"
+          (cd core && CGO_ENABLED=1 GOOS=android GOARCH=arm64 CC="${CC}" CXX="${CXX}" \
+            go build -trimpath -ldflags='-w -s -X github.com/metacubex/mihomo/constant.Version=v1.19.35 -extldflags "-Wl,-z,max-page-size=16384"' \
+            -tags="no_easytier,no_tailscale,no_zerotier,no_fake_tcp,with_low_memory" \
+            -buildmode=c-shared -o ../libclash/android/arm64-v8a/libmeta.so .)
+
+      - name: Restore hash-locked optional CLI cores from the previous release
+        run: |
+          curl --retry 3 --fail --location --silent --show-error \
+            https://github.com/Lcy040109/VynBox/releases/download/v1.1.1/VynBox-1.1.1-android-arm64.apk -o "$RUNNER_TEMP/cores.apk"
+          echo "d23330006a2f74f6b7bed47dca27c232b5d4c6777809291452e91a149bd9bb86  $RUNNER_TEMP/cores.apk" | sha256sum --check
+          python3 - <<'PY'
+          import hashlib, os, zipfile
+          from pathlib import Path
+          dest = Path('libclash/android/arm64-v8a')
+          pins = Path('android/app/src/main/kotlin/com/appshub/bettbox/plugins/PackagedBackend.kt').read_text()
+          with zipfile.ZipFile(Path(os.environ['RUNNER_TEMP'])/'cores.apk') as apk:
+              for name in ['libsmart.so','libsingbox.so','libxray.so']:
+                  payload = apk.read('lib/arm64-v8a/'+name)
+                  digest = hashlib.sha256(payload).hexdigest()
+                  if f'"{name}" to "{digest}"' not in pins:
+                      raise SystemExit(f'Update release input pins for {name}')
+                  (dest/name).write_bytes(payload)
+          PY
+      - name: Test app and build Android for isolated signing
+        run: |
+          flutter pub get
+          dart setup.dart assets
+          dart run build_runner build
+          flutter test --no-pub test/common/vynbox_brand_test.dart test/clash/ test/phase5/
+          flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define=APP_ENV=stable --dart-define=APP_ASSET_SUFFIX=android-arm64-v8a.apk
+          mkdir staging
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk staging/input.apk
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          with zipfile.ZipFile('staging/input.apk') as apk:
+              assert apk.testzip() is None
+              for name in ['libsmart.so','libsingbox.so','libxray.so']:
+                  assert apk.read('lib/arm64-v8a/'+name)==Path('libclash/android/arm64-v8a',name).read_bytes()
+              for name in ['libmeta.so','libcore.so','libcode_forge.so','libapp.so']:
+                  assert apk.read('lib/arm64-v8a/'+name).startswith(b'\x7fELF')
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: android-for-signing
+          path: staging/input.apk
+          if-no-files-found: error
+          retention-days: 2
+
+  sign:
+    needs: [version, android]
+    if: needs.version.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: android-for-signing
+          path: staging
+      - name: Verify Android tooling
+        run: |
+          if [[ ! -x "$ANDROID_HOME/build-tools/36.0.0/apksigner" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install 'build-tools;36.0.0'
+          fi
+      - name: Sign without checking out or running project code
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+          KEYSTORE: ${{ secrets.VYNBOX_KEYSTORE_B64 }}
+          STORE_PASS: ${{ secrets.VYNBOX_STORE_PASSWORD }}
+          KEY_PASS: ${{ secrets.VYNBOX_KEY_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.VYNBOX_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [[ -z $KEYSTORE || -z $STORE_PASS || -z $KEY_ALIAS || -z $KEY_PASS ]]; then
+            echo 'Missing signing credentials. Publication blocked.' >&2
+            exit 1
+          fi
+          umask 077
+          key=$(mktemp)
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "$KEYSTORE" | base64 -d > "$key"
+          unset KEYSTORE
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir publish
+          apk="publish/VynBox-Android-v$VERSION-arm64-v8a.apk"
+          "$sdk/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASS \
+            --key-pass env:KEY_PASS --v4-signing-enabled false --out "$apk" staging/input.apk
+          unset STORE_PASS KEY_PASS KEY_ALIAS
+          "$sdk/apksigner" verify --print-certs "$apk" > "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 55adf334c50fe2173b5ad1fee786b5f8896f578c278e38aab65936b46e76d6a3' "$RUNNER_TEMP/cert.txt"
+          "$sdk/zipalign" -c -P 16 4 "$apk"
+          "$sdk/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='com.vynbox.client'" "$RUNNER_TEMP/badging.txt" | grep -F "versionName='$VERSION'"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-android
+          path: publish/*.apk
+          if-no-files-found: error
+
+  windows:
+    name: Windows AMD64 (Installer & Portable)
+    runs-on: windows-2022
+    needs: version
+    timeout-minutes: 75
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - name: Enable Git long paths
+        run: git config --global core.longpaths true
+
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: '1.25.x'
+          cache-dependency-path: core/go.sum
+
+      - name: Setup Rust (Windows)
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+        with:
+          toolchain: stable
+          targets: x86_64-pc-windows-msvc
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version-file: '.fvmrc'
+          cache: true
+
+      - name: Patch sing-tun Windows ForwardingEnabled
+        shell: bash
+        run: |
+          cd core
+          SING_TUN_VERSION=$(grep -E 'github\.com/metacubex/sing-tun\s+v[^[:space:]]+' go.mod | awk '{print $2}')
+          go mod download "github.com/metacubex/sing-tun@${SING_TUN_VERSION}"
+          MOD_CACHE=$(go env GOMODCACHE | tr '\\' '/')
+          FILE="${MOD_CACHE}/github.com/metacubex/sing-tun@${SING_TUN_VERSION}/tun_windows.go"
+          chmod +w "${FILE}"
+          perl -pi -e 's/inetIf\.ForwardingEnabled = true/inetIf.ForwardingEnabled = false/g' "${FILE}"
+
+      - name: Test & Build Windows Core + Helper
+        shell: pwsh
+        run: |
+          Push-Location core
+          go test -tags "no_easytier,no_tailscale,no_zerotier,no_fake_tcp,with_low_memory" .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path ..\libclash\windows | Out-Null
+          $env:CGO_ENABLED = "0"; $env:GOOS = "windows"; $env:GOARCH = "amd64"
+          go build -trimpath -ldflags "-w -s -X github.com/metacubex/mihomo/constant.Version=v1.19.35" -tags "no_easytier,no_tailscale,no_zerotier,no_fake_tcp,with_low_memory" -o ..\libclash\windows\VynBoxCore.exe .
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+
+          $coreHash = (Get-FileHash libclash\windows\VynBoxCore.exe -Algorithm SHA256).Hash.ToLower()
+          $env:TOKEN = $coreHash
+          Push-Location services\helper
+          cargo build --release --features windows-service
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Pop-Location
+          Copy-Item services\helper\target\release\helper.exe libclash\windows\VynBoxHelperService.exe -Force
+
+      - name: Prepare verified CLI binaries for the cross-core tests and optional package
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          $env:PROBES = "$env:RUNNER_TEMP\probes"
+          python -X utf8 -c @'
+          import hashlib, io, os, urllib.request, zipfile
+          from pathlib import Path
+
+          def archive(url, digest):
+              with urllib.request.urlopen(url, timeout=150) as response:
+                  data = response.read()
+              if hashlib.sha256(data).hexdigest() != digest:
+                  raise SystemExit("CLI archive SHA-256 mismatch")
+              return zipfile.ZipFile(io.BytesIO(data))
+
+          cli = archive(
+              'https://github.com/Lcy040109/VynBox/releases/download/v1.1.1/VynBox-1.1.1-windows-amd64-optional-cores.zip',
+              '379a743b90ca67c98ea335d94bba5b1e32f7223061f2c31e7dd781cf3daecb3b')
+          mh = archive(
+              'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-compatible-v1.19.35.zip',
+              'ef7dd4dfd66a3c0f89325b6a69a946ca0962f5419c2e35df70d64647cde5dc6a')
+          pins = Path('lib/features/cross_core/session.dart').read_text(encoding='utf8')
+          Path('publish').mkdir()
+          with zipfile.ZipFile('publish/VynBox-Windows-v'+os.environ['VERSION']+'-x64-Optional-Cores.zip', 'w', zipfile.ZIP_DEFLATED) as out:
+              for source, name, target in [
+                  (mh, 'mihomo-windows-amd64-compatible.exe', 'mihomo-windows-amd64-compatible.exe'),
+                  (cli, 'sing-box.exe', 'phase4-probes/sing-box/sing-box-1.14.9-windows-amd64/sing-box.exe'),
+                  (cli, 'xray.exe', 'phase4-probes/xray/xray.exe'),
+                  (cli, 'mihomo-smart-1348c4d.exe', 'smart-probe/mihomo-windows-amd64-v2-go125.exe'),
+              ]:
+                  data = source.read(name)
+                  if hashlib.sha256(data).hexdigest() not in pins:
+                      raise SystemExit("CLI binary SHA-256 mismatch: "+name)
+                  path = Path(os.environ['PROBES'])/target
+                  path.parent.mkdir(parents=True, exist_ok=True)
+                  path.write_bytes(data)
+                  out.writestr(name, data)
+          '@
+
+      - name: Fetch Assets, Build Windows App & Package
+        shell: pwsh
+        run: |
+          $coreHash = (Get-FileHash libclash\windows\VynBoxCore.exe -Algorithm SHA256).Hash.ToLower()
+          $PSNativeCommandUseErrorActionPreference = $true
+          flutter pub get
+          dart setup.dart assets
+          dart run build_runner build
+          flutter test --no-pub --timeout 120s "--dart-define=VYNBOX_PROBE_ROOT=$env:RUNNER_TEMP\probes" test/cross_core test/cores/chain_loopback_test.dart test/phase5
+          flutter build windows --release --dart-define=APP_ENV=stable --dart-define=CORE_SHA256=$coreHash --dart-define=APP_ASSET_SUFFIX=windows-amd64-setup.exe
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          dart run windows/packaging/exe/package_windows.dart --arch amd64 --env stable --portable --installer
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $prefix = "publish\VynBox-Windows-v$env:VERSION-x64"
+          Copy-Item "dist\VynBox-$env:VERSION-windows-amd64-setup.exe" "$prefix.exe"
+          Copy-Item "dist\VynBox-$env:VERSION-windows-amd64-portable.zip" "$prefix-Portable.zip"
+          if ((Get-Item "$prefix.exe").Length -lt 1MB) { throw 'Invalid installer' }
+          python -m zipfile -t "$prefix-Portable.zip"
+          python -m zipfile -t "$prefix-Optional-Cores.zip"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-windows
+          path: publish/
+          if-no-files-found: error
+
+  release:
+    if: needs.version.outputs.publish == 'true'
+    needs: [version, sign, windows, openwrt]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: packages
+      - name: Allow only the expected packages and generate checksums
+        working-directory: packages
+        env:
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          python3 - <<'PY'
+          import os
+          from pathlib import Path
+          version = os.environ["VERSION"]
+          files = {f"VynBox-Android-v{version}-arm64-v8a.apk"}
+          for ending in [".exe","-Portable.zip","-Optional-Cores.zip"]:
+              files.add(f"VynBox-Windows-v{version}-x64{ending}")
+          for series, ext in [("24.10","ipk"),("25.12","apk")]:
+              for arch in ["aarch64_cortex-a53","aarch64_generic","x86_64","LuCI-all"]:
+                  files.add(f"VynBox-OpenWrt-{series}-v{version}-{arch}.{ext}")
+          if files != set(os.listdir(".")) or not all(Path(f).is_file() and Path(f).stat().st_size for f in files):
+              raise SystemExit("Unexpected release files, refusing publication")
+          PY
+          sha256sum VynBox-* > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish a preview of this tag without modifying prior releases
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          tag="v$VERSION"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          试用版。请先核对 SHA256SUMS.txt 并备份配置。真机和公网出口尚未验收。
+          Android 只安装 VynBox-Android 开头的 APK。Windows x64 可选安装版或便携版，未做代码签名。
+          OpenWrt / ImmortalWrt 24.10 用 IPK，25.12 用 OpenWrt APK。先安装匹配 CPU 的后端，再安装同版本 LuCI-all 组件。路由器包不含内核。
+          [安装说明与兼容性](https://github.com/$GH_REPO/blob/$tag/README.md)
+          EOF
+          gh release create "$tag" --verify-tag --prerelease --draft \
+            --title "VynBox $tag" --notes-file "$RUNNER_TEMP/notes.md" VynBox-* SHA256SUMS.txt
+          gh release view "$tag" --json assets > "$RUNNER_TEMP/remote.json"
+          python3 - <<'PY'
+          import hashlib, json, os
+          from pathlib import Path
+          remote = json.loads((Path(os.environ['RUNNER_TEMP'])/'remote.json').read_text())["assets"]
+          local = {f.name:'sha256:'+hashlib.file_digest(f.open("rb"),"sha256").hexdigest() for f in Path('.').iterdir()}
+          if local != {a['name']:a['digest'] for a in remote if a['state']=='uploaded'}:
+              raise SystemExit("Draft differs from local assets")
+          PY
+          gh release edit "$tag" --draft=false --prerelease

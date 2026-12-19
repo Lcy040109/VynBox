@@ -11,6 +11,15 @@ class _FixedViewSize extends ViewSize {
 }
 
 void main() {
+  test('new release files distinguish Android from router APKs', () {
+    expect(AppUpdater.releaseFile('v1.1.2', 'android-arm64-v8a.apk'),
+        'VynBox-Android-v1.1.2-arm64-v8a.apk');
+    expect(AppUpdater.releaseFile('1.1.10', 'windows-amd64-setup.exe'),
+        'VynBox-Windows-v1.1.10-x64.exe');
+    expect(AppUpdater.releaseFile('v1.1.1', 'windows-amd64-setup.exe'),
+        'VynBox-1.1.1-windows-amd64-setup.exe');
+  });
+
   test('VynBox brand identity and updater isolation', () {
     expect(AppIdentity.productName, 'VynBox');
     expect(AppIdentity.packageId, 'com.vynbox.client');

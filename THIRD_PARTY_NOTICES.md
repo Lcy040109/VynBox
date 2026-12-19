@@ -1,0 +1,16 @@
+# 第三方项目与版权
+
+VynBox 保留仓库中的 [GNU GPL v3 许可证正文](LICENSE) 和上游源码版权声明。以下链接用于定位上游源码、许可证与构建版本。第三方组件保留各自许可，不因随附分发改变授权条件。
+
+| 项目 | 用途与来源 |
+| --- | --- |
+| [Bettbox](https://github.com/appshubcc/Bettbox) 与 [FlClash](https://github.com/chen08209/FlClash) | Flutter 客户端、桌面集成与界面基础，GPL v3 |
+| [Mihomo](https://github.com/MetaCubeX/mihomo/tree/v1.19.35) | 主内核及 Windows 试用组合的独立 CLI，GPL v3。嵌入版依赖及本地调整另见 [core/go.mod](core/go.mod) 和 core 源码 |
+| [Mihomo Smart](https://github.com/vernesong/mihomo/tree/1348c4d) | 可选 Smart CLI，GPL v3 |
+| [sing-box](https://github.com/SagerNet/sing-box/tree/v1.14.9) | 可选协议内核，参见 [上游许可](https://github.com/SagerNet/sing-box/blob/v1.14.9/LICENSE) |
+| [Xray-core](https://github.com/XTLS/Xray-core/tree/v26.11.9) | 可选协议内核，MPL 2.0 |
+| [OpenWrt](https://github.com/openwrt/openwrt)、[LuCI](https://github.com/openwrt/luci)、[apk-tools](https://gitlab.alpinelinux.org/alpine/apk-tools) | 平台、管理界面与软件包格式和工具 |
+| ClashOO | 路由器桥接与设备策略兼容目标。包内不含 ClashOO 固件或私有配置，已有上游版权标识继续保留 |
+| [Flutter](https://github.com/flutter/flutter) 与 [Dart](https://github.com/dart-lang/sdk) | 跨平台框架与运行时，依赖版本见 [pubspec](pubspec.yaml)，随应用附带的许可清单见 Flutter 的 NOTICES 文件 |
+
+Windows 可选包中的命令行程序来自对应上游发行构建，未修改其二进制。文件名与 SHA-256 白名单见 [session.dart](lib/features/cross_core/session.dart)。Android 的打包与校验逻辑见 [android_cores.py](tools/android_cores.py)。LuCI 和路由器包不捆绑外部代理内核。用户导入的第三方内核和配置不随本仓库分发。

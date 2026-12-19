@@ -1,6 +1,9 @@
 # Miscellaneous
 *.md
 !/README.md
+!/CHANGELOG.md
+!/INSTALL.md
+!/THIRD_PARTY_NOTICES.md
 !/readme/*.md
 !/docs/*.md
 !/SIGNING-POLICY.md
@@ -43,8 +46,16 @@ migrate_working_dir/
 /specs/
 /dist/
 .test/
-# Unsupported generated iOS platform
-/ios/
+# Keep Apple signing material and local profiles out of source control.
+*.mobileprovision
+*.provisionprofile
+*.p12
+*.p8
+*.cer
+*.pfx
+*.keychain-db
+*.xcuserstate
+**/xcuserdata/
 
 # Xcode project-local SwiftPM state; keep the workspace Package.resolved
 /macos/Runner.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/

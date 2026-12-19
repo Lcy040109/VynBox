@@ -5,6 +5,8 @@
 import { access, readfile, stat } from 'fs';
 import { cursor } from 'uci';
 
+const RELEASE_VERSION = '1.1.2';
+
 const CORE_CANDIDATES = {
   'mihomo':       ['/usr/bin/mihomo', '/usr/share/clashoo/bin/mihomo-stable', '/usr/libexec/clashoo/mihomo-stable'],
   'mihomo-smart': ['/usr/bin/mihomo-smart', '/usr/bin/smart'],
@@ -115,7 +117,7 @@ const methods = {
       let listen = uci_get('listen', '127.0.0.1:9099');
       let running = system(['pgrep', '-f', '/usr/bin/vynbox-router']) == 0;
       return {
-        version: '1.1.1',
+        version: RELEASE_VERSION,
         enabled: enabled,
         running: running,
         core: core,
@@ -129,7 +131,7 @@ const methods = {
   capabilities: {
     call: function() {
       return {
-        version: '1.1.1',
+        version: RELEASE_VERSION,
         schema: 'vynbox.openwrt.v1',
         single_primary_core: true,
         clashoo_backend: !!access('/usr/share/rpcd/ucode/luci.clashoo', 'r'),

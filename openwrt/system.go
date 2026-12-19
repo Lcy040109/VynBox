@@ -9,6 +9,9 @@ import (
 	"strings"
 )
 
+// Package builders set this from pubspec.yaml using -X main.releaseVersion.
+var releaseVersion = "dev"
+
 type MemoryMetrics struct {
 	TotalKB     uint64 `json:"total_kb"`
 	AvailableKB uint64 `json:"available_kb"`
@@ -118,7 +121,7 @@ func CollectSystemMetrics() SystemMetrics {
 	runtime.ReadMemStats(&ms)
 
 	metrics := SystemMetrics{
-		Version: "1.1.1",
+		Version: releaseVersion,
 		GOOS:    runtime.GOOS,
 		GOARCH:  runtime.GOARCH,
 		NumCPU:  runtime.NumCPU(),

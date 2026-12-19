@@ -62,33 +62,35 @@
 
 ## 下载与快速开始
 
-前往 [**GitHub Releases**](https://github.com/Lcy040109/VynBox/releases) 下载对应平台安装包并核对 `SHA256SUMS.txt`：
+前往 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择预发布版本，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-| 平台 | 文件名 | 说明 |
-| :--- | :--- | :--- |
-| **Android (ARM64)** | `VynBox-*-android-arm64.apk` | 已内置四内核与 VynBox RSA-4096 正式发布签名（v2）；建议在 4 KB 内存页 ARM64 设备体验四核切换 |
-| **Windows (AMD64 安装版)** | `VynBox-*-windows-amd64-setup.exe` | 标准安装向导，数据目录独立隔离 |
-| **Windows (AMD64 便携版)** | `VynBox-*-windows-amd64-portable.zip` | 解压即用，免安装 |
-| **Windows 可选三内核包** | `VynBox-*-windows-amd64-optional-cores.zip` | 含 Mihomo Smart / sing-box / Xray 官方校验版，解压后在「更多 → 内核管理」按需导入 |
-| **OpenWrt (ARM64 / AMD64)** | `VynBox-*-openwrt-{arm64,amd64}.tar.gz` | 静态编译 Go 轻量路由守护进程 + 内嵌 Web 管理面板 + `procd` 服务脚本 |
+| 平台 | v1.1.2 安装包 | 使用范围 |
+| --- | --- | --- |
+| Android ARM64 | `VynBox-Android-v1.1.2-arm64-v8a.apk` | 仅手机或平板，四内核按机型限制启用 |
+| Windows x64 | `VynBox-Windows-v1.1.2-x64.exe` | 另提供 Portable.zip 和 Optional-Cores.zip |
+| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.1.2-架构.ipk` | opkg，另装 LuCI-all.ipk |
+| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.1.2-架构.apk` | apk-tools，另装 LuCI-all.apk。不可用于 Android |
+| macOS、iOS、iPadOS | 开发验证中 | [Apple 支持范围与签名条件](docs/APPLE.md)，当前无可安装版本 |
 
----
+### Windows 专家模式
+
+在「可视化链式代理」内选择 2 至 3 个具体环节，点击「跨内核组合」。每个节点可分配不同内核。只对通过本机认证 HTTP 端口接入的应用生效。不会启动系统代理或 TUN。支持的节点和限制详见 [安装说明](INSTALL.md)。
 
 ## OpenWrt 轻量路由组件
 
-源码位于 [`openwrt/`](./openwrt)，采用零外部依赖的静态 Go 二进制（`vynbox-router`）与内嵌 Web 管理界面，专为路由器低内存环境打造（支持 `linux/arm64` 与 `linux/amd64`）：
+[Go 服务与 Web 管理页](openwrt/) 以及 LuCI 源码由 IPK 和 APK 共用。选择 `aarch64_cortex-a53`（含 Cudy TR3000 对应固件）、`aarch64_generic` 或 `x86_64`，实际以路由器包管理器输出为准。两种格式的后端均叫 vynbox，LuCI 组件均叫 luci-app-vynbox。请先备份配置与密钥。升级时不要把通用压缩包直接覆盖到根目录。
+
+### 构建和发布
+
+版本由 pubspec.yaml 确定。保留已有工作流，新增 [平台验证与预发布](.github/workflows/vynbox-release.yml)。手动运行仅验证构建。自 v1.1.3 起，匹配版本的标签触发独立任务。发布任务要求所有目标通过且 Android 证书指纹匹配。需要通过仓库 Actions Secrets 配置 VYNBOX_KEYSTORE_B64、VYNBOX_STORE_PASSWORD、VYNBOX_KEY_ALIAS、VYNBOX_KEY_PASSWORD。不要将签名材料写入源码或日志。Apple 单独进行 macOS 构建检查，Linux 桌面暂不参与新版发布。
+
+在可运行 Go 和 Python 3 的构建机执行下列命令。APK 阶段在 Linux 的 apk-tools 3.x 环境中执行，示例使用独立容器。
 
 ```sh
-# 1. 上传对应架构压缩包至路由器后解压安装
-tar -xzf VynBox-*-openwrt-arm64.tar.gz -C /
-chmod +x /usr/bin/vynbox-router /etc/init.d/vynbox
-
-# 2. 启用并启动服务（默认监听本机回环，需局域网访问请在 UCI 配置与 Token 认证中开启）
-/etc/init.d/vynbox enable
-/etc/init.d/vynbox start
+python3 tools/build_openwrt_packages.py --out dist/openwrt --stage-apk dist/openwrt-stage
+docker run --rm -v "$PWD:/work" -w /work alpine:3.23 sh tools/openwrt_apk.sh dist/openwrt-stage dist/openwrt
+python3 tools/verify_openwrt_packages.py dist/openwrt-stage dist/openwrt
 ```
-
----
 
 ## 安全设计与诚实边界
 
@@ -109,8 +111,8 @@ VynBox 坚持**透明披露能力边界，绝不虚假宣传未验证项**：
 
 - [x] **阶段一 ~ 二**：Bettbox `v1.20.4` 基线验证、VynBox 独立品牌化、全平台图标与数据隔离
 - [x] **阶段三**：双内核架构、Mihomo Smart 集成、核心管理中心（版本锁 / 完整性校验 / 历史回滚）与 OpenWrt 轻量组件
-- [x] **阶段四（当前）**：Android & Windows 四内核集成（Mihomo / Smart / sing-box / Xray-core）、全格式通用订阅导入转换、正式发布签名与安全边界加固
-- [ ] **阶段五**：可视化链式代理（`dialer-proxy` + 环路检测）、静态 ISP / IP 资源中心、多订阅聚合与故障切换、高级网络诊断
+- [x] **阶段四**：Android & Windows 四内核集成（Mihomo / Smart / sing-box / Xray-core）、全格式通用订阅导入转换、正式发布签名与安全边界加固
+- [x] **阶段五试用版**：可视化链式代理（`dialer-proxy` + 环路检测）、静态 ISP / IP 资源中心、多订阅聚合与故障切换、高级网络诊断
 - [ ] **阶段六**：Concord 实验性 Rust 内核兼容性调研与验证
 - [ ] **阶段七**：多内核协同、全平台性能优化、安全审计与正式版交付
 

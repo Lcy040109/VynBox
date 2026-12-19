@@ -39,7 +39,7 @@ jobs:
           for ARCH in arm64 amd64; do
             STAGE="build-openwrt-${ARCH}"
             mkdir -p "${STAGE}/usr/bin" "${STAGE}/etc/init.d" "${STAGE}/etc/config"
-            (cd openwrt && CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-w -s" -o "../${STAGE}/usr/bin/vynbox-router" .)
+            (cd openwrt && CGO_ENABLED=0 GOOS=linux GOARCH="${ARCH}" go build -trimpath -ldflags="-w -s -X main.releaseVersion=${VERSION}" -o "../${STAGE}/usr/bin/vynbox-router" .)
             cp openwrt/files/etc/init.d/vynbox "${STAGE}/etc/init.d/vynbox"
             cp openwrt/files/etc/config/vynbox "${STAGE}/etc/config/vynbox"
             chmod +x "${STAGE}/usr/bin/vynbox-router" "${STAGE}/etc/init.d/vynbox"

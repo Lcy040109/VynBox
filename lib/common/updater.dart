@@ -12,7 +12,7 @@ import 'package:path/path.dart' hide windows;
 
 class AppUpdater {
   static const _assetSuffix = String.fromEnvironment('APP_ASSET_SUFFIX');
-  static const _checksumsName = 'sha256sums.txt';
+  static const _checksumsName = 'SHA256SUMS.txt';
   static const _linuxInstallDir = '/usr/share/VynBox';
   static const _macInstallScript = '''
 while kill -0 "\$1" 2>/dev/null; do sleep 0.2; done
@@ -57,9 +57,25 @@ open "\$3"
   String releaseTagUrl(String tagName) =>
       'https://github.com/$repository/releases/tag/$tagName';
 
-  String assetName(String tagName) {
+  String assetName(String tagName) => releaseFile(tagName, _assetSuffix);
+
+  /// Existing releases retain their legacy names. Router APKs are never
+  /// candidates for the Android application updater.
+  static String releaseFile(String tagName, String suffix) {
     final version = tagName.startsWith('v') ? tagName.substring(1) : tagName;
-    return 'VynBox-$version-$_assetSuffix';
+    final parts = version.split('.').map(int.tryParse).toList();
+    if (parts.length == 3 && !parts.contains(null)) {
+      final [major, minor, patch] = parts.cast<int>();
+      if (major > 1 || (major == 1 && (minor > 1 || (minor == 1 && patch >= 2)))) {
+        if (suffix == 'windows-amd64-setup.exe') {
+          return 'VynBox-Windows-v$version-x64.exe';
+        }
+        if (suffix == 'android-arm64-v8a.apk') {
+          return 'VynBox-Android-v$version-arm64-v8a.apk';
+        }
+      }
+    }
+    return 'VynBox-$version-$suffix';
   }
 
   String _url(String tagName, String name) =>

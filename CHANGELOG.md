@@ -1,0 +1,18 @@
+# VynBox 更新日志
+
+## v1.1.2 预发布
+
+- Windows 可在可视化代理链编辑器启动临时跨内核会话。每跳独立选择经校验的命令行内核。以随机密码保护本机 HTTP 端口，完成配置预检后监控进程、端口归属及内存。关闭会话或后端退出时停止整条链。
+- 继续提供 OpenWrt 24.10 IPK，新增 25.12 APK。后端覆盖 aarch64_cortex-a53、aarch64_generic、x86_64，另有 LuCI 插件。两种格式共用同一 Go 服务、静态资源、启动脚本及 LuCI 源码。
+- 使用平台优先的安装包名称并同步调整更新器。增加独立构建、测试、打包与预发布工作流。Android 沿用单主内核和既有链式代理。
+- 详见[安装和升级说明](INSTALL.md)及[依赖和版权](THIRD_PARTY_NOTICES.md)。
+
+## v1.1.1 预发布
+
+- 静态 ISP 导入、加密资源库、链编辑器、订阅策略组联动、OpenWrt 管理和热更新。
+- [安装包及校验](https://github.com/Lcy040109/VynBox/releases/tag/v1.1.1)
+
+## v1.1.0 预发布
+
+- 增加静态 ISP、链式代理、聚合与诊断入口，提供 OpenWrt 服务、ClashOO 桥接及 LuCI IPK。
+- [安装包及校验](https://github.com/Lcy040109/VynBox/releases/tag/v1.1.0)
