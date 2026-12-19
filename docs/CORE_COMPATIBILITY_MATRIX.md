@@ -86,7 +86,7 @@
 | **基础策略组（Select / URLTest / Fallback / LB）** | 完整支持 | 变体支持 + Smart | 兼容映射（支持多组穿透与主选节点保序） | 基础映射（复杂策略组建议使用原生配置） | 待实测 |
 | **Rule Providers / 外部规则集** | 完整支持 | 支持（自动同步内置 Mihomo 缓存的 `ruleset/`/`providers/`） | 安全降级检查（内联规则转换；丢弃 `REJECT` 若会漏入 `DIRECT` 直接拦截） | 安全降级检查（同左；完整规则集请用原生 JSON） | 待实测 |
 | **无 `no-resolve` 的 IP 拒绝规则** | 原生支持 | 变体支持 | **防绕过硬拦截**（防止域名解析后绕过 IP 拒绝） | **防绕过硬拦截**（防止域名解析后绕过 IP 拒绝） | 待实测 |
-| **链式代理** | 支持节点级 `dialer-proxy`（拒绝旧 `relay` 组） | 变体支持（阶段五做可视化编辑器） | 原生模式支持 `detour`（统一转换暂跳过 `dialer-proxy` 节点） | 原生模式支持 `dialerProxy`（统一转换暂跳过 `dialer-proxy` 节点） | 待实测 |
+| **链式代理** | 支持节点级 `dialer-proxy`（拒绝旧 `relay` 组） | 通过节点前置设置支持 | 统一模式使用 `detour` 和固定手选组 | 统一模式使用 `streamSettings.sockopt.dialerProxy` | 待实测 |
 
 ---
 

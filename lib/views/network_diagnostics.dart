@@ -1,6 +1,24 @@
-part of 'phase5_center.dart';
+import 'dart:async';
+import 'dart:io';
 
-/// 4. Advanced Real Network Diagnostics Center (zero mock metrics).
+import 'package:bett_box/common/common.dart';
+import 'package:bett_box/providers/providers.dart';
+import 'package:bett_box/widgets/widgets.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:bett_box/features/phase5/network_diagnostics.dart';
+
+Future<(String? path, String? yaml)> _readCurrentProfileFile(
+  WidgetRef ref,
+) async {
+  final profileId = ref.read(currentProfileIdProvider);
+  if (profileId == null || profileId.isEmpty) return (null, null);
+  final path = await appPath.getProfilePath(profileId);
+  final file = File(path);
+  if (!await file.exists()) return (path, null);
+  return (path, await file.readAsString());
+}
+
 class NetworkDiagnosticsView extends ConsumerStatefulWidget {
   const NetworkDiagnosticsView({super.key});
 

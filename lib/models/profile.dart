@@ -241,7 +241,9 @@ extension ProfileExtension on Profile {
 
   bool get isManaged => bundle != null ? scriptId == null : managed;
 
-  bool get runsManagedScript => bundle == null && managed;
+  bool get isLocalNodes => type == ProfileType.file && id.startsWith('local-nodes-');
+
+  bool get runsManagedScript => bundle == null && managed && !isLocalNodes;
 
   List<MapEntry<String, SubscriptionInfo>> get subscriptionUsages {
     final info = subscriptionInfo;

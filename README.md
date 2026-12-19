@@ -64,17 +64,19 @@
 
 前往 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择预发布版本，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-| 平台 | v1.1.2 安装包 | 使用范围 |
+| 平台 | v1.1.3 安装包 | 使用范围 |
 | --- | --- | --- |
-| Android ARM64 | `VynBox-Android-v1.1.2-arm64-v8a.apk` | 仅手机或平板，四内核按机型限制启用 |
-| Windows x64 | `VynBox-Windows-v1.1.2-x64.exe` | 另提供 Portable.zip 和 Optional-Cores.zip |
-| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.1.2-架构.ipk` | opkg，另装 LuCI-all.ipk |
-| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.1.2-架构.apk` | apk-tools，另装 LuCI-all.apk。不可用于 Android |
+| Android ARM64 | `VynBox-Android-v1.1.3-arm64-v8a.apk` | 仅手机或平板，四内核按机型限制启用 |
+| Windows x64 | `VynBox-Windows-v1.1.3-x64.exe` | 另提供 Portable.zip 和 Optional-Cores.zip |
+| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.1.3-架构.ipk` | opkg，另装 LuCI-all.ipk |
+| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.1.3-架构.apk` | apk-tools，另装 LuCI-all.apk。不可用于 Android |
 | macOS、iOS、iPadOS | 开发验证中 | [Apple 支持范围与签名条件](docs/APPLE.md)，当前无可安装版本 |
 
-### Windows 专家模式
+### 本地节点（1.1.3 试用版）
 
-在「可视化链式代理」内选择 2 至 3 个具体环节，点击「跨内核组合」。每个节点可分配不同内核。只对通过本机认证 HTTP 端口接入的应用生效。不会启动系统代理或 TUN。支持的节点和限制详见 [安装说明](INSTALL.md)。
+在配置页的节点管理里，从剪贴板、手动输入、文件或 Android 手机扫码添加节点。未配置订阅时，保存首个启用并应用到托管配置的普通代理节点后，会自动生成「本地节点」。在代理页展开「手动选择」，选中节点后启动。节点独立保存，配置模板不包含密码。
+
+要经前置代理连接，请先把前置节点设为常规节点，再编辑落地节点，选择前置和代理组。统一模式下，Mihomo 和 Smart 使用 `dialer-proxy`，sing-box 使用 `detour`，Xray 使用 `streamSettings.sockopt.dialerProxy`。外部内核只支持能转换的节点与策略组，原生 JSON 模式独立管理。Concord 未开放。
 
 ## OpenWrt 轻量路由组件
 
@@ -112,7 +114,7 @@ VynBox 坚持**透明披露能力边界，绝不虚假宣传未验证项**：
 - [x] **阶段一 ~ 二**：Bettbox `v1.20.4` 基线验证、VynBox 独立品牌化、全平台图标与数据隔离
 - [x] **阶段三**：双内核架构、Mihomo Smart 集成、核心管理中心（版本锁 / 完整性校验 / 历史回滚）与 OpenWrt 轻量组件
 - [x] **阶段四**：Android & Windows 四内核集成（Mihomo / Smart / sing-box / Xray-core）、全格式通用订阅导入转换、正式发布签名与安全边界加固
-- [x] **阶段五试用版**：可视化链式代理（`dialer-proxy` + 环路检测）、静态 ISP / IP 资源中心、多订阅聚合与故障切换、高级网络诊断
+- [x] **原生节点管理**：常规节点、落地节点、前置选择、代理组及高级网络诊断
 - [ ] **阶段六**：Concord 实验性 Rust 内核兼容性调研与验证
 - [ ] **阶段七**：多内核协同、全平台性能优化、安全审计与正式版交付
 

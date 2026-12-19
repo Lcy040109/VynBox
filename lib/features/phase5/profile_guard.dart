@@ -16,7 +16,7 @@ Future<bool> hasPrivateRoutes(String path) async {
 
 Future<void> guardProfileRefresh(String path) async {
   if (await hasPrivateRoutes(path)) {
-    throw const FormatException('订阅包含私人代理，请先停用关联链再更新，以免当前出口丢失。');
+    throw const FormatException('订阅包含私人代理，请备份后在旧版停用关联链再更新，以免当前出口丢失。');
   }
 }
 

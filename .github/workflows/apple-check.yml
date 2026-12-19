@@ -36,6 +36,9 @@ jobs:
         id: sdk
         run: |
           test "$(uname -m)" = "$CPU"
+          xcode=$(find /Applications -maxdepth 1 -name 'Xcode_26*.app' | sort -V | tail -1)
+          test -n "$xcode"
+          sudo xcode-select --switch "$xcode/Contents/Developer"
           xcodebuild -version
           pod --version
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
@@ -100,6 +103,23 @@ jobs:
             lipo "$binary" -verify_arch "$CPU"
             lipo -archs "$binary"
           done
+      - name: Verify local macOS disk image for testing
+        if: matrix.platform == 'macOS'
+        env:
+          VERSION: ${{ steps.sdk.outputs.version }}
+        run: |
+          mkdir "$RUNNER_TEMP/dmg"
+          ditto build/macos/Build/Products/Release/VynBox.app "$RUNNER_TEMP/dmg/VynBox.app"
+          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
+          hdiutil create -volname VynBox -srcfolder "$RUNNER_TEMP/dmg" -format UDZO "$RUNNER_TEMP/VynBox-macOS-v$VERSION-$CPU-test.dmg"
+          hdiutil verify "$RUNNER_TEMP/VynBox-macOS-v$VERSION-$CPU-test.dmg"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: matrix.platform == 'macOS'
+        with:
+          name: macos-test-only-${{ matrix.cpu }}
+          path: ${{ runner.temp }}/VynBox-macOS-*-test.dmg
+          if-no-files-found: error
+          retention-days: 3
       - name: Build iPhone and iPad without signing and inspect the embedded extension
         if: matrix.platform == 'iOS-iPadOS'
         env:

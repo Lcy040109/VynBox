@@ -227,10 +227,10 @@ func isSelectGroup(group map[string]any) bool {
 	return strings.EqualFold(kind, "select")
 }
 
-func patchNodes(raw *config.RawConfig, nodes []PatchNode) {
+func patchNodes(raw *config.RawConfig, nodes []PatchNode) error {
 	defer stripRegionMarkers(raw)
 	if len(nodes) == 0 {
-		return
+		return nil
 	}
 	used := make(map[string]bool, len(raw.Proxy)+len(raw.ProxyGroup)+len(protectedProxyNames)+len(nodes))
 	for _, name := range protectedProxyNames {
@@ -277,6 +277,7 @@ func patchNodes(raw *config.RawConfig, nodes []PatchNode) {
 			}
 		}
 	}
+	var routingError error
 	names := make([]string, len(nodes))
 	renamed := make(map[string]string, len(nodes))
 	for index, node := range nodes {
@@ -325,6 +326,9 @@ func patchNodes(raw *config.RawConfig, nodes []PatchNode) {
 				dialer = ""
 				blocked = nil
 			}
+		}
+		if node.Dialer != "" && dialer == "" {
+			routingError = errors.New("前置代理不存在或形成环路，请重新选择前置代理")
 		}
 		if dialer != "" {
 			proxy["dialer-proxy"] = dialer
@@ -391,4 +395,15 @@ func patchNodes(raw *config.RawConfig, nodes []PatchNode) {
 		proxyNames[name] = true
 		raw.Proxy = append(raw.Proxy, proxy)
 	}
+	// The local template rejects traffic until a node joins the manual group.
+	for _, group := range raw.ProxyGroup {
+		if group["x-vynbox-local"] != true {
+			continue
+		}
+		members, _ := group["proxies"].([]any)
+		if len(members) > 1 && members[0] == "REJECT" {
+			group["proxies"] = members[1:]
+		}
+	}
+	return routingError
 }

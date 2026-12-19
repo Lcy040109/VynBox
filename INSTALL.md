@@ -4,18 +4,13 @@
 
 ## Android 和 Windows
 
-- Android ARM64 手机只安装 `VynBox-Android-v1.1.2-arm64-v8a.apk`。覆盖升级需保留原应用并使用同签名发行包。请先备份。sing-box 当前仅适用于 4 KB 内存页设备。
-- Windows x64 安装 `VynBox-Windows-v1.1.2-x64.exe`。本版未签署 Windows 代码签名。便携用户解压对应 Portable ZIP 至新目录，保留原有数据备份。
-- 可选内核压缩包为 `VynBox-Windows-v1.1.2-x64-Optional-Cores.zip`。仅在需要时下载并解压至独立目录，不覆盖应用随附的 VynBoxCore.exe。
+- Android ARM64 手机只安装 `VynBox-Android-v1.1.3-arm64-v8a.apk`。覆盖升级需保留原应用并使用同签名发行包。请先备份。sing-box 当前仅适用于 4 KB 内存页设备。
+- Windows x64 安装 `VynBox-Windows-v1.1.3-x64.exe`。本版未签署 Windows 代码签名。便携用户解压对应 Portable ZIP 至新目录，保留原有数据备份。
+- 可选内核压缩包为 `VynBox-Windows-v1.1.3-x64-Optional-Cores.zip`。仅在需要时下载并解压至独立目录，不覆盖应用随附的 VynBoxCore.exe。
 
-### Windows 跨内核会话
+### 1.1.3 升级注意事项
 
-1. 停止主代理和 TUN。在「可视化链式代理」创建或编辑一条链，添加 2 至 3 个不同的具体节点。按实际流向排序，最后一个是出口。仅使用有授权的代理。
-2. 点「跨内核组合 · 专家模式」，为每一跳选不同的内核，例如 Mihomo → sing-box → Xray。每个内核负责对应节点的代理协议。选择解压后的配套内核目录。内核文件会按版本散列核对，内置 IPC 程序不能替代独立 Mihomo。
-3. 启动后将支持 HTTP 代理认证的应用指向窗口显示的 127.0.0.1 端口，用户名为 `vyn`，点「复制会话密码」获取临时密码。请关闭使用方的直连回退选项。会话窗口须保持打开。只有主动选择出口检测时，才通过该链向 GeoJS 发送检测请求。
-4. 停止并关闭窗口会结束各后端。普通的「保存并应用」仍走单内核配置。跨内核分配与临时密码不会写入订阅，重启需重新选择。
-
-首版面向 HTTP CONNECT 和 TCP。仅接收 IPv4 地址的 SOCKS5、HTTP、HTTPS 节点，HTTPS 可指定 SNI，必须通过证书校验。拒绝重复端点、策略组、扩展传输及嵌套中转。启动时可用内存需至少 512 MiB。预检和启动期间存在临时明文配置，正常就绪后清理，意外断电可能残留。未接管系统 DNS、IPv6 或 UDP，请勿把单应用代理当作整机防泄漏保障。
+先备份整个数据目录。旧版独立资源、链草稿及多订阅设置不会自动删除或上传。已经注入私人路由的订阅仍受更新保护。需要修改时请先在旧版备份并停用该绑定。新版使用配置页的原生节点管理，不再提供独立编辑器。在 Windows 托管配置的落地节点中选中一个本地常规节点作为前置，可使用双跳专家会话。该会话仅支持 IPv4 地址形式的 SOCKS5、HTTP 和 HTTPS，需先停止主代理和 TUN。只为使用本机认证端口的应用提供服务。旧版三跳编辑入口已取消。旧版静态资源不会自动复制到本地节点。
 
 ## OpenWrt 与 ImmortalWrt
 
@@ -44,7 +39,7 @@
 ```sh
 cd /tmp
 opkg update
-opkg install ./VynBox-OpenWrt-24.10-v1.1.2-aarch64_cortex-a53.ipk ./VynBox-OpenWrt-24.10-v1.1.2-LuCI-all.ipk
+opkg install ./VynBox-OpenWrt-24.10-v1.1.3-aarch64_cortex-a53.ipk ./VynBox-OpenWrt-24.10-v1.1.3-LuCI-all.ipk
 ```
 
 **25.12**
@@ -55,7 +50,7 @@ opkg install ./VynBox-OpenWrt-24.10-v1.1.2-aarch64_cortex-a53.ipk ./VynBox-OpenW
 cd /tmp
 apk update
 apk add luci-base ucode rpcd-mod-ucode
-apk add --allow-untrusted ./VynBox-OpenWrt-25.12-v1.1.2-aarch64_cortex-a53.apk ./VynBox-OpenWrt-25.12-v1.1.2-LuCI-all.apk
+apk add --allow-untrusted ./VynBox-OpenWrt-25.12-v1.1.3-aarch64_cortex-a53.apk ./VynBox-OpenWrt-25.12-v1.1.3-LuCI-all.apk
 ```
 
 首次安装后，在 LuCI 配置管理令牌、有效的内核和配置路径，再启用服务。升级后核对设置，按需运行 `/etc/init.d/vynbox restart`。默认管理地址 127.0.0.1:9099，使用 SSH 端口转发访问。详见[路由组件说明](openwrt/README.md)。路由器继续使用单内核，未在实体 TR3000 或各衍生固件上验收。

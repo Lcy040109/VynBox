@@ -12,6 +12,7 @@ import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'node_session.dart';
 import 'nodes.dart';
 import 'overlay_status.dart';
 import 'scripts.dart';
@@ -652,6 +653,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
   List<Widget> _buildManaged(bool managed) {
     final landing = _role == NodeRole.landing;
     final ids = {for (final node in _nodes) node.id};
+    final localOnly = ref.watch(currentProfileProvider)?.isLocalNodes ?? true;
     final nodeFronts = ref.watch(
       nodesProvider.select(
         (nodes) => [
@@ -665,6 +667,11 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
         ],
       ),
     );
+    final exit = _node;
+    final front = system.isWindows && landing && _managedEnable && managed
+        ? ref.watch(nodesProvider).where((n) =>
+            nodeFronts.contains(n.name) && n.name == _managed.front).firstOrNull
+        : null;
     return [
       _buildSwitch(
         title: appLocalizations.applyManaged,
@@ -677,8 +684,8 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
         _buildCard(
           _BindingEditor(
             binding: _managed,
-            fronts: [..._regions, ...nodeFronts],
-            groups: _managedGroups,
+            fronts: [if (!localOnly) ..._regions, ...nodeFronts],
+            groups: localOnly ? const [managedDefaultGroup, managedManualGroup] : _managedGroups,
             tip: appLocalizations.managedNodeTip,
             warning: managed && !_frontUdp
                 ? appLocalizations.frontUdpUnsupported
@@ -688,6 +695,11 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
             onChanged: (value) => setState(() => _managed = value),
           ),
         ),
+        if (front != null && exit != null && exit.enable)
+          TextButton(
+            onPressed: () => openNodeSession(context, front, exit),
+            child: const Text('跨内核会话 · 专家模式'),
+          ),
       ],
     ];
   }

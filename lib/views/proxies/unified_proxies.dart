@@ -1,6 +1,6 @@
-import 'dart:io';
+import 'package:bett_box/models/models.dart';
 
-import 'package:bett_box/common/common.dart';
+
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/widgets/widgets.dart';
@@ -15,21 +15,19 @@ class UnifiedProxiesView extends ConsumerWidget {
   const UnifiedProxiesView({super.key, required this.activeCore});
 
   Future<NativeCoreProxySnapshot> _load(
-    String id,
-    Map<String, String> selections,
+    WidgetRef ref, Profile profile,
   ) async {
     try {
-      final file = File(await appPath.getProfilePath(id));
-      final content = await file.readAsString();
+      final content = await ref.read(coreManagerProvider.notifier).effectiveProfile(profile);
       return NativeCoreProxyAdapter.parseUnified(
         activeCore,
         content,
-        selections,
+        profile.selectedMap,
       );
     } catch (_) {
       return NativeCoreProxySnapshot(
         core: activeCore,
-        error: '读取当前订阅失败，请检查本地配置。',
+        error: '无法生成配置，请检查本地节点、前置代理及代理组。',
       );
     }
   }
@@ -78,10 +76,11 @@ class UnifiedProxiesView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final profile = ref.watch(currentProfileProvider);
     if (profile == null) {
-      return NullStatus(label: '请先选择订阅', icon: Icons.description_outlined);
+      return NullStatus(label: '请添加节点或选择配置', icon: Icons.description_outlined);
     }
+    ref.watch(nodesProvider);
     return FutureBuilder<NativeCoreProxySnapshot>(
-      future: _load(profile.id, profile.selectedMap),
+      future: _load(ref, profile),
       builder: (context, result) {
         if (result.connectionState != ConnectionState.done) {
           return const Center(child: CircularProgressIndicator());

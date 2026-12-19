@@ -10,6 +10,7 @@ import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/features/phase5/profile_guard.dart';
 import 'package:bett_box/helper/helper.dart';
+import 'package:bett_box/models/local_nodes.dart';
 
 import 'package:bett_box/plugins/app.dart';
 import 'package:bett_box/plugins/service.dart' as vpn_service;
@@ -604,6 +605,26 @@ class AppController {
     }
   }
 
+  final _localProfileLock = Lock();
+
+  /// Serialize imports and startup recovery. Never take over a concurrently
+  /// added subscription or overwrite an existing profile file.
+  Future<void> ensureLocalProfile() => _localProfileLock.synchronized(() async {
+    bool needed() => needsLocalProfile(
+      _ref.read(profilesProvider), _ref.read(nodesProvider),
+    );
+    if (!needed()) return;
+    try {
+      final profile = localNodesProfile();
+      final file = File(await appPath.getProfilePath(profile.id));
+      await file.create(recursive: true, exclusive: true);
+      await file.writeAsString(localNodesTemplate, flush: true);
+      if (needed()) await addProfile(profile);
+    } on FileSystemException {
+      globalState.showNotifier('本地节点已保留，无法创建配置。请检查存储空间并重试。');
+    }
+  });
+
   Future<void> addProfile(Profile profile) async {
     _ref.read(profilesProvider.notifier).setProfile(profile);
     if (_ref.read(currentProfileIdProvider) != null) return;
@@ -622,7 +643,8 @@ class AppController {
         currentProfileId.value = updateId;
       } else {
         currentProfileId.value = null;
-        unawaited(updateStatus(false));
+        await updateStatus(false);
+        await ensureLocalProfile();
       }
     }
   }
@@ -2504,6 +2526,7 @@ class AppController {
       _backgroundLoad();
       return;
     }
+    await ensureLocalProfile();
     final hasProfile = _ref.read(currentProfileProvider) != null;
     final isSmartStopped =
         system.isAndroid &&

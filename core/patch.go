@@ -149,7 +149,9 @@ func applyPatch(raw *config.RawConfig, params *PatchParams) (string, error) {
 		}
 	}
 	hasFilteredEmpty := patchProxyGroups(raw, params)
-	patchNodes(raw, params.Nodes)
+	if err := patchNodes(raw, params.Nodes); err != nil {
+		return "", err
+	}
 	if hasFilteredEmpty {
 		pruneFilteredEmptyGroups(raw, params)
 	}

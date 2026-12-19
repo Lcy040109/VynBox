@@ -59,7 +59,7 @@ void main() {
     },
   );
 
-  testWidgets('phone paste, tablet sidebar, keyboard and narrow draft editor', (
+  testWidgets('phone and tablet keep local nodes without a chain editor', (
     tester,
   ) async {
     tester.view.devicePixelRatio = 1;
@@ -74,7 +74,7 @@ void main() {
 
     await tester.pumpWidget(AppleWorkspace(vault: vault));
     await tester.pumpAndSettle();
-    await tap('添加代理');
+    await tap('添加节点');
     expect(
       tester.widget<TextField>(find.byType(TextField)).obscureText,
       isTrue,
@@ -89,23 +89,9 @@ void main() {
     expect(vault.data.entries.single.name, 'Demo');
     tester.view.physicalSize = const Size(1024, 768);
     await tester.pumpAndSettle();
-    expect(find.byType(VerticalDivider), findsOneWidget);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyN);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
-    await tester.pumpAndSettle();
-    expect(find.text('添加环节'), findsOneWidget);
-    await tester.enterText(find.byType(TextField), '手机与平板');
-    await tap('添加环节');
-    await tap('Demo');
-    expect(find.text('最终出口 · Demo'), findsOneWidget);
-    tester.view.physicalSize = const Size(340, 520);
-    await tester.pumpAndSettle();
-    expect(find.byType(VerticalDivider), findsNothing);
-    expect(find.text('最终出口 · Demo'), findsOneWidget);
-    await tap('保存草稿');
-    expect(vault.data.plans.single.name, '手机与平板');
-    expect(vault.data.plans.single.hops.single, vault.data.entries.single.id);
-    expect(find.text('手机与平板'), findsOneWidget);
+    expect(find.text('Demo'), findsOneWidget);
+    expect(find.text('静态 ISP'), findsNothing);
+    expect(find.text('创建代理链'), findsNothing);
+    expect(vault.data.entries.single.name, 'Demo');
   });
 }

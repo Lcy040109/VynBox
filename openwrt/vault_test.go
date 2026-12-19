@@ -2,8 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -11,7 +9,6 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -27,50 +24,25 @@ func TestPrivateLibrary(t *testing.T) {
 	if err := mgr.SaveConfig(fixture); err != nil {
 		t.Fatal(err)
 	}
-	h := buildHandler(mgr, "test")
 	lib := sampleLibrary()
 	lib.Resources[0].Secret = "fixture-mask"
 	lib.Resources[0].Username = "fixture-name"
 	for i := range lib.Chains {
 		lib.Chains[i].Enabled = false
 	}
-	snap := librarySnapshot{Revision: "empty", Library: lib}
-	request := func(method, token, ip string, want int) *httptest.ResponseRecorder {
-		raw, _ := json.Marshal(snap)
-		req := httptest.NewRequest(method, "/api/library", bytes.NewReader(raw))
-		req.RemoteAddr = ip + ":8000"
-		req.Header.Set("Authorization", "Bearer "+token)
-		w := httptest.NewRecorder()
-		h.ServeHTTP(w, req)
-		if w.Code != want {
-			t.Fatalf("%s: %d", method, w.Code)
-		}
-		return w
+	if err := spec.storeLibrary(lib); err != nil {
+		t.Fatal(err)
 	}
-	const local = "127.0.0.1"
-	request("GET", "invalid", local, 401)
-	request("GET", "test", "192.0.2.12", 403)
-	request("PUT", "test", local, 200)
-	request("PUT", "test", local, 400)
 	raw, err := os.ReadFile(filepath.Join(dir, ".isp.bin"))
 	if err != nil || bytes.Contains(raw, []byte("fixture-mask")) {
 		t.Fatal("vault encryption")
 	}
-	w := request("GET", "test", local, 200)
-	if json.Unmarshal(w.Body.Bytes(), &snap) != nil || snap.Library.Resources[0].Secret != "fixture-mask" || len(snap.Groups) != 1 {
-		t.Fatal("vault restore")
-	}
-	snap.Library.Chains[0].Enabled = true
-	request("PUT", "test", local, 400)
-	restored, err := spec.loadLibrary()
-	if err != nil || restored.Library.active() {
-		t.Fatal("failed preflight overwrote library")
-	}
+    snap, err:=spec.loadLibrary()
+    if err!=nil || snap.Library.Resources[0].Secret!="fixture-mask" || snap.Library.active() {t.Fatal("legacy vault restore")}
 	raw[0] ^= 0xff
 	if err = os.WriteFile(filepath.Join(dir, ".isp.bin"), raw, 0600); err != nil {
 		t.Fatal(err)
 	}
-	request("GET", "test", local, 500)
 	if _, err = spec.runtimeConfig(); err == nil {
 		t.Fatal("corrupt library bypassed")
 	}
@@ -182,14 +154,15 @@ func TestNativeRouterPath(t *testing.T) {
 				}
 				snap.Apply = true
 				snap.Library.Chains = append(snap.Library.Chains, proxyChain{ID: "new", Name: "新增出口", Hops: []string{"a"}, Group: "出口", Enabled: true})
-				body, _ := json.Marshal(snap)
-				req := httptest.NewRequest("PUT", "/api/library", bytes.NewReader(body))
-				req.Header.Set("Authorization", "Bearer test")
-				req.RemoteAddr = "127.0.0.1:9000"
-				w := httptest.NewRecorder()
-				buildHandler(mgr, "test").ServeHTTP(w, req)
-				if w.Code != 200 {
-					t.Fatalf("hot apply %d %s", w.Code, w.Body)
+				path, err := mgr.spec.prepare(source, snap.Library)
+				if err != nil {
+					t.Fatal(err)
+				}
+				mgr.mu.Lock()
+				err = mgr.hotApply(source, path, snap.Library)
+				mgr.mu.Unlock()
+				if err != nil {
+					t.Fatal(err)
 				}
 				updated = true
 				continue
@@ -230,63 +203,4 @@ func TestNativeRouterPath(t *testing.T) {
 		}
 	}
 	t.Fatalf("request missed path: %d / %d / %d", calls[0].Load(), calls[1].Load(), calls[2].Load())
-}
-
-func TestBrowserLibrary(t *testing.T) {
-	browser := os.Getenv("VYNBOX_TEST_BROWSER")
-	if browser == "" {
-		t.Skip("set VYNBOX_TEST_BROWSER to run browser test")
-	}
-	dir := t.TempDir()
-	mgr := NewManager(CoreSpec{Type: CoreMihomo, WorkDir: dir, ConfigPath: filepath.Join(dir, "config.yaml")})
-	h := buildHandler(mgr, "test")
-	testPage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/preview" {
-			h.ServeHTTP(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, `<input id="vxToken"><button id="ispLoad"></button><p id="ispStatus"></p><div id="ispBody"></div>
- <script src="/assets/library.js"></script><script>
- const click = label=>[...document.querySelectorAll("button")].find(b=>b.textContent.startsWith(label)).click();
- mountProxyLibrary(async (path,opts={})=>{
- const res = await fetch(path,{...opts,headers:{Authorization:"Bearer test"}});
- return res.json();
- });
- ispLoad.click();
- const tick=setInterval(()=>{
- if(ispLoad.disabled)return;
- clearInterval(tick);
- click("添加代理");
- const input=document.querySelector("input[type=password]");
- const d=new DataTransfer();
- d.setData("text/plain","socks5://name:x%40y@127.0.0.1:1080\nhttps://[::1]:443\nhttp://example.invalid:8080");
- input.dispatchEvent(new ClipboardEvent("paste",{clipboardData:d,cancelable:true}));
- click("确认添加 3");
- click("单跳出口");
- click("添加代理");
- const config=new DataTransfer();
- config.setData("text/plain","proxies:\n - {type: http, tls: true, server: example.invalid, port: 443}");
- document.querySelector("input[type=password]").dispatchEvent(new ClipboardEvent("paste",{clipboardData:config,cancelable:true}));
- const next=setInterval(()=>{
- if(!ispBody.textContent.includes("确认添加 1"))return;
- clearInterval(next);
- click("确认添加 1");
- click("保存资源与链");
- },100);
- },100);
- </script>`)
-	}))
-	defer testPage.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, browser, "--headless", "--disable-background-networking", "--no-first-run", "--disable-gpu", "--user-data-dir="+filepath.Join(dir, "edge"), "--virtual-time-budget=3500", "--dump-dom", testPage.URL+"/preview")
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	snap, err := mgr.spec.loadLibrary()
-	if err != nil || len(snap.Library.Resources) != 4 || len(snap.Library.Chains) != 1 || len(snap.Library.Chains[0].Hops) != 2 || snap.Library.Resources[0].Secret != "x@y" || bytes.Contains(out, []byte("x@y")) {
-		t.Fatal("browser import or persistence failure")
-	}
 }

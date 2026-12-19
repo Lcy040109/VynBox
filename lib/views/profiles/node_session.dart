@@ -1,25 +1,32 @@
-part of 'phase5_center.dart';
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 
-Future<void> _openCrossCore(
+import 'package:bett_box/cores/cores.dart';
+import 'package:bett_box/features/cross_core/session.dart';
+import 'package:bett_box/models/models.dart';
+import 'package:bett_box/providers/providers.dart';
+import 'package:file_picker/file_picker.dart' show FilePicker;
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+
+/// Reuse the Windows session for the concrete front selected in Bettbox.
+/// A group or an unavailable front must never turn into a direct session.
+Future<void> openNodeSession(
   BuildContext context,
-  List<String> hops,
-  Map<String, dynamic> config,
-  List<StaticIspEntry> entries,
+  ProxyNode front,
+  ProxyNode exit,
 ) async {
-  if (hops.length < 2 ||
-      hops.length > 3 ||
-      hops.any((h) => h.startsWith('group:'))) {
-    throw const FormatException('跨内核会话需 2–3 个具体节点，请先添加环节或替换策略组。');
-  }
-  final nodes = membersOf(config, 'proxies');
-  final resolved = [
-    for (final key in hops) RoutePlan.resolveNode(key, nodes, entries),
+  final nodes = [
+    for (final node in [front, exit])
+      {...node.proxy, 'port': int.tryParse(node.proxy['port'].toString())},
   ];
-  CrossSession.validate(_defaults(hops.length), resolved);
   await showDialog<void>(
     context: context,
     barrierDismissible: false,
-    builder: (_) => _ExpertSession(nodes: resolved),
+    builder: (_) => _ExpertSession(nodes: nodes),
   );
 }
 
@@ -258,4 +265,21 @@ class _ExpertSessionState extends ConsumerState<_ExpertSession> {
       ],
     );
   }
+}
+
+Future<String> _fetchExitIp(HttpClient client) async {
+  final req = await client.getUrl(Uri.https('get.geojs.io', '/v1/ip'));
+  req.followRedirects = false;
+  final res = await req.close().timeout(const Duration(seconds: 8));
+  if (res.statusCode != 200) throw const FormatException('出口检测请求失败。');
+  final bytes = await res
+      .expand((chunk) => chunk)
+      .take(65)
+      .toList()
+      .timeout(const Duration(seconds: 8));
+  final ip = ascii.decode(bytes).trim();
+  if (bytes.length >= 65 || InternetAddress.tryParse(ip) == null) {
+    throw const FormatException('出口检测未返回有效 IP。');
+  }
+  return ip;
 }

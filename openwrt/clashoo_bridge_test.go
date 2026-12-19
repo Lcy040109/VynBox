@@ -67,7 +67,7 @@ func TestClashOOBridgeAndPoliciesAPI(t *testing.T) {
 		t.Fatalf("expected 200 on valid device policy, got %d: %s", recGoodDev.Code, recGoodDev.Body.String())
 	}
 
-	// 4) Router chain rules reject indirect cycle, duplicate landing bypass, and loopback reject
+	// 4) Reject loopback device policies
 	loopbackDev := bytes.NewBufferString(`{"policies":[{"mac":"11:22:33:44:55:66","ip":"127.0.0.2","policy":"reject"}]}`)
 	reqLoop := httptest.NewRequest(http.MethodPut, "/api/device-policies", loopbackDev)
 	reqLoop.Header.Set("Authorization", "Bearer secret-token")
@@ -77,30 +77,13 @@ func TestClashOOBridgeAndPoliciesAPI(t *testing.T) {
 		t.Fatalf("expected 400 on 127.0.0.2 loopback reject, got %d", recLoop.Code)
 	}
 
-	cyclicBody := bytes.NewBufferString(`{"chains":[{"landing":"A","front":"B"},{"landing":"B","front":"A"}]}`)
-	reqCycle := httptest.NewRequest(http.MethodPut, "/api/chains", cyclicBody)
-	reqCycle.Header.Set("Authorization", "Bearer secret-token")
-	recCycle := httptest.NewRecorder()
-	h.ServeHTTP(recCycle, reqCycle)
-	if recCycle.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 on cyclic chain, got %d", recCycle.Code)
-	}
-
-	bypassBody := bytes.NewBufferString(`{"chains":[{"landing":"A","front":"B"},{"landing":"B","front":"A"},{"landing":"A","front":"C"}]}`)
-	reqBypass := httptest.NewRequest(http.MethodPut, "/api/chains", bypassBody)
-	reqBypass.Header.Set("Authorization", "Bearer secret-token")
-	recBypass := httptest.NewRecorder()
-	h.ServeHTTP(recBypass, reqBypass)
-	if recBypass.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 on duplicate landing cycle bypass, got %d", recBypass.Code)
-	}
-
-	validChain := bytes.NewBufferString(`{"chains":[{"landing":"US-ISP","relay":"SG-Relay","front":"HK-Front"}]}`)
-	reqChain := httptest.NewRequest(http.MethodPut, "/api/chains", validChain)
-	reqChain.Header.Set("Authorization", "Bearer secret-token")
-	recChain := httptest.NewRecorder()
-	h.ServeHTTP(recChain, reqChain)
-	if recChain.Code != http.StatusOK {
-		t.Fatalf("expected 200 on valid chain, got %d: %s", recChain.Code, recChain.Body.String())
+	for _, path := range []string{"/api/library", "/api/chains", "/assets/library.js"} {
+		req := httptest.NewRequest(http.MethodGet, path, nil)
+		req.Header.Set("Authorization", "Bearer secret-token")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if rec.Code != http.StatusNotFound {
+			t.Errorf("legacy endpoint %s returned %d", path, rec.Code)
+		}
 	}
 }

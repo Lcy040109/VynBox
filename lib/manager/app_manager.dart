@@ -87,7 +87,10 @@ class _AppStateManagerState extends ConsumerState<AppStateManager>
     });
     ref.listenManual(
       nodesProvider,
-      (_, _) => globalState.appController.autoBackupDebounce(),
+      (_, _) {
+        globalState.appController.autoBackupDebounce();
+        unawaited(globalState.appController.ensureLocalProfile());
+      },
     );
     ref.listenManual(
       nodesProvider.select((state) => jsonEncode(state.regionNodeNames)),

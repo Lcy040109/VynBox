@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/cores/cores.dart';
+import 'package:bett_box/models/models.dart';
 import 'package:bett_box/providers/app.dart';
 import 'package:bett_box/providers/config.dart';
 import 'package:bett_box/state.dart';
@@ -450,19 +451,36 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     await _sync(mgr);
   }
 
+  /// Use Bettbox's own group insertion and front resolution for both preview
+  /// and launch. Do not export the host VPN, DNS or controller settings.
+  Future<String> effectiveProfile(Profile profile) async {
+    final nodes = ref.read(nodesProvider);
+    final patches = nodes.patchOf(profile.id, managed: profile.isManaged);
+    final path = await appPath.getProfilePath(profile.id);
+    if (patches.isEmpty) return File(path).readAsString();
+    final setup = await globalState.buildSetupParams(
+      patchConfig: ref.read(patchClashConfigProvider), profile: profile,
+    );
+    final yaml = await clashCore.getRuntimeConfig(setup.copyWith(patch: {
+      'nodes': patches,
+      'providers-path': setup.patch?['providers-path'],
+    }));
+    if (ref.read(currentProfileProvider) != profile ||
+        ref.read(nodesProvider) != nodes || yaml.trim().isEmpty) {
+      throw const FormatException('节点或配置已变更，请重试。');
+    }
+    return yaml;
+  }
+
   Future<String?> _readActiveProfileYaml() async {
-    final choices = ref.read(selectedMapProvider);
-    final profileId = ref.read(currentProfileIdProvider);
-    if (profileId == null || profileId.isEmpty) return null;
+    final profile = ref.read(currentProfileProvider);
+    if (profile == null) return null;
     try {
-      final path = await appPath.getProfilePath(profileId);
-      final file = File(path);
-      if (await file.exists()) {
-        final yaml = await file.readAsString();
-        return UnifiedConfigAdapter.withSelections(yaml, choices);
-      }
-    } catch (_) {}
-    return null;
+      final yaml = await effectiveProfile(profile);
+      return UnifiedConfigAdapter.withSelections(yaml, profile.selectedMap);
+    } catch (_) {
+      throw const FormatException('无法生成当前配置，请检查节点、前置代理及代理组选择。');
+    }
   }
 
   Future<CoreCompatibilityReport?> checkCurrentProfileCompatibility({
@@ -494,13 +512,22 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       return report;
     }
 
-    final yaml = await _readActiveProfileYaml();
+    String? yaml;
+    try {
+      yaml = await _readActiveProfileYaml();
+    } on FormatException catch (error) {
+      final report = CoreCompatibilityReport(
+        targetCore: target, compatible: false, errors: [error.message],
+      );
+      state = state.copyWith(lastCompatibilityReport: report);
+      return report;
+    }
     if (yaml == null || yaml.trim().isEmpty) {
       final report = CoreCompatibilityReport(
         targetCore: target,
         compatible: target.isMihomoFamily,
-        errors: target.isMihomoFamily ? const [] : const ['缺少有效订阅。'],
-        warnings: const ['当前未选择配置文件，无法读取节点与策略组；导入订阅后可再次执行预检。'],
+        errors: target.isMihomoFamily ? const [] : const ['缺少有效配置。'],
+        warnings: const ['当前未选择配置文件，无法读取节点与策略组；添加节点或导入订阅后可再次执行预检。'],
       );
       state = state.copyWith(lastCompatibilityReport: report);
       return report;

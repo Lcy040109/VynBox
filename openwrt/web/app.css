@@ -415,16 +415,3 @@ html, body {
     text-align: center;
   }
 }
-#ispBody, #ispBody > div:not(.vx-row) {
-  display: grid;
-  gap: 10px;
-  min-width: 0;
-}
-#ispBody .vx-card, #ispBody .vx-select, #ispBody .vx-input {
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  min-width: 0;
-}
-#ispBody h3, #ispBody p { margin: 6px 0; }
-#ispStatus { color: var(--vx-fg-muted); }
-#ispBody .vx-card > .vx-row { margin-top: 8px; }

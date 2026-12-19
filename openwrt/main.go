@@ -13,14 +13,13 @@ import (
 	"strings"
 )
 
-//go:embed web/index.html web/tokens.css web/app.css web/app.js web/library.js
+//go:embed web/index.html web/tokens.css web/app.css web/app.js
 var webFS embed.FS
 
 var allowedStaticAssets = map[string]string{
 	"tokens.css": "text/css; charset=utf-8",
 	"app.css":    "text/css; charset=utf-8",
 	"app.js":     "application/javascript; charset=utf-8",
-	"library.js": "application/javascript; charset=utf-8",
 }
 
 func isLoopbackListen(addr string) bool {
@@ -153,35 +152,6 @@ func buildHandler(mgr *Manager, authToken string) http.Handler {
 				return
 			}
 			writeJSON(w, http.StatusOK, map[string]any{"policies": saved})
-		default:
-			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		}
-	}))
-
-	mux.HandleFunc("/api/library", requireAuth(mgr.libraryAPI(authToken != "")))
-	mux.HandleFunc("/api/chains", requireAuth(func(w http.ResponseWriter, r *http.Request) {
-		switch r.Method {
-		case http.MethodGet:
-			list, err := loadRouterChains(mgr.spec.WorkDir)
-			if err != nil {
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"chains": list})
-		case http.MethodPut:
-			var body struct {
-				Chains []RouterChainRule `json:"chains"`
-			}
-			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid json"})
-				return
-			}
-			saved, err := saveRouterChains(mgr.spec.WorkDir, body.Chains)
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
-				return
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"chains": saved})
 		default:
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		}

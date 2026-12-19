@@ -579,8 +579,8 @@ class CoreCapabilityMatrix {
         ),
         CoreKind.mihomoSmart: CoreMatrixCell(
           CoreMatrixSupportLevel.variantSupported,
-          noteEn: 'Same as Mihomo (visual editor in Phase 5)',
-          noteZh: '同 Mihomo（阶段五提供可视化链式编辑器）',
+          noteEn: 'Node-level dialer-proxy',
+          noteZh: '与 Mihomo 共用原生节点前置代理',
         ),
         CoreKind.singBox: CoreMatrixCell(
           CoreMatrixSupportLevel.limited,

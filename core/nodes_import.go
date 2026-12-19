@@ -21,7 +21,7 @@ import (
 var (
 	invisibleChars = strings.NewReplacer("\u200b", "", "\u2060", "", "\ufeff", "", "\u00a0", " ")
 	yamlKeyPrefix  = regexp.MustCompile(`^[A-Za-z][\w-]*\s*[:：]\s*`)
-	shareLinkStart = regexp.MustCompile(`(?i)(?:vless|vmess|ssr?|trojan|tuic|anytls|mierus|hysteria2?|hy2)(?:\+realm)?://`)
+	shareLinkStart = regexp.MustCompile(`(?i)(?:socks5h?|socks|https?|vless|vmess|ssr?|trojan|tuic|anytls|mierus|hysteria2?|hy2)(?:\+realm)?://`)
 	shareLinkGap   = regexp.MustCompile(`[ \t]+(` + shareLinkStart.String() + `)`)
 	tlsLinkSchemes = []string{"vless", "vmess", "trojan", "tuic", "hysteria2", "hy2", "anytls"}
 )
@@ -179,6 +179,31 @@ func normalizeShareLink(link string) (string, url.Values) {
 	return u.String(), query
 }
 
+// Keep escaped credentials intact and do not inherit the converter's insecure TLS default.
+func restoreProxyAuth(link string, proxy map[string]any) error {
+	u, err := url.Parse(link)
+	if err != nil {
+		return errors.New("代理地址格式错误")
+	}
+	delete(proxy, "skip-cert-verify")
+	if u.User == nil {
+		delete(proxy, "username")
+		delete(proxy, "password")
+		return nil
+	}
+	username := u.User.Username()
+	password, plain := u.User.Password()
+	if !plain {
+		if decoded, err := convert.TryDecodeBase64(username); err == nil {
+			if user, pass, ok := strings.Cut(string(decoded), ":"); ok {
+				username, password = user, pass
+			}
+		}
+	}
+	proxy["username"], proxy["password"] = username, password
+	return nil
+}
+
 func convertShareLinks(text string) ([]map[string]any, error) {
 	data := []byte(text)
 	if decoded, err := convert.TryDecodeBase64(strings.Join(strings.Fields(text), "")); err == nil {
@@ -201,6 +226,11 @@ func convertShareLinks(text string) ([]map[string]any, error) {
 		}
 		insecure := isTruthy(query.Get("insecure")) || isTruthy(query.Get("allowInsecure")) || isTruthy(query.Get("allow_insecure"))
 		for _, proxy := range converted {
+			if proxy["type"] == "http" || proxy["type"] == "socks5" {
+				if err := restoreProxyAuth(link, proxy); err != nil {
+					return nil, err
+				}
+			}
 			if insecure {
 				proxy["skip-cert-verify"] = true
 			}

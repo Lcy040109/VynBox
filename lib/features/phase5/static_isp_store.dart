@@ -1,13 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:bett_box/cores/cores.dart';
-import 'package:bett_box/cores/packaged_core.dart';
 import 'package:path/path.dart' as p;
 import 'package:synchronized/synchronized.dart';
-import 'package:yaml/yaml.dart';
 
-import 'chain_proxy_engine.dart';
 import 'resource_vault.dart';
 
 enum IspNodeCategory {
@@ -302,7 +298,7 @@ class StaticIspEntry {
   }
 }
 
-/// Persistent local store and YAML injector for Static ISP landing resources.
+/// Legacy encrypted store kept for access to existing data.
 class StaticIspStore {
   final String storageDir;
 
@@ -390,81 +386,4 @@ class StaticIspStore {
         await _save(list);
         return list;
       });
-
-  /// Real bounded TCP connect probe to the static ISP server:port.
-  Future<int> probeTcp(StaticIspEntry entry) {
-    return NativeCoreProxyAdapter.probeTcpLatency(entry.server, entry.port);
-  }
-
-  /// Injects or updates [entry] in [yamlContent] as a real Clash/Mihomo node,
-  /// optionally wiring `dialer-proxy` with cycle verification, and appends it
-  /// to the first `select` proxy group so it can be chosen immediately.
-  static String injectIntoYaml({
-    required String yamlContent,
-    required StaticIspEntry entry,
-    String? dialerProxy,
-  }) {
-    final normalized = PackagedCore.quoteShortIds(yamlContent);
-    final loaded = loadYaml(normalized);
-    if (loaded is! YamlMap) {
-      throw const FormatException('当前配置不是有效的 YAML 对象。');
-    }
-    final plain = (YamlSafeSerializer.toPlainObject(loaded) as Map)
-        .cast<String, Object?>();
-    final dp = (dialerProxy ?? entry.boundFrontNode)?.trim() ?? '';
-    if (dp.isNotEmpty && dp == entry.name.trim()) {
-      throw const FormatException('静态 ISP 落地节点不能将自身设为前置代理（自环）。');
-    }
-
-    final existingNodes = ChainProxyEngine.parseProxies(normalized);
-    if (dp.isNotEmpty) {
-      final edges = <String, String>{
-        for (final n in existingNodes)
-          if (n.dialerProxy != null) n.name: n.dialerProxy!,
-        entry.name.trim(): dp,
-      };
-      final cycle = ChainProxyEngine.detectCycle(edges);
-      if (cycle != null) {
-        throw FormatException('挂载前置代理会形成环路：${cycle.join(' -> ')}');
-      }
-    }
-
-    final proxyMap = entry.toClashProxyMap(dialerProxyOverride: dp);
-    final proxies = plain['proxies'] is List
-        ? List<Object?>.from(plain['proxies'] as List)
-        : <Object?>[];
-    final idx = proxies.indexWhere(
-      (e) => e is Map && e['name']?.toString().trim() == entry.name.trim(),
-    );
-    if (idx >= 0) {
-      proxies[idx] = proxyMap;
-    } else {
-      proxies.add(proxyMap);
-    }
-    plain['proxies'] = proxies;
-
-    if (plain['proxy-groups'] is List) {
-      final groups = <Object?>[];
-      var attached = false;
-      for (final g in plain['proxy-groups'] as List) {
-        if (!attached &&
-            g is Map &&
-            g['type']?.toString().trim().toLowerCase() == 'select' &&
-            g['proxies'] is List) {
-          final gm = Map<String, Object?>.from(g.cast<String, Object?>());
-          final members = List<Object?>.from(gm['proxies'] as List);
-          if (!members.contains(entry.name.trim())) {
-            members.add(entry.name.trim());
-          }
-          gm['proxies'] = members;
-          groups.add(gm);
-          attached = true;
-        } else {
-          groups.add(g);
-        }
-      }
-      plain['proxy-groups'] = groups;
-    }
-    return YamlSafeSerializer.encode(plain);
-  }
 }

@@ -1,15 +1,13 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:bett_box/features/phase5/proxy_import.dart';
-import 'package:bett_box/features/phase5/route_plan.dart';
+
 import 'package:bett_box/features/phase5/static_isp_store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'library.dart';
 
-part 'editor.dart';
 part 'import.dart';
 
 class AppleWorkspace extends StatelessWidget {
@@ -38,10 +36,7 @@ class _Workspace extends StatefulWidget {
 
 class _WorkspaceState extends State<_Workspace> {
   AppleLibrary? library;
-  bool busy = false, failed = false, chains = false, dirty = false;
-  final title = TextEditingController();
-  String? planId;
-  List<String> hops = [];
+  bool busy = false, failed = false;
   String notice = '本地编辑模式 · VPN 未开放';
 
   @override
@@ -49,12 +44,6 @@ class _WorkspaceState extends State<_Workspace> {
     super.initState();
     unawaited(load());
     unawaited(checkStatus());
-  }
-
-  @override
-  void dispose() {
-    title.dispose();
-    super.dispose();
   }
 
   Future<void> checkStatus() async {
@@ -81,20 +70,13 @@ class _WorkspaceState extends State<_Workspace> {
     }
   }
 
-  Future<void> save(AppleLibrary next, {bool closeEditor = false}) async {
+  Future<void> save(AppleLibrary next) async {
     if (busy) return;
     setState(() => busy = true);
     try {
       await widget.vault.save(next);
       if (!mounted) return;
-      setState(() {
-        library = next;
-        if (closeEditor) {
-          dirty = false;
-          planId = null;
-          chains = true;
-        }
-      });
+      setState(() => library = next);
       notify('已保存到本机');
     } on FormatException catch (e) {
       if (mounted) notify(e.source == null ? e.message : '请检查输入。');
@@ -130,31 +112,14 @@ class _WorkspaceState extends State<_Workspace> {
       ) ??
       false;
 
-  Future<void> edit(RoutePlan? plan, {bool close = false}) async {
-    if (busy || (dirty && !await confirm('放弃未保存的更改？')) || !mounted) return;
-    setState(() {
-      title.text = plan?.name ?? '';
-      planId = close
-          ? null
-          : plan?.id ?? 'draft-${Random.secure().nextInt(1 << 32)}';
-      hops = [...?plan?.hops];
-      dirty = false;
-      chains = true;
-    });
-  }
-
   Future<void> remove(String id) async {
-    if (hops.contains(id) && planId != null) {
-      notify('此资源正在编辑器中使用。');
-      return;
-    }
     final links = library!.plans.where((plan) => plan.hops.contains(id));
     if (links.isNotEmpty) {
-      notify('请先移除关联链中的引用：${links.map((r) => r.name).join('、')}');
+      notify('旧版草稿仍引用此节点，已保留：${links.map((r) => r.name).join('、')}');
       return;
     }
     if (await confirm('从本机删除此项？') && mounted) {
-      await save(library!.remove(id), closeEditor: planId == id);
+      await save(library!.remove(id));
     }
   }
 
@@ -168,151 +133,71 @@ class _WorkspaceState extends State<_Workspace> {
     await save(library!.add(batch));
   }
 
-  void saveDraft() {
-    if (planId == null || busy) return;
-    final plan = RoutePlan(
-      id: planId!,
-      name: title.text.trim(),
-      hops: [...hops],
-      group: '',
-    );
-    unawaited(save(library!.savePlan(plan), closeEditor: true));
-  }
-
-  Widget sidebar() {
-    final rows = chains ? library!.plans.length : library!.entries.length;
-    return Column(
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
-          child: SegmentedButton<bool>(
-            showSelectedIcon: false,
-            expandedInsets: EdgeInsets.zero,
-            segments: const [
-              ButtonSegment(value: false, label: Text('静态 ISP')),
-              ButtonSegment(value: true, label: Text('代理链')),
-            ],
-            selected: {chains},
-            onSelectionChanged: (s) => setState(() => chains = s.first),
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(12),
-          child: SizedBox(
-            width: double.infinity,
-            child: FilledButton.icon(
-              icon: const Icon(Icons.add),
-              label: Text(chains ? '创建代理链' : '添加代理'),
-              onPressed: chains ? () => edit(null) : add,
+  Widget nodes() {
+    final data = library;
+    if (data == null) {
+      return Center(
+        child: failed
+            ? TextButton(onPressed: load, child: const Text('无法读取本地节点，点此重试'))
+            : const CircularProgressIndicator(),
+      );
+    }
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Column(
+          children: [
+            Padding(
+              padding: const EdgeInsets.all(12),
+              child: FilledButton.icon(
+                icon: const Icon(Icons.add),
+                label: const Text('添加节点'),
+                onPressed: add,
+              ),
             ),
-          ),
-        ),
-        Expanded(
-          child: rows == 0
-              ? Center(child: Text(chains ? '暂无已保存的代理链' : '粘贴链接，预览后保存'))
-              : ListView.builder(
-                  itemCount: rows,
-                  itemBuilder: (_, i) => item(i),
-                ),
-        ),
-      ],
-    );
-  }
-
-  Widget item(int index) {
-    final plan = chains ? library!.plans[index] : null;
-    final entry = chains ? null : library!.entries[index];
-    return Card(
-      child: ListTile(
-        selected: plan != null && planId == plan.id,
-        onTap: plan == null ? null : () => edit(plan),
-        title: Text(
-          plan?.name ?? entry!.name,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          plan == null ? _description(entry!) : '${plan.hops.length} 跳 · 草稿',
-        ),
-        trailing: IconButton(
-          tooltip: '删除',
-          icon: const Icon(Icons.delete_outline),
-          onPressed: () => remove(plan?.id ?? entry!.id),
+            if (data.entries.isEmpty) const Text('粘贴链接，预览后保存'),
+            Expanded(
+              child: ListView.builder(
+                itemCount: data.entries.length,
+                itemBuilder: (_, i) {
+                  final entry = data.entries[i];
+                  return Card(
+                    child: ListTile(
+                      title: Text(
+                        entry.name,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      subtitle: Text(_description(entry)),
+                      trailing: IconButton(
+                        tooltip: '删除',
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => remove(entry.id),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 
-  Widget editor() => _Editor(
-    title: title,
-    hops: hops,
-    entries: library!.entries,
-    save: saveDraft,
-    changed: () => setState(() => dirty = true),
-    add: add,
-  );
-
-  Widget panes(bool wide) {
-    if (library == null) {
-      return Center(
-        child: failed
-            ? TextButton(onPressed: load, child: const Text('无法读取加密资源库，点此重试'))
-            : const CircularProgressIndicator(),
-      );
-    }
-    if (!wide) return planId == null ? sidebar() : editor();
-    return Row(
-      children: [
-        SizedBox(width: 300, child: sidebar()),
-        const VerticalDivider(width: 1),
-        Expanded(
-          child: planId == null
-              ? Center(
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(Icons.account_tree_outlined, size: 42),
-                      const SizedBox(height: 16),
-                      Text(
-                        '代理链编辑器',
-                        style: Theme.of(context).textTheme.titleLarge,
-                      ),
-                      const SizedBox(height: 8),
-                      const Text('⌘I 添加代理   ·   ⌘N 新建   ·   ⌘S 保存'),
-                      TextButton(
-                        onPressed: () => edit(null),
-                        child: const Text('新建草稿'),
-                      ),
-                    ],
-                  ),
-                )
-              : editor(),
-        ),
-      ],
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
-    final wide = MediaQuery.sizeOf(context).width >= 720;
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.keyI, meta: true): () {
           if (library != null) unawaited(add());
         },
-        const SingleActivator(LogicalKeyboardKey.keyN, meta: true): () {
-          if (library != null) unawaited(edit(null));
-        },
-        const SingleActivator(LogicalKeyboardKey.keyS, meta: true): saveDraft,
       },
       child: Focus(
         autofocus: true,
         child: Scaffold(
           appBar: AppBar(
-            leading: planId == null
-                ? null
-                : BackButton(onPressed: () => edit(null, close: true)),
-            title: Text(planId == null ? 'VynBox' : '代理链编辑器'),
+            title: const Text('VynBox · 节点管理'),
             bottom: busy
                 ? const PreferredSize(
                     preferredSize: Size.fromHeight(4),
@@ -321,7 +206,7 @@ class _WorkspaceState extends State<_Workspace> {
                 : null,
           ),
           body: SafeArea(
-            child: AbsorbPointer(absorbing: busy, child: panes(wide)),
+            child: AbsorbPointer(absorbing: busy, child: nodes()),
           ),
           bottomNavigationBar: SafeArea(
             top: false,

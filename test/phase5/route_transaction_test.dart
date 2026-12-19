@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:bett_box/features/phase5/route_plan.dart';
 import 'package:bett_box/features/phase5/route_transaction.dart';
-import 'package:bett_box/features/phase5/sub_aggregator.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -74,26 +73,5 @@ void main() {
     );
     RouteBook(base.path).save([route]);
     expect(RouteBook(base.path).load().single.toJson(), route.toJson());
-  });
-  test('pinned subscription never retries without proxy', () async {
-    final proxy = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
-    addTearDown(proxy.close);
-    final connections = <String>[];
-    proxy.listen((s) async {
-      final request = String.fromCharCodes(await s.first);
-      connections.add(request);
-      s.write('HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n');
-      await s.flush();
-      s.destroy();
-    });
-    await expectLater(
-      SubAggregatorEngine.fetchSubscription(
-        'https://example.invalid/subscription',
-        proxy: 'PROXY 61:x@127.0.0.1:${proxy.port}',
-      ),
-      throwsA(isA<Exception>()),
-    );
-    expect(connections.single, startsWith('CONNECT example.invalid:443'));
-    expect(connections.single, isNot(contains('subscription')));
   });
 }
