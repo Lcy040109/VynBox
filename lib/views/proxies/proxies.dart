@@ -19,6 +19,7 @@ import '../profiles/scripts.dart'
 import 'advanced_settings.dart';
 import 'setting.dart';
 import 'tab.dart';
+import 'unified_proxies.dart';
 
 class ProxiesView extends ConsumerStatefulWidget {
   const ProxiesView({super.key});
@@ -354,6 +355,8 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     ref.watch(appSettingProvider.select((state) => state.locale));
 
     final proxyBody = switch (hasGroups) {
+      false when active == CoreKind.singBox || active == CoreKind.xray =>
+        UnifiedProxiesView(activeCore: active),
       false => NullStatus(
         label: appLocalizations.noProxy,
         icon: Icons.cloud_off_outlined,

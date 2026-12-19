@@ -375,7 +375,7 @@ rules:
             protocol: 'socks5',
             server: '203.0.113.10',
             port: 1080,
-            secret: 'never-show-this-secret',
+            username: 'fixture-user', secret: 'never-show-this-secret',
             country: 'JP',
             asn: 'AS2516',
             category: IspNodeCategory.native,

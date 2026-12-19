@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/services.dart' show rootBundle;
+import 'package:path/path.dart' as p;
+
 import 'core_types.dart';
 
 /// Result of running a core binary's built-in config pre-flight test command.
@@ -100,12 +103,45 @@ class ExternalCoreRunner {
     }
   }
 
+  /// Strip entire URLs (including subscription paths) and credential fields
+  /// before retaining native process diagnostics in memory.
+  static String redactDiagnostic(String line) => line
+      .replaceAll(RegExp(r'[a-z][a-z0-9+.-]*://\S+', caseSensitive: false), '（链接已隐藏）')
+      .replaceAll(RegExp(r'\S+:\S+@\S+'), '（认证已隐藏）')
+      .replaceAll(
+        RegExp(r'\b(?:user(?:name)?|pass(?:word)?|secret|token|uuid|authorization)\b[^\r\n]*',
+          caseSensitive: false),
+        '（敏感字段已隐藏）',
+      );
+
   void _appendLog(String line) {
     final trimmed = line.trimRight();
     if (trimmed.isEmpty) return;
-    _logs.add(trimmed);
+    _logs.add(redactDiagnostic(trimmed));
     if (_logs.length > maxLogLines) {
       _logs.removeRange(0, _logs.length - maxLogLines);
+    }
+  }
+
+  // Standalone Smart runs in its own work directory. Populate the bundled
+  // data it needs for offline geo rule checks, preserving user updates.
+  Future<void> _ensureSmartAssets(String file, String workDir) async {
+    final yaml = (await File(file).readAsString()).toUpperCase();
+    final assets = [
+      if (yaml.contains('GEOIP')) 'geoip.metadb',
+      if (yaml.contains('GEOSITE')) 'GeoSite.dat',
+      if (yaml.contains('IP-ASN')) 'ASN.mmdb',
+    ];
+    for (final name in assets) {
+      final dest = File(p.join(workDir, name));
+      if (await dest.exists()) continue;
+      final bytes = await rootBundle.load('assets/data/$name');
+      final temp = File('${dest.path}.partial');
+      await temp.writeAsBytes(
+        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+        flush: true,
+      );
+      await temp.rename(dest.path);
     }
   }
 
@@ -123,6 +159,17 @@ class ExternalCoreRunner {
         exitCode: -1,
         output: 'Core binary not found: $binaryPath',
       );
+    }
+    if (kind == CoreKind.mihomoSmart && await File(configPath).exists()) {
+      try {
+        await _ensureSmartAssets(configPath, workDir);
+      } catch (_) {
+        return const CorePreflightResult(
+          valid: false,
+          exitCode: -1,
+          output: 'Mihomo Smart 内置地理规则读取失败，请检查资源文件和可用空间。',
+        );
+      }
     }
     final args = buildCheckArgs(
       kind: kind,
@@ -163,7 +210,7 @@ class ExternalCoreRunner {
     return CorePreflightResult(
       valid: exitCode == 0,
       exitCode: exitCode,
-      output: combined,
+      output: redactDiagnostic(combined),
     );
   }
 

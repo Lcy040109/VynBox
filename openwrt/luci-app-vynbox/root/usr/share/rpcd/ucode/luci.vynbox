@@ -115,7 +115,7 @@ const methods = {
       let listen = uci_get('listen', '127.0.0.1:9099');
       let running = system(['pgrep', '-f', '/usr/bin/vynbox-router']) == 0;
       return {
-        version: '1.1.0',
+        version: '1.1.1',
         enabled: enabled,
         running: running,
         core: core,
@@ -129,7 +129,7 @@ const methods = {
   capabilities: {
     call: function() {
       return {
-        version: '1.1.0',
+        version: '1.1.1',
         schema: 'vynbox.openwrt.v1',
         single_primary_core: true,
         clashoo_backend: !!access('/usr/share/rpcd/ucode/luci.clashoo', 'r'),

@@ -162,8 +162,8 @@ class PackagedCore {
       if (entry.key == 'rules' && entry.value is List) {
         sanitized['rules'] = [
           for (final r in entry.value as List)
-            r is String && r.trim().toUpperCase().startsWith('FINAL,')
-                ? 'MATCH,${r.trim().substring(6)}'
+            r is String && RegExp(r'^FINAL\s*,', caseSensitive: false).hasMatch(r.trim())
+                ? 'MATCH,${r.substring(r.indexOf(',') + 1).trim()}'
                 : r,
         ];
         continue;

@@ -4,23 +4,27 @@ import 'dart:io';
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/cores/packaged_core.dart';
 import 'package:path/path.dart' as p;
+import 'package:synchronized/synchronized.dart';
 import 'package:yaml/yaml.dart';
 
 import 'chain_proxy_engine.dart';
+import 'resource_vault.dart';
 
 enum IspNodeCategory {
-  residential('家宽 ISP'),
-  commercial('商宽 ISP'),
+  unknown('未知类型'),
+  mobile('移动网络'),
+  staticIsp('静态 ISP'),
+  dynamicResidential('动态住宅代理'),
+  residential('住宅宽带'),
+  commercial('商业宽带'),
   native('原生 IP'),
-  datacenter('机房静态 IP');
+  datacenter('数据中心');
 
   final String label;
   const IspNodeCategory(this.label);
 
-  static IspNodeCategory fromId(String? id) => IspNodeCategory.values.firstWhere(
-        (e) => e.name == id,
-        orElse: () => IspNodeCategory.residential,
-      );
+  static IspNodeCategory fromId(String? id) => IspNodeCategory.values
+      .firstWhere((e) => e.name == id, orElse: () => IspNodeCategory.unknown);
 }
 
 class StaticIspEntry {
@@ -33,6 +37,26 @@ class StaticIspEntry {
   final String secret; // password or uuid (never printed raw in logs/UI)
   final String country;
   final String asn;
+  final String operatorName;
+  final String sni;
+  final List<String> tags;
+  static const nativeProtocols = {
+    'ss',
+    'ssr',
+    'vmess',
+    'vless',
+    'trojan',
+    'hysteria',
+    'hysteria2',
+    'tuic',
+    'wireguard',
+    'ssh',
+    'anytls',
+  };
+  final Map<String, dynamic>? nativeNode;
+  final bool libraryVisible;
+  final bool enabled;
+  final bool udp;
   final IspNodeCategory category;
   final String notes;
   final DateTime? expiresAt;
@@ -49,19 +73,34 @@ class StaticIspEntry {
     this.secret = '',
     this.country = '',
     this.asn = '',
-    this.category = IspNodeCategory.residential,
+    this.operatorName = '',
+    this.sni = '',
+    this.tags = const [],
+    this.nativeNode,
+    this.libraryVisible = true,
+    this.enabled = true,
+    this.udp = false,
+    this.category = IspNodeCategory.unknown,
     this.notes = '',
     this.expiresAt,
     this.boundFrontNode,
     this.lastLatencyMs,
   });
 
-  String get maskedSecret => secret.isEmpty ? '无认证' : '已配置（已脱敏）';
+  String get maskedSecret =>
+      secret.isEmpty && nativeNode == null ? '无认证' : '已配置（已脱敏）';
 
   bool get isExpired =>
       expiresAt != null && expiresAt!.isBefore(DateTime.now());
 
   StaticIspEntry copyWith({
+    String? id,
+    String? operatorName,
+    String? sni,
+    List<String>? tags,
+    bool? libraryVisible,
+    bool? enabled,
+    bool? udp,
     String? name,
     String? protocol,
     String? server,
@@ -79,7 +118,14 @@ class StaticIspEntry {
     int? lastLatencyMs,
   }) {
     return StaticIspEntry(
-      id: id,
+      id: id ?? this.id,
+      operatorName: operatorName ?? this.operatorName,
+      sni: sni ?? this.sni,
+      tags: tags ?? this.tags,
+      nativeNode: nativeNode,
+      libraryVisible: libraryVisible ?? this.libraryVisible,
+      enabled: enabled ?? this.enabled,
+      udp: udp ?? this.udp,
       name: name ?? this.name,
       protocol: protocol ?? this.protocol,
       server: server ?? this.server,
@@ -91,51 +137,127 @@ class StaticIspEntry {
       category: category ?? this.category,
       notes: notes ?? this.notes,
       expiresAt: clearExpiresAt ? null : (expiresAt ?? this.expiresAt),
-      boundFrontNode:
-          clearBoundFront ? null : (boundFrontNode ?? this.boundFrontNode),
+      boundFrontNode: clearBoundFront
+          ? null
+          : (boundFrontNode ?? this.boundFrontNode),
       lastLatencyMs: lastLatencyMs ?? this.lastLatencyMs,
     );
   }
 
   Map<String, Object?> toJson() => {
-        'id': id,
-        'name': name,
-        'protocol': protocol,
-        'server': server,
-        'port': port,
-        'username': username,
-        'secret': secret,
-        'country': country,
-        'asn': asn,
-        'category': category.name,
-        'notes': notes,
-        if (expiresAt != null) 'expiresAt': expiresAt!.toUtc().toIso8601String(),
-        if (boundFrontNode != null) 'boundFrontNode': boundFrontNode,
-        if (lastLatencyMs != null) 'lastLatencyMs': lastLatencyMs,
-      };
+    'id': id,
+    'name': name,
+    'protocol': protocol,
+    'server': server,
+    'port': port,
+    'username': username,
+    'secret': secret,
+    'country': country,
+    'asn': asn,
+    'operatorName': operatorName,
+    'sni': sni,
+    'tags': tags,
+    if (nativeNode != null) 'nativeNode': nativeNode,
+    'libraryVisible': libraryVisible,
+    'enabled': enabled,
+    'udp': udp,
+    'category': category.name,
+    'notes': notes,
+    if (expiresAt != null) 'expiresAt': expiresAt!.toUtc().toIso8601String(),
+    if (boundFrontNode != null) 'boundFrontNode': boundFrontNode,
+    if (lastLatencyMs != null) 'lastLatencyMs': lastLatencyMs,
+  };
 
   static StaticIspEntry fromJson(Map<String, dynamic> map) => StaticIspEntry(
-        id: map['id']?.toString() ?? '',
-        name: map['name']?.toString() ?? '',
-        protocol: map['protocol']?.toString().toLowerCase() ?? 'socks5',
-        server: map['server']?.toString() ?? '',
-        port: (map['port'] as num?)?.toInt() ?? 1080,
-        username: map['username']?.toString() ?? '',
-        secret: map['secret']?.toString() ?? '',
-        country: map['country']?.toString() ?? '',
-        asn: map['asn']?.toString() ?? '',
-        category: IspNodeCategory.fromId(map['category']?.toString()),
-        notes: map['notes']?.toString() ?? '',
-        expiresAt: map['expiresAt'] is String
-            ? DateTime.tryParse(map['expiresAt'] as String)
-            : null,
-        boundFrontNode: map['boundFrontNode']?.toString(),
-        lastLatencyMs: (map['lastLatencyMs'] as num?)?.toInt(),
-      );
+    id: map['id']?.toString() ?? '',
+    name: map['name']?.toString() ?? '',
+    protocol: map['protocol']?.toString().toLowerCase() ?? '',
+    server: map['server']?.toString() ?? '',
+    port: (map['port'] as num?)?.toInt() ?? 0,
+    username: map['username']?.toString() ?? '',
+    secret: map['secret']?.toString() ?? '',
+    country: map['country']?.toString() ?? '',
+    asn: map['asn']?.toString() ?? '',
+    operatorName: map['operatorName'] as String? ?? '',
+    sni: map['sni'] as String? ?? '',
+    tags: (map['tags'] as List?)?.cast<String>().toList() ?? const [],
+    nativeNode: map['nativeNode'] as Map<String, dynamic>?,
+    libraryVisible: map['libraryVisible'] as bool? ?? true,
+    enabled: map['enabled'] as bool? ?? true,
+    udp: map['udp'] as bool? ?? map['protocol'] == 'socks5',
+    category: IspNodeCategory.fromId(map['category']?.toString()),
+    notes: map['notes']?.toString() ?? '',
+    expiresAt: map['expiresAt'] is String
+        ? DateTime.tryParse(map['expiresAt'] as String)
+        : null,
+    boundFrontNode: map['boundFrontNode']?.toString(),
+    lastLatencyMs: (map['lastLatencyMs'] as num?)?.toInt(),
+  );
+
+  static bool _validHost(String host) {
+    if (InternetAddress.tryParse(host) != null && !host.contains('%')) {
+      return true;
+    }
+    if (host.length > 253 || RegExp(r'^[\d.]+$').hasMatch(host)) return false;
+    final label = RegExp(r'^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?$');
+    return host.split('.').every(label.hasMatch);
+  }
+
+  /// Validates editable fields without echoing any credential.
+  void validate() {
+    if (id.isEmpty || name.trim().isEmpty || protocol.isEmpty) {
+      throw const FormatException('资源编号、名称和协议不能为空。');
+    }
+    if ([
+      name,
+      username,
+      secret,
+      server,
+      sni,
+      protocol,
+    ].any(RegExp(r'[\x00-\x1f\x7f]').hasMatch)) {
+      throw const FormatException('字段中含有非法控制字符。');
+    }
+    if (!_validHost(server)) throw const FormatException('服务器地址无效。');
+    if (port < 1 || port > 65535) throw const FormatException('端口应为 1–65535。');
+    if (sni.isNotEmpty && (protocol != 'https' || !_validHost(sni))) {
+      throw const FormatException('请为 HTTPS 指定有效的 SNI。');
+    }
+    if (const ['http', 'https', 'socks5', 'socks5h'].contains(protocol) &&
+        username.isEmpty != secret.isEmpty) {
+      throw const FormatException('请同时填写用户名与密码或同时留空。');
+    }
+    if ((protocol == 'http' || protocol == 'https') && username.contains(':')) {
+      throw const FormatException('HTTP 用户名不能包含冒号。');
+    }
+    if (protocol.startsWith('socks5') &&
+        (utf8.encode(username).length > 255 ||
+            utf8.encode(secret).length > 255)) {
+      throw const FormatException('SOCKS5 用户名或密码过长。');
+    }
+  }
 
   /// Converts this static ISP resource into a standard Clash/Mihomo proxy map.
   Map<String, Object?> toClashProxyMap({String? dialerProxyOverride}) {
+    validate();
+    if (!enabled || isExpired) throw const FormatException('代理已禁用或过期。');
     final proto = protocol.trim().toLowerCase();
+    if (nativeNode case final node?) {
+      if (!nativeProtocols.contains(proto) ||
+          node['type'] != proto ||
+          node.containsKey('dialer-proxy') ||
+          (node['skip-cert-verify'] ?? false) != false) {
+        throw const FormatException('原生节点类型或安全参数无效。');
+      }
+      final via = dialerProxyOverride ?? boundFrontNode ?? '';
+      return {
+        ...node,
+        'name': name.trim(),
+        'server': server.trim(),
+        'port': port,
+        if (via.isNotEmpty) 'dialer-proxy': via,
+      };
+    }
     final map = <String, Object?>{
       'name': name.trim(),
       'type': proto,
@@ -145,9 +267,15 @@ class StaticIspEntry {
     switch (proto) {
       case 'socks5':
       case 'http':
+      case 'https':
+        if (proto == 'https') {
+          map['type'] = 'http';
+          map['tls'] = true;
+          if (sni.isNotEmpty) map['sni'] = sni;
+        }
         if (username.isNotEmpty) map['username'] = username;
         if (secret.isNotEmpty) map['password'] = secret;
-        if (proto == 'socks5') map['udp'] = true;
+        if (proto == 'socks5') map['udp'] = udp;
       case 'trojan':
         map['password'] = secret;
         map['udp'] = true;
@@ -164,7 +292,7 @@ class StaticIspEntry {
         map['password'] = secret;
         map['udp'] = true;
       default:
-        throw FormatException('暂不支持将协议 "$proto" 自动导出为 Mihomo 静态 ISP 节点。');
+        throw const FormatException('当前 Mihomo 静态 ISP 导出不支持此协议，不能替换协议或解析方式。');
     }
     final dp = (dialerProxyOverride ?? boundFrontNode)?.trim() ?? '';
     if (dp.isNotEmpty) {
@@ -180,60 +308,88 @@ class StaticIspStore {
 
   const StaticIspStore(this.storageDir);
 
+  // Several screens may open separate store instances in the same isolate.
+  static final _lock = Lock();
+  Future<List<StaticIspEntry>> load() => _lock.synchronized(_load);
+  Future<List<StaticIspEntry>> append(List<StaticIspEntry> batch) =>
+      _lock.synchronized(() async {
+        final list = [...await _load(), ...batch];
+        await _save(list);
+        return list;
+      });
+  Future<void> save(List<StaticIspEntry> entries) =>
+      _lock.synchronized(() => _save(entries));
+
   File get _file => File(p.join(storageDir, 'static_isp_resources.json'));
 
-  List<StaticIspEntry> loadSync() {
-    if (!_file.existsSync()) return const [];
+  List<StaticIspEntry> _decode(String raw) {
     try {
-      final raw = _file.readAsStringSync();
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
-      return decoded
-          .whereType<Map<dynamic, dynamic>>()
-          .map((m) => StaticIspEntry.fromJson(m.cast<String, dynamic>()))
-          .where((e) => e.id.isNotEmpty && e.name.isNotEmpty)
-          .toList();
+      final list = (jsonDecode(raw) as List).cast<Map<String, dynamic>>();
+      final entries = list.map(StaticIspEntry.fromJson).toList();
+      _checkIds(entries);
+      return entries;
     } catch (_) {
-      return const [];
+      throw const FormatException('资源库受损，已停止读取，请从备份恢复。');
     }
   }
 
-  Future<List<StaticIspEntry>> load() async => loadSync();
+  void _checkIds(List<StaticIspEntry> entries) {
+    final ids = <String>{};
+    for (final entry in entries) {
+      if (entry.id.isEmpty || !ids.add(entry.id)) {
+        throw const FormatException('资源编号缺失或重复。');
+      }
+    }
+  }
 
-  Future<void> save(List<StaticIspEntry> entries) async {
+  /// Synchronous reader for Windows widget fixtures.
+  List<StaticIspEntry> loadSync() {
+    if (!_file.existsSync()) return const [];
+    final raw = _file.readAsStringSync();
+    return _decode(ResourceVault.openWindows(raw));
+  }
+
+  /// Migrate legacy plaintext lists only after the complete document decoded.
+  Future<List<StaticIspEntry>> _load() async {
+    if (!await _file.exists()) return const [];
+    final raw = await _file.readAsString();
+    if (!raw.trimLeft().startsWith('[')) {
+      return _decode(await ResourceVault.open(raw));
+    }
+    final entries = _decode(raw);
+    await _save(entries);
+    return entries;
+  }
+
+  Future<void> _save(List<StaticIspEntry> entries) async {
+    _checkIds(entries);
+    final sealed = await ResourceVault.seal(jsonEncode(entries));
     await Directory(storageDir).create(recursive: true);
     final tmp = File('${_file.path}.tmp');
-    await tmp.writeAsString(
-      const JsonEncoder.withIndent('  ')
-          .convert(entries.map((e) => e.toJson()).toList()),
-      flush: true,
-    );
+    await tmp.writeAsString(sealed, flush: true);
     await tmp.rename(_file.path);
   }
 
-  Future<List<StaticIspEntry>> upsert(StaticIspEntry entry) async {
-    if (entry.name.trim().isEmpty || entry.server.trim().isEmpty) {
-      throw const FormatException('静态 ISP 节点名称与服务器地址不能为空。');
-    }
-    if (entry.port < 1 || entry.port > 65535) {
-      throw const FormatException('端口必须在 1–65535 之间。');
-    }
-    final list = List<StaticIspEntry>.from(await load());
-    final idx = list.indexWhere((e) => e.id == entry.id);
-    if (idx >= 0) {
-      list[idx] = entry;
-    } else {
-      list.add(entry);
-    }
-    await save(list);
-    return list;
-  }
+  Future<List<StaticIspEntry>> upsert(StaticIspEntry entry) =>
+      _lock.synchronized(() async {
+        entry.validate();
+        final list = List<StaticIspEntry>.from(await _load());
+        final idx = list.indexWhere((e) => e.id == entry.id);
+        if (idx >= 0) {
+          list[idx] = entry;
+        } else {
+          list.add(entry);
+        }
+        await _save(list);
+        return list;
+      });
 
-  Future<List<StaticIspEntry>> remove(String id) async {
-    final list = (await load()).where((e) => e.id != id).toList();
-    await save(list);
-    return list;
-  }
+  Future<List<StaticIspEntry>> remove(String id) =>
+      _lock.synchronized(() async {
+        final list = (await _load()).where((e) => e.id != id).toList();
+        await _save(list);
+        return list;
+      });
 
   /// Real bounded TCP connect probe to the static ISP server:port.
   Future<int> probeTcp(StaticIspEntry entry) {

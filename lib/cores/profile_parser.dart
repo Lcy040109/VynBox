@@ -217,6 +217,7 @@ _ParseResult _parseProfile(String yamlContent) {
 
   final groups = <String, List<String>>{};
   final groupOrder = <String>[];
+  final staticSelectors = <String>{};
   final providerBackedGroups = <String>[];
   final rawGroups = doc['proxy-groups'] ?? const [];
   if (rawGroups is! List) return _invalid('策略组格式错误。');
@@ -243,6 +244,12 @@ _ParseResult _parseProfile(String yamlContent) {
       }
     } else {
       groups[name] = members;
+    }
+    if (g['type'] == 'select' && !g.containsKey('use') &&
+        !g.containsKey('exclude-type') &&
+        !g.keys.any((key) => key.toString().startsWith('include-') ||
+            key.toString().contains('filter'))) {
+      staticSelectors.add(name);
     }
     groupOrder.add(name);
   }
@@ -405,6 +412,8 @@ _ParseResult _parseProfile(String yamlContent) {
       mode: mode,
       nodes: List.unmodifiable(nodes),
       groups: Map.unmodifiable(groups),
+      staticSelectors: Set.unmodifiable(staticSelectors),
+      hasPrivateRoutes: doc.containsKey('x-vynbox-private-routes'),
       primaryTarget: primaryTarget,
       selectedNodeName: _resolveTargetForCore(
         primaryTarget,

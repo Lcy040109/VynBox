@@ -163,7 +163,7 @@
   }
 
   async function api(path, opts = {}) {
-    const res = await fetch(path, { ...opts, headers: authHeaders() });
+    const res = await fetch(path, { ...opts, headers: authHeaders(), redirect: 'error' });
     const data = await res.json().catch(() => ({ error: res.statusText }));
     if (!res.ok) throw new Error(data.error || ('HTTP ' + res.status));
     return data;
@@ -575,6 +575,7 @@
   renderMatrix();
   renderPersonalization();
   bindEvents();
+  window.mountProxyLibrary(api);
   switchView('dashboard');
   refreshAll(true);
   schedulePolling();

@@ -273,7 +273,7 @@ def build_all(repo_dir: Path, out_dir: Path, version: str, go_bin: str) -> list[
 
 def main() -> int:
     repo = Path(__file__).resolve().parents[1]
-    version = sys.argv[1] if len(sys.argv) > 1 else "1.1.0"
+    version = sys.argv[1] if len(sys.argv) > 1 else "1.1.1"
     out_dir = Path(sys.argv[2]) if len(sys.argv) > 2 else repo / "dist" / "openwrt"
     go_bin = sys.argv[3] if len(sys.argv) > 3 else r"D:\tmp\islet-build-1218\go\bin\go.exe"
     build_all(repo, out_dir, version, go_bin)

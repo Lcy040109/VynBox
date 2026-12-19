@@ -259,7 +259,7 @@ class NetworkDiagnosticsEngine {
       ..findProxy = (_) => 'PROXY 127.0.0.1:$proxyPort';
     try {
       final req = await client.getUrl(targetUri).timeout(timeout);
-      req.headers.set(HttpHeaders.userAgentHeader, 'VynBox-Diag/1.1.0');
+      req.headers.set(HttpHeaders.userAgentHeader, 'VynBox-Diag/1.1.1');
       final res = await req.close().timeout(timeout);
       final body = await res
           .transform(const Utf8Decoder(allowMalformed: true))

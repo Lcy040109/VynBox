@@ -8,6 +8,7 @@ import 'package:archive/archive_io.dart';
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
+import 'package:bett_box/features/phase5/profile_guard.dart';
 import 'package:bett_box/helper/helper.dart';
 
 import 'package:bett_box/plugins/app.dart';
@@ -1213,6 +1214,7 @@ class AppController {
       for (final member in members) {
         final target = profiles.getProfile(member.id);
         if (target == null) continue;
+        await guardProfileRefresh(await appPath.getProfilePath(target.id));
         try {
           final path = script == null
               ? await globalState.writeExpandedConfig(target, refresh: refresh)
@@ -1239,6 +1241,7 @@ class AppController {
             '${profiles.getProfile(entry.key)?.label ?? entry.key}: ${entry.value}',
         ].join('\n');
       }
+      await guardProfileRefresh(await appPath.getProfilePath(profile.id));
       final report = await clashCore.mergeProfiles(
         output: await appPath.getProfilePath(profile.id),
         members: inputs,
@@ -1435,9 +1438,18 @@ class AppController {
     });
   }
 
-  Future<void> _applyProfile() async {
+  Future<void> applyPrivateProfile() {
+    return _coreLifecycleLock.synchronized(() async {
+      await _applyProfile(requireReload: true);
+    });
+  }
+
+  Future<void> _applyProfile({bool requireReload = false}) async {
     _invalidateCoreReads();
     final configured = await _setupCoreConfig();
+    if (!configured && requireReload) {
+      throw const FormatException('未完成内核重载，请检查当前订阅与网络接管状态。');
+    }
     if (!configured) return;
     _ref.read(delayDataSourceProvider.notifier).clear();
     _setProviders(await _loadProviders());
@@ -3263,6 +3275,7 @@ class AppController {
   }
 
   Future<List<int>> backupData({
+    bool remote = false,
     String password = '',
     BackupScope scope = BackupScope.all,
   }) async {
@@ -3376,7 +3389,13 @@ class AppController {
                 file.path,
                 from: homeDirPath,
               ).replaceAll('\\', '/');
-              await encoder.addFile(file, relativePath);
+              if (remote) {
+                final bytes = await file.readAsBytes();
+                guardPrivateSource(utf8.decode(bytes, allowMalformed: true));
+                encoder.addArchiveFile(ArchiveFile.bytes(relativePath, bytes));
+              } else {
+                await encoder.addFile(file, relativePath);
+              }
             }
           }
         }
@@ -3406,7 +3425,7 @@ class AppController {
         }
       }
 
-      unawaited(encoder.close());
+      await encoder.close();
 
       // Read the zip file and return bytes
       final zipFile = File(tempZipPath);
@@ -3449,13 +3468,26 @@ class AppController {
     DAV dav, {
     BackupScope scope = BackupScope.all,
   }) async {
+    final directory = await appPath.profilesPath;
+    final ids = _ref.read(profilesProvider).map((p) => p.id).toSet();
+    Future<void> checkPrivateProfiles() async {
+      ids.addAll(_ref.read(profilesProvider).map((p) => p.id));
+      for (final id in ids) {
+        if (await hasPrivateRoutes(join(directory, '$id.yaml'))) {
+          throw const FormatException('订阅包含私人代理，为保护凭据已阻止 WebDAV 上传。');
+        }
+      }
+    }
+    await checkPrivateProfiles();
     final fingerprint = await _webDAVBackupFingerprint(dav);
     final data = await backupData(
+      remote: true,
       password: _ref.read(
         appSettingProvider.select((state) => state.backupPassword),
       ),
       scope: scope,
     );
+    await checkPrivateProfiles();
     final res = await client.backup(Uint8List.fromList(data));
     if (res && scope == BackupScope.all) {
       final prefs = await preferences.sharedPreferencesCompleter.future;

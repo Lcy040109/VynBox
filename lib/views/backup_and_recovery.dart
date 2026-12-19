@@ -149,7 +149,7 @@ class _BackupAndRecoveryState extends ConsumerState<BackupAndRecovery> {
     if (scope == null || !context.mounted) return;
     final password = await globalState.showCommonDialog<String>(
       child: InputDialog(
-        title: appLocalizations.backupPassword,
+        title: '${appLocalizations.backupPassword}（备份可能含代理密码和订阅密钥，请加密保管）',
         value: ref.read(
           appSettingProvider.select((state) => state.backupPassword),
         ),

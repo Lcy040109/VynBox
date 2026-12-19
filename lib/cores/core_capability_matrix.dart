@@ -123,8 +123,8 @@ class CoreCapabilityMatrix {
         ),
         CoreKind.xray: CoreMatrixCell(
           CoreMatrixSupportLevel.limited,
-          noteEn: 'Plain HTTP only in unified mode; blocks TLS downgrade',
-          noteZh: '统一转换仅明文 HTTP，拒绝 TLS 静默降级',
+          noteEn: 'HTTP and TLS via streamSettings without custom headers',
+          noteZh: '支持 HTTP 和 TLS 配置转换，不支持自定义请求头',
         ),
         CoreKind.concord: CoreMatrixCell(
           CoreMatrixSupportLevel.experimental,
@@ -583,14 +583,14 @@ class CoreCapabilityMatrix {
           noteZh: '同 Mihomo（阶段五提供可视化链式编辑器）',
         ),
         CoreKind.singBox: CoreMatrixCell(
-          CoreMatrixSupportLevel.nativeOnly,
-          noteEn: 'Native JSON detour supported; skipped in unified mode',
-          noteZh: '原生 JSON 支持 detour，统一转换暂跳过',
+          CoreMatrixSupportLevel.limited,
+          noteEn: 'detour and static selectors',
+          noteZh: '统一转换使用 detour 与静态手选组，拒绝不完整链路',
         ),
         CoreKind.xray: CoreMatrixCell(
-          CoreMatrixSupportLevel.nativeOnly,
-          noteEn: 'Native JSON dialerProxy supported; skipped in unified mode',
-          noteZh: '原生 JSON 支持 dialerProxy，统一转换暂跳过',
+          CoreMatrixSupportLevel.limited,
+          noteEn: 'sockopt.dialerProxy and selected static group member',
+          noteZh: '统一转换使用 sockopt.dialerProxy，跟随手选组成员',
         ),
         CoreKind.concord: CoreMatrixCell(
           CoreMatrixSupportLevel.experimental,
