@@ -18,6 +18,6 @@ export CGO_LDFLAGS="$CGO_CFLAGS"
     -o ../ios/VynCore.a apple_exports.go apple_flow.go nodes_import.go
 )
 lipo ios/VynCore.a -verify_arch arm64
-for symbol in VBParse VBCheck VBStart VBInput VBOutput VBStop; do
+for symbol in VBParse VBProbe VBCheck VBStart VBInput VBOutput VBStop; do
   grep -w "$symbol" ios/VynCore.h
 done

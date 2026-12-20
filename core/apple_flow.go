@@ -6,12 +6,15 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"io"
+	"net/http"
 	"net/netip"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,6 +25,7 @@ import (
 	"github.com/metacubex/mihomo/adapter"
 	"github.com/metacubex/mihomo/component/process"
 	"github.com/metacubex/mihomo/component/proxydialer"
+	"github.com/metacubex/mihomo/component/resolver"
 	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/listener/sing"
 	st "github.com/metacubex/mihomo/listener/sing_tun"
@@ -34,7 +38,12 @@ import (
 	N "github.com/metacubex/sing/common/network"
 )
 
-func init() { log.SetLevel(log.SILENT) }
+func init() {
+	log.SetLevel(log.SILENT)
+	// This archive owns both default routes. Mihomo otherwise rejects public
+	// IPv6 datagrams on TUN before they reach the selected proxy.
+	resolver.DisableIPv6 = false
+}
 
 var invalid = errors.New("invalid local route")
 
@@ -46,8 +55,47 @@ type selection struct {
 // Only accept a bounded chain. Never run arbitrary listeners, scripts,
 // external controllers, providers or rules from imported content.
 func prepare(data []byte) (map[string]C.Proxy, error) {
+	return parseSelection(data, tunnel.Tunnel)
+}
+
+// Probing must not replace the active tunnel or install a global route.
+type probeRoute struct {
+	C.Tunnel
+	entries map[string]C.Proxy
+}
+
+func (r *probeRoute) Proxies() map[string]C.Proxy { return r.entries }
+
+func checkPath(data []byte, url string, roots *tls.Config) (int, error) {
+	route := &probeRoute{Tunnel: tunnel.Tunnel}
+	entries, err := parseSelection(data, route)
+	if err != nil {
+		return 0, invalid
+	}
+	route.entries = entries
+	transport := &http.Transport{
+		DialContext:     proxydialer.New(entries["GLOBAL"], false).DialContext,
+		TLSClientConfig: roots, DisableKeepAlives: true, DisableCompression: true,
+		MaxResponseHeaderBytes: 16384,
+	}
+	defer transport.CloseIdleConnections()
+	client := &http.Client{Transport: transport, Timeout: 12 * time.Second,
+		CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	begin := time.Now()
+	response, err := client.Get(url)
+	if err != nil {
+		return 0, invalid
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		return 0, invalid
+	}
+	return max(1, int(time.Since(begin).Milliseconds())), nil
+}
+
+func parseSelection(data []byte, route C.Tunnel) (map[string]C.Proxy, error) {
 	var cfg selection
-	if len(data) > 512*1024 || json.Unmarshal(data, &cfg) != nil || len(cfg.Proxies) == 0 || len(cfg.Proxies) > 128 || cfg.Selected == "" {
+	if len(data) > 512*1024 || json.Unmarshal(data, &cfg) != nil || len(cfg.Proxies) == 0 || len(cfg.Proxies) > 256 || cfg.Selected == "" {
 		return nil, invalid
 	}
 	proxies := make(map[string]C.Proxy)
@@ -59,6 +107,19 @@ func prepare(data []byte) (map[string]C.Proxy, error) {
 		}
 		switch strings.ToUpper(name) {
 		case "DIRECT", "REJECT", "GLOBAL", "PASS", "COMPATIBLE":
+			return nil, invalid
+		}
+		server, _ := p["server"].(string)
+		port, ok := p["port"].(float64)
+		if !ok {
+			text, _ := p["port"].(string)
+			value, err := strconv.ParseUint(text, 10, 16)
+			if err != nil {
+				return nil, invalid
+			}
+			port = float64(value)
+		}
+		if port < 1 || port > 65535 || port != float64(int(port)) || strings.TrimSpace(server) == "" || strings.ContainsAny(server, "\r\n\x00") {
 			return nil, invalid
 		}
 		switch p["type"] {
@@ -76,7 +137,7 @@ func prepare(data []byte) (map[string]C.Proxy, error) {
 		if !safeFields(p) {
 			return nil, invalid
 		}
-		proxy, err := adapter.ParseProxy(p, adapter.WithTunnelForAPI(tunnel.Tunnel))
+		proxy, err := adapter.ParseProxy(p, adapter.WithTunnelForAPI(route))
 		if err != nil || proxy.Name() != name {
 			return nil, invalid
 		}

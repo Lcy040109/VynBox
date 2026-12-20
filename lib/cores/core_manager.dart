@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'bundled_cores.dart';
 import 'config_adapter.dart';
 import 'core_registry.dart';
 import 'core_types.dart';
@@ -19,7 +20,8 @@ class CoreManager {
   static CoreManager? _instance;
   static Future<CoreManager>? _initFuture;
 
-  static const _smartCliDigest = '25a9078b1fb792c37885ecae1641f04eca6d77a5ea5beba1aabdfa7f97fdc29c';
+  static bool _isStandaloneSmart(CoreBinaryRecord? rec) =>
+      rec != null && BundledCores.standaloneSmartDigests.contains(rec.sha256);
   static const int maxHistoryPerCore = 5;
   static const String stateFileName = 'core_state.json';
 
@@ -30,6 +32,12 @@ class CoreManager {
   final bool? isWindowsOverride;
   final bool? isLinuxOverride;
   final bool? isMacOSOverride;
+
+  /// Directory holding the optional CLI cores shipped with the installer.
+  final String bundledCoresDir;
+
+  /// SHA-256 allowlist for [bundledCoresDir]; files not matching are ignored.
+  final List<BundledCorePin> bundledCorePins;
 
   CoreManagerState _state;
   bool _initialized = false;
@@ -43,7 +51,21 @@ class CoreManager {
     this.isWindowsOverride,
     this.isLinuxOverride,
     this.isMacOSOverride,
-  }) : _state = CoreManagerState(
+    String? bundledCoresDir,
+    List<BundledCorePin>? bundledCorePins,
+  }) : bundledCoresDir = bundledCoresDir ??
+           BundledCores.defaultDir(
+             bundledMihomoPath,
+             isMacOS: isMacOSOverride ?? Platform.isMacOS,
+           ),
+       bundledCorePins = isAndroid
+           ? const []
+           : bundledCorePins ??
+               BundledCores.pinsFor(
+                 isWindows: isWindowsOverride ?? Platform.isWindows,
+                 isMacOS: isMacOSOverride ?? Platform.isMacOS,
+               ),
+       _state = CoreManagerState(
          isDesktopDynamicSwitchSupported: !isAndroid,
          platformRestrictionNote: isAndroid
              ? 'Android 正在检查 APK 内核，仅支持随安装包更新。'
@@ -104,7 +126,7 @@ class CoreManager {
   // The official Smart CLI does not speak Bettbox IPC. Custom IPC builds
   // retain the pre-existing path; identify this verified upstream build by hash.
   bool get usesStandaloneSmart => _state.activeCore == CoreKind.mihomoSmart &&
-      _state.activeRecord?.sha256 == _smartCliDigest;
+      _isStandaloneSmart(_state.activeRecord);
 
   bool get isInitialized => _initialized;
 
@@ -225,6 +247,10 @@ class CoreManager {
       }
     }
 
+    if (!isAndroid) {
+      await _registerBundledOptionalCores(installed);
+    }
+
     // Never leave activeCore pointing at a missing/uninstalled core.
     if (!installed.containsKey(activeCore)) {
       activeCore = CoreKind.mihomo;
@@ -237,7 +263,7 @@ class CoreManager {
     String? coldStartExternalFallbackNote;
     if (!isAndroid &&
         (!activeCore.isMihomoFamily || (activeCore == CoreKind.mihomoSmart &&
-          installed[activeCore]?.sha256 == _smartCliDigest)) &&
+          _isStandaloneSmart(installed[activeCore]))) &&
         !externalRunner.isRunning) {
       coldStartExternalFallbackNote =
           '上次退出前使用了 ${activeCore.displayName}，重启后默认恢复内置 Mihomo；如需继续使用请点击切换启动。';
@@ -262,6 +288,61 @@ class CoreManager {
     _initialized = true;
     await verifyActiveBinaryOrFallback();
     await _persist();
+  }
+
+  /// Registers the optional cores shipped next to the app (Windows installer /
+  /// macOS bundle) so they work without a manual import. A user-imported custom
+  /// build of the same kind is kept; stale bundled records are replaced.
+  Future<void> _registerBundledOptionalCores(
+    Map<CoreKind, CoreBinaryRecord> installed,
+  ) async {
+    for (final pin in bundledCorePins) {
+      final existing = installed[pin.kind];
+      final ownedByUser = existing != null &&
+          !existing.isBundled &&
+          await File(existing.filePath).exists();
+      if (ownedByUser) continue;
+
+      final path = p.join(bundledCoresDir, pin.fileName);
+      final stat = await BundledCores.statIfFile(path);
+      if (stat == null) {
+        if (existing != null &&
+            existing.isBundled &&
+            BundledCores.isInside(bundledCoresDir, existing.filePath)) {
+          installed.remove(pin.kind);
+        }
+        continue;
+      }
+      final modified = stat.modified.toUtc();
+      final unchanged = existing != null &&
+          existing.isBundled &&
+          p.equals(p.normalize(existing.filePath), p.normalize(path)) &&
+          existing.sizeBytes == stat.size &&
+          existing.installedAt.millisecondsSinceEpoch ==
+              modified.millisecondsSinceEpoch &&
+          pin.sha256.contains(existing.sha256);
+      if (unchanged) continue;
+
+      final digest = await computeFileSha256(path);
+      if (!pin.sha256.contains(digest)) {
+        installed.remove(pin.kind);
+        continue;
+      }
+      installed[pin.kind] = CoreBinaryRecord(
+        id: 'bundled-${pin.kind.id}-${pin.version}',
+        kind: pin.kind,
+        version: pin.version,
+        channel: pin.kind == CoreKind.mihomoSmart
+            ? CoreChannel.beta
+            : CoreChannel.stable,
+        filePath: path,
+        sha256: digest,
+        sizeBytes: stat.size,
+        installedAt: modified,
+        isBundled: true,
+        sourceNote: 'Bundled verified upstream core',
+      );
+    }
   }
 
   /// Verifies the currently active desktop binary on disk (existence + SHA-256).

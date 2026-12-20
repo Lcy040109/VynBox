@@ -51,6 +51,36 @@ enum VynBoxChannels {
         }
         return
       }
+      if call.method == "validate" {
+        guard let args = call.arguments as? [String: Any], let config = args["config"] as? String,
+              config.utf8.count <= 524288, !config.utf8.contains(0) else {
+          reply(false)
+          return
+        }
+        queue.async {
+          let valid = config.withCString { VBCheck($0) } == 1
+          DispatchQueue.main.async { reply(valid) }
+        }
+        return
+      }
+      if call.method == "probe" {
+        guard let args = call.arguments as? [String: Any], let route = args["config"] as? String,
+              route.utf8.count <= 524288, !route.utf8.contains(0) else {
+          reply(FlutterError(code: "bad_path", message: "请选择有效节点。", details: nil))
+          return
+        }
+        DispatchQueue.global(qos: .utility).async {
+          let elapsed = route.withCString { VBProbe($0) }
+          DispatchQueue.main.async {
+            if elapsed > 0 {
+              reply(Int(elapsed))
+            } else {
+              reply(FlutterError(code: "probe_failed", message: "未能通过所选路径完成检测。", details: nil))
+            }
+          }
+        }
+        return
+      }
       vpn.handle(call, reply)
     }
   }

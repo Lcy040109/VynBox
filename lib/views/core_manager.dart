@@ -304,7 +304,8 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
       final statusText = isActive
           ? appLocalizations.coreCurrentInUse
           : (installedRec != null
-                ? '${appLocalizations.coreInstalled} (${installedRec.version})'
+                ? '${installedRec.isBundled ? '${appLocalizations.builtIn} · ' : ''}'
+                    '${appLocalizations.coreInstalled} (${installedRec.version})'
                 : appLocalizations.coreNotInstalled);
 
       final canSwitch =

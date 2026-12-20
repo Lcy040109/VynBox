@@ -330,6 +330,11 @@ jobs:
               'https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-windows-amd64-compatible-v1.19.35.zip',
               'ef7dd4dfd66a3c0f89325b6a69a946ca0962f5419c2e35df70d64647cde5dc6a')
           pins = Path('lib/features/cross_core/session.dart').read_text(encoding='utf8')
+          bundled_pins = Path('lib/cores/bundled_cores.dart').read_text(encoding='utf8')
+          bundled = Path(os.environ['RUNNER_TEMP'])/'bundled-cores'
+          bundled.mkdir()
+          # Optional cores shipped inside the installer and portable zip.
+          bundle_names = {'sing-box.exe': 'sing-box.exe', 'xray.exe': 'xray.exe', 'mihomo-smart-1348c4d.exe': 'mihomo-smart.exe'}
           Path('publish').mkdir()
           with zipfile.ZipFile('publish/VynBox-Windows-v'+os.environ['VERSION']+'-x64-Optional-Cores.zip', 'w', zipfile.ZIP_DEFLATED) as out:
               for source, name, target in [
@@ -345,6 +350,12 @@ jobs:
                   path.parent.mkdir(parents=True, exist_ok=True)
                   path.write_bytes(data)
                   out.writestr(name, data)
+                  if name in bundle_names:
+                      if hashlib.sha256(data).hexdigest() not in bundled_pins:
+                          raise SystemExit("Bundled core SHA-256 not pinned: "+name)
+                      (bundled/bundle_names[name]).write_bytes(data)
+          if sorted(p.name for p in bundled.iterdir()) != sorted(bundle_names.values()):
+              raise SystemExit("Bundled core set incomplete")
           '@
 
       - name: Fetch Assets, Build Windows App & Package
@@ -358,6 +369,10 @@ jobs:
           flutter test --no-pub --timeout 120s "--dart-define=VYNBOX_PROBE_ROOT=$env:RUNNER_TEMP\probes" test/cross_core test/cores/chain_loopback_test.dart test/phase5
           flutter build windows --release --dart-define=APP_ENV=stable --dart-define=CORE_SHA256=$coreHash --dart-define=APP_ASSET_SUFFIX=windows-amd64-setup.exe
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $coresDir = "build\windows\x64\runner\Release\cores"
+          New-Item -ItemType Directory -Force -Path $coresDir | Out-Null
+          Copy-Item "$env:RUNNER_TEMP\bundled-cores\*" $coresDir -Force
+          if ((Get-ChildItem $coresDir -File).Count -ne 3) { throw 'Bundled cores missing' }
           dart run windows/packaging/exe/package_windows.dart --arch amd64 --env stable --portable --installer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $prefix = "publish\VynBox-Windows-v$env:VERSION-x64"

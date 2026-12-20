@@ -7,3 +7,4 @@ export 'core_types.dart';
 export 'external_core_runner.dart';
 export 'yaml_serializer.dart';
 export 'subscription_converter.dart';
+export 'bundled_cores.dart';

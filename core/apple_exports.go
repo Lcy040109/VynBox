@@ -48,6 +48,23 @@ func VBParse(input *C.char) (result *C.char) {
 	return C.CString(string(data))
 }
 
+//export VBProbe
+func VBProbe(input *C.char) (result C.int) {
+	defer func() {
+		if recover() != nil {
+			result = 0
+		}
+	}()
+	if input == nil {
+		return 0
+	}
+	elapsed, err := checkPath([]byte(C.GoString(input)), "https://www.gstatic.com/generate_204", nil)
+	if err != nil {
+		return 0
+	}
+	return C.int(elapsed)
+}
+
 //export VBCheck
 func VBCheck(input *C.char) (result C.int) {
 	defer func() {
