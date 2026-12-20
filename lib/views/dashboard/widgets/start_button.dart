@@ -34,7 +34,7 @@ class _StartButtonState extends ConsumerState<StartButton> {
         ref.read(isSmartStoppedProvider) || ref.read(runTimeProvider) == null;
     setState(() {
       _isDisabled = true;
-      _optimisticStart = newState;
+      _optimisticStart = system.isIOS ? null : newState;
     });
 
     try {

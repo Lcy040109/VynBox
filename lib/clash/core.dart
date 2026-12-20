@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:bett_box/clash/apple_handler.dart';
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/clash/interface.dart';
 import 'package:bett_box/common/common.dart';
@@ -57,7 +58,9 @@ class ClashCore {
   late ClashHandlerInterface clashInterface;
 
   ClashCore._internal() {
-    if (system.isAndroid) {
+    if (Platform.isIOS) {
+      clashInterface = AppleClashHandler();
+    } else if (system.isAndroid) {
       clashInterface = clashLib!;
     } else {
       clashInterface = clashService!;
@@ -132,7 +135,7 @@ class ClashCore {
   }
 
   Future<bool> init() async {
-    await initGeo();
+    if (!Platform.isIOS) await initGeo();
     final homeDirPath = await appPath.homeDirPath;
     return await clashInterface.init(
       InitParams(homeDir: homeDirPath, version: globalState.appState.version),

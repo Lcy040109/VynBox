@@ -85,7 +85,7 @@ class GlobalState {
   bool isInit = false;
 
   bool get hasMediaUnlockWidget {
-    final widgets = system.isAndroid
+    final widgets = system.isMobile
         ? config.appSetting.mobileDashboardWidgets
         : config.appSetting.desktopDashboardWidgets;
     return widgets.contains(DashboardWidget.mediaUnlock) ||
@@ -93,7 +93,7 @@ class GlobalState {
   }
 
   bool get hasNetworkDetectionWidget {
-    final widgets = system.isAndroid
+    final widgets = system.isMobile
         ? config.appSetting.mobileDashboardWidgets
         : config.appSetting.desktopDashboardWidgets;
     return widgets.contains(DashboardWidget.networkDetection);
@@ -242,6 +242,11 @@ class GlobalState {
           networkProps: defaultNetworkProps,
           appSetting: defaultAppSettingProps,
         );
+    if (system.isIOS) {
+      config = config.copyWith(
+        patchClashConfig: config.patchClashConfig.copyWith(mode: Mode.global),
+      );
+    }
     final scriptProps = await config.scriptProps.externalize();
     if (scriptProps != config.scriptProps) {
       config = config.copyWith(scriptProps: scriptProps);
@@ -464,6 +469,7 @@ class GlobalState {
     UpdateTasks? tasks,
     bool includeVpnService = true,
   ]) async {
+    if (system.isIOS) return;
     final waitForBackend = system.isAndroid && includeVpnService &&
         await service?.methodChannel.invokeMethod<bool>('usesPackagedBackend') == true;
     if (!waitForBackend) startTime ??= DateTime.now();
@@ -508,6 +514,7 @@ class GlobalState {
   }
 
   Future<void> handleStop([bool includeVpnService = true]) async {
+    if (system.isIOS) return;
     startTime = null;
     await clashCore.stopListener();
     if (!includeVpnService) {
@@ -719,7 +726,7 @@ class GlobalState {
     return params.copyWith(
       profilePath: await appPath.getProfilePath(targetProfile.id),
       ageSecretKey: targetProfile.ageSecretKey ?? '',
-      scriptedConfig: runScript
+      scriptedConfig: runScript && !system.isIOS
           ? await _writeScriptedConfig(targetProfile)
           : '',
       patch: await buildPatchParams(

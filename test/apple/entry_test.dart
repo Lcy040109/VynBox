@@ -1,38 +1,52 @@
-import 'package:bett_box/main_apple.dart';
-import 'package:bett_box/apple/workspace.dart';
-import 'package:flutter/material.dart';
+import 'dart:io';
+
+import 'package:bett_box/apple/tunnel.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
-  testWidgets('Apple first launch requires separate explicit agreement', (
-    tester,
-  ) async {
-    SharedPreferences.setMockInitialValues({});
-    await tester.pumpWidget(const AppleEntry());
-    await tester.pumpAndSettle();
-    expect(
-      tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
-      isNull,
-    );
-    await tester.tap(find.text('一键复制并填写'));
-    await tester.pumpAndSettle();
-    final text = tester
-        .widget<TextField>(find.byType(TextField))
-        .controller!
-        .text;
-    expect(text, startsWith('本软件为开源免费软件'));
-    expect(find.text(text), findsNWidgets(2));
-    expect(find.byType(AppleWorkspace), findsNothing);
-    expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
-    await tester.tap(find.text('同意'));
-    await tester.pump();
-    await tester.pump();
-    expect(find.byType(AppleWorkspace), findsOneWidget);
-    await tester.pumpWidget(const SizedBox());
-    await tester.pumpWidget(const AppleEntry());
-    await tester.pump();
-    await tester.pump();
-    expect(find.byType(AppleWorkspace), findsOneWidget);
+  TestWidgetsFlutterBinding.ensureInitialized();
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  tearDown(() => messenger.setMockMethodCallHandler(AppleTunnel.channel, null));
+
+  test('iPhone and iPad use the shared application', () {
+    final source = File('lib/main_apple.dart').readAsStringSync();
+    expect(source, contains("import 'main.dart' as client;"));
+    expect(source, contains('client.main(const [])'));
+    expect(source, isNot(contains('AppleWorkspace')));
+  });
+
+  test('only native confirmation marks a tunnel connected', () async {
+    final states = <AppleTunnelState>[];
+    final vpn = AppleTunnel(states.add);
+    addTearDown(vpn.dispose);
+    var state = 'disconnected';
+    messenger.setMockMethodCallHandler(AppleTunnel.channel, (call) async {
+      if (call.method == 'status') return {'available': true, 'status': state};
+      if (call.method == 'start') {
+        expect(call.arguments, {'config': 'example'});
+        state = 'connecting';
+      } else {
+        state = 'disconnected';
+      }
+      return null;
+    });
+    await vpn.change('example');
+    expect(states, isNot(contains(AppleTunnelState.connected)));
+    state = 'connected';
+    expect(await vpn.refresh(), AppleTunnelState.connected);
+    await expectLater(vpn.change('second'), throwsStateError);
+    await vpn.change(null);
+    expect(states.last, AppleTunnelState.disconnected);
+  });
+
+  test('no VPN start when entitlement or status is unavailable', () async {
+    final vpn = AppleTunnel((_) {});
+    addTearDown(vpn.dispose);
+    messenger.setMockMethodCallHandler(AppleTunnel.channel, (call) async {
+      expect(call.method, 'status');
+      return {'available': false};
+    });
+    await expectLater(vpn.change('example'), throwsStateError);
   });
 }

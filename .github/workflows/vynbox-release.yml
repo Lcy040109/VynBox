@@ -194,7 +194,8 @@ jobs:
 
   sign:
     needs: [version, android]
-    if: needs.version.outputs.publish == 'true'
+    # v1.1.5 uses offline Android signing and a combined, verified release draft.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -388,7 +389,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: needs.version.outputs.publish == 'true'
+    # v1.1.5 uses offline Android signing and a combined, verified release draft.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5'
     needs: [version, sign, windows, openwrt]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -446,8 +448,8 @@ jobs:
           if local != {a['name']:a['digest'] for a in remote if a['state']=='uploaded'}:
               raise SystemExit("Draft differs from local assets")
           PY
-          if [[ "$tag" == "v1.1.4" ]]; then
-            echo "Keep v1.1.4 private until Apple assets and combined checksums are verified." >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$tag" == "v1.1.4" || "$tag" == "v1.1.5" ]]; then
+            echo "Keep $tag private until Apple assets and combined checksums are verified." >> "$GITHUB_STEP_SUMMARY"
           else
             gh release edit "$tag" --draft=false --prerelease
           fi

@@ -50,7 +50,7 @@ const defaultNetworkProps = NetworkProps();
 const defaultProxiesStyle = ProxiesStyle();
 const defaultWindowProps = WindowProps();
 const defaultAccessControl = AccessControl();
-final defaultThemeProps = ThemeProps(usePhosphorIcons: system.isAndroid);
+final defaultThemeProps = ThemeProps(usePhosphorIcons: system.isMobile);
 
 const List<DashboardWidget> defaultDashboardWidgets = [
   DashboardWidget.networkSpeed,
@@ -94,7 +94,7 @@ List<DashboardWidget> dashboardWidgetsSafeFromJson(
   List<dynamic>? dashboardWidgets,
 ) {
   if (dashboardWidgets == null) {
-    return system.isAndroid
+    return system.isMobile
         ? defaultAndroidDashboardWidgets
         : defaultDashboardWidgets;
   }
@@ -275,7 +275,7 @@ abstract class AppSettingProps with _$AppSettingProps {
           props = props.copyWith(desktopDashboardWidgets: parsedOld);
         }
       }
-    } else if (system.isAndroid) {
+    } else if (system.isMobile) {
       props = props.copyWith(
         mobileDashboardWidgets: defaultAndroidDashboardWidgets,
       );
@@ -508,7 +508,7 @@ abstract class ThemeProps with _$ThemeProps {
       final props = ThemeProps.fromJson(json);
       return json.containsKey('usePhosphorIcons')
           ? props
-          : props.copyWith(usePhosphorIcons: system.isAndroid);
+          : props.copyWith(usePhosphorIcons: system.isMobile);
     } catch (_) {
       return defaultThemeProps;
     }

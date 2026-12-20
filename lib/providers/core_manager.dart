@@ -20,6 +20,12 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
 
   @override
   CoreManagerState build() {
+    if (system.isIOS) {
+      return CoreManagerState(
+        isDesktopDynamicSwitchSupported: false,
+        platformRestrictionNote: 'iOS 和 iPadOS 使用隧道扩展内置的 Mihomo，仅随应用更新。',
+      );
+    }
     final existing = CoreManager.maybeInstance;
     if (existing != null && existing.isInitialized) {
       _manager = existing;
@@ -49,6 +55,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
   }
 
   Future<void> refresh() async {
+    if (system.isIOS) return;
     final mgr = await _ensureManager();
     if (state.isBusy) return;
     if (!system.isAndroid) await mgr.initialize();

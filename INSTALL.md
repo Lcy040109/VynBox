@@ -6,9 +6,9 @@ Apple 版本请先阅读 [Mac 安装和 iPhone、iPad 重签说明](docs/APPLE.m
 
 ## Android 和 Windows
 
-- Android ARM64 手机只安装 `VynBox-Android-v1.1.4-arm64-v8a.apk`。覆盖升级需保留原应用并使用同签名发行包。请先备份。sing-box 当前仅适用于 4 KB 内存页设备。
-- Windows x64 安装 `VynBox-Windows-v1.1.4-x64.exe`。本版未签署 Windows 代码签名。便携用户解压对应 Portable ZIP 至新目录，保留原有数据备份。
-- 可选内核压缩包为 `VynBox-Windows-v1.1.4-x64-Optional-Cores.zip`。仅在需要时下载并解压至独立目录，不覆盖应用随附的 VynBoxCore.exe。
+- Android ARM64 手机只安装 `VynBox-Android-v1.1.5-arm64-v8a.apk`。覆盖升级需保留原应用并使用同签名发行包。请先备份。sing-box 当前仅适用于 4 KB 内存页设备。
+- Windows x64 安装 `VynBox-Windows-v1.1.5-x64.exe`。本版未签署 Windows 代码签名。便携用户解压对应 Portable ZIP 至新目录，保留原有数据备份。
+- 可选内核压缩包为 `VynBox-Windows-v1.1.5-x64-Optional-Cores.zip`。仅在需要时下载并解压至独立目录，不覆盖应用随附的 VynBoxCore.exe。
 
 ### 1.1.3 升级注意事项
 
@@ -41,7 +41,7 @@ Apple 版本请先阅读 [Mac 安装和 iPhone、iPad 重签说明](docs/APPLE.m
 ```sh
 cd /tmp
 opkg update
-opkg install ./VynBox-OpenWrt-24.10-v1.1.4-aarch64_cortex-a53.ipk ./VynBox-OpenWrt-24.10-v1.1.4-LuCI-all.ipk
+opkg install ./VynBox-OpenWrt-24.10-v1.1.5-aarch64_cortex-a53.ipk ./VynBox-OpenWrt-24.10-v1.1.5-LuCI-all.ipk
 ```
 
 **25.12**
@@ -52,7 +52,7 @@ opkg install ./VynBox-OpenWrt-24.10-v1.1.4-aarch64_cortex-a53.ipk ./VynBox-OpenW
 cd /tmp
 apk update
 apk add luci-base ucode rpcd-mod-ucode
-apk add --allow-untrusted ./VynBox-OpenWrt-25.12-v1.1.4-aarch64_cortex-a53.apk ./VynBox-OpenWrt-25.12-v1.1.4-LuCI-all.apk
+apk add --allow-untrusted ./VynBox-OpenWrt-25.12-v1.1.5-aarch64_cortex-a53.apk ./VynBox-OpenWrt-25.12-v1.1.5-LuCI-all.apk
 ```
 
 首次安装后，在 LuCI 配置管理令牌、有效的内核和配置路径，再启用服务。升级后核对设置，按需运行 `/etc/init.d/vynbox restart`。默认管理地址 127.0.0.1:9099，使用 SSH 端口转发访问。详见[路由组件说明](openwrt/README.md)。路由器继续使用单内核，未在实体 TR3000 或各衍生固件上验收。

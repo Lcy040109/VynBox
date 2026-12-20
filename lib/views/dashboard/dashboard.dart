@@ -77,7 +77,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
 
   Map<String, String> _currentSizes() => ref.read(
     appSettingProvider.select(
-      (state) => system.isAndroid
+      (state) => system.isMobile
           ? state.mobileDashboardSizes
           : state.desktopDashboardSizes,
     ),
@@ -90,7 +90,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     ref
         .read(appSettingProvider.notifier)
         .updateState(
-          (state) => system.isAndroid
+          (state) => system.isMobile
               ? state.copyWith(
                   mobileDashboardWidgets: dashboardWidgets,
                   dashboardWidgets: dashboardWidgets,
@@ -340,7 +340,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     final spacing = 12.mAp;
     final sizes = ref.watch(
       appSettingProvider.select(
-        (state) => system.isAndroid
+        (state) => system.isMobile
             ? state.mobileDashboardSizes
             : state.desktopDashboardSizes,
       ),
@@ -768,7 +768,7 @@ class _DashboardStartSwitchState extends ConsumerState<_DashboardStartSwitch> {
         ref.read(isSmartStoppedProvider) || ref.read(runTimeProvider) == null;
     setState(() {
       _isDisabled = true;
-      _optimisticStart = newState;
+      _optimisticStart = system.isIOS ? null : newState;
     });
 
     try {

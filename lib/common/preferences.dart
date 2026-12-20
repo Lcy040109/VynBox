@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:bett_box/apple/config_store.dart';
+import 'package:bett_box/apple/library.dart';
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
@@ -51,6 +53,7 @@ class Preferences {
     }
   }
 
+  final _appleStore = AppleConfigStore();
   Config? _pendingConfig;
   Config? _lastConfig;
   String? _lastSaved;
@@ -132,6 +135,16 @@ class Preferences {
   }
 
   Future<Config?> getConfig({bool deferBackup = false}) async {
+    if (Platform.isIOS) {
+      try {
+        return await _appleStore.load(
+          await appPath.appConfigPath,
+          const AppleVault(),
+        );
+      } catch (_) {
+        throw StateError('无法读取加密配置，请解锁设备后重试。');
+      }
+    }
     final preferences = await sharedPreferencesCompleter.future;
     final path = await appPath.appConfigPath;
 
@@ -208,6 +221,13 @@ class Preferences {
   }
 
   Future<bool> _writeConfig(Config config) async {
+    if (Platform.isIOS) {
+      try {
+        return await _appleStore.save(await appPath.appConfigPath, config);
+      } catch (_) {
+        return false;
+      }
+    }
     if (identical(config, _lastConfig)) return true;
     final preferences = await sharedPreferencesCompleter.future;
     await _syncFlag(preferences, 'autoLaunch', config.appSetting.autoLaunch);
@@ -252,6 +272,14 @@ class Preferences {
   }
 
   Future<void> clearPreferences() async {
+    if (Platform.isIOS) {
+      await _saving;
+      if (!await saveConfig(Config(themeProps: defaultThemeProps))) {
+        throw StateError('无法安全重置加密配置。');
+      }
+      await (await sharedPreferencesCompleter.future)?.clear();
+      return;
+    }
     _pendingBackupPath = null;
     _pendingBackupContent = null;
     await _backingUp;

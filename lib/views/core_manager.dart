@@ -530,7 +530,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
         children: [
           _buildActiveCoreSection(context, state),
           _buildSelectableCoresSection(context, state),
-          _buildControlSection(context, state),
+          if (!system.isIOS) _buildControlSection(context, state),
           _buildHistorySection(context, state),
           _buildUpcomingMatrixSection(context),
         ],

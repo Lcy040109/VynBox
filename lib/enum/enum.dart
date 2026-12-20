@@ -14,6 +14,7 @@ enum SupportPlatform {
   Windows,
   MacOS,
   Linux,
+  iOS,
   Android;
 
   static SupportPlatform get currentPlatform {
@@ -26,6 +27,7 @@ enum SupportPlatform {
     } else if (system.isAndroid) {
       return SupportPlatform.Android;
     }
+    if (system.isIOS) return SupportPlatform.iOS;
     throw 'invalid platform';
   }
 }

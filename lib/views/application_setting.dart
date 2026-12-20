@@ -334,14 +334,14 @@ class ShowStartSwitchItem extends ConsumerWidget {
         value: showStartSwitch,
         onChanged: (value) {
           ref.read(appSettingProvider.notifier).updateState((state) {
-            final widgets = system.isAndroid
+            final widgets = system.isMobile
                 ? state.mobileDashboardWidgets
                 : state.desktopDashboardWidgets;
             if (value || widgets.contains(DashboardWidget.startButton)) {
               return state.copyWith(showStartSwitch: value);
             }
             final next = [...widgets, DashboardWidget.startButton];
-            return system.isAndroid
+            return system.isMobile
                 ? state.copyWith(
                     showStartSwitch: false,
                     mobileDashboardWidgets: next,

@@ -232,9 +232,9 @@ class ApplicationState extends ConsumerState<Application>
   }
 
   Future<void> _initApp() async {
-    unawaited(uiManager.initializeUI());
+    if (!system.isIOS) unawaited(uiManager.initializeUI());
     unawaited(ensureRustLib());
-    unawaited(JavaScriptRuntimeManager.preloadOptionsCache());
+    if (!system.isIOS) unawaited(JavaScriptRuntimeManager.preloadOptionsCache());
     unawaited(preferences.flushStartupBackup());
     final currentContext = globalState.navigatorKey.currentContext;
     if (currentContext != null && currentContext != context) {
@@ -242,7 +242,7 @@ class ApplicationState extends ConsumerState<Application>
     }
     await globalState.appController.init();
     if (globalState.isExiting) return;
-    if (!appPath.isPortable) {
+    if (!system.isIOS && !appPath.isPortable) {
       try {
         await ExternalControl.start();
       } catch (e) {
@@ -273,6 +273,7 @@ class ApplicationState extends ConsumerState<Application>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _syncAutoUpdateTasks();
+    if (system.isIOS) globalState.appController.appleTunnel.foreground(_isForeground);
   }
 
   void _syncAutoUpdateTasks() {
@@ -306,6 +307,7 @@ class ApplicationState extends ConsumerState<Application>
         ),
       );
     }
+    if (system.isIOS) return child;
     return AndroidManager(
       child: TileManager(child: SmartAutoStopManager(child: child)),
     );
@@ -345,6 +347,7 @@ class ApplicationState extends ConsumerState<Application>
     if (system.isDesktop) {
       return WindowHeaderContainer(child: child);
     }
+    if (system.isIOS) return SafeArea(bottom: false, top: false, child: child);
     return VpnManager(child: child);
   }
 
@@ -436,8 +439,9 @@ class ApplicationState extends ConsumerState<Application>
     WidgetsBinding.instance.removeObserver(this);
     linkManager.destroy();
     _autoUpdateProfilesTaskTimer?.cancel();
+    if (system.isIOS) globalState.appController.appleTunnel.dispose();
     ExternalControl.stop();
-    if (!system.isAndroid && !globalState.isExiting) {
+    if (system.isDesktop && !globalState.isExiting) {
       unawaited(globalState.appController.handleExit());
     }
     super.dispose();

@@ -35,6 +35,10 @@ class System {
 
   bool get isMacOS => Platform.isMacOS;
 
+  bool get isIOS => Platform.isIOS;
+
+  bool get isMobile => isAndroid || isIOS;
+
   bool get isAndroid => Platform.isAndroid;
 
   bool get isLinux => Platform.isLinux;

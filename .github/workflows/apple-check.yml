@@ -78,7 +78,7 @@ jobs:
           flutter pub get
           dart setup.dart assets
           dart run build_runner build
-          flutter test --no-pub test/phase5/proxy_import_test.dart
+          flutter test --no-pub test/phase5/proxy_import_test.dart test/apple test/common/vynbox_brand_test.dart
       - name: Test CryptoKit envelope without persisting keys
         if: matrix.platform == 'macOS'
         run: |

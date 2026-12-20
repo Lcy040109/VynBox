@@ -64,12 +64,12 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 
 前往 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择正式版，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-| 平台 | v1.1.4 安装包 | 使用范围 |
+| 平台 | v1.1.5 安装包 | 使用范围 |
 | --- | --- | --- |
-| Android ARM64 | `VynBox-Android-v1.1.4-arm64-v8a.apk` | 仅手机或平板，四内核按机型限制启用 |
-| Windows x64 | `VynBox-Windows-v1.1.4-x64.exe` | 另提供 Portable.zip 和 Optional-Cores.zip |
-| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.1.4-架构.ipk` | opkg，另装 LuCI-all.ipk |
-| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.1.4-架构.apk` | apk-tools，另装 LuCI-all.apk。不可用于 Android |
+| Android ARM64 | `VynBox-Android-v1.1.5-arm64-v8a.apk` | 仅手机或平板，四内核按机型限制启用 |
+| Windows x64 | `VynBox-Windows-v1.1.5-x64.exe` | 另提供 Portable.zip 和 Optional-Cores.zip |
+| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.1.5-架构.ipk` | opkg，另装 LuCI-all.ipk |
+| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.1.5-架构.apk` | apk-tools，另装 LuCI-all.apk。不可用于 Android |
 | macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)，Mac 临时签名，通用 IPA 需自行签名 |
 
 ### 本地节点
@@ -84,7 +84,7 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 
 ### 构建和发布
 
-版本由 pubspec.yaml 确定。保留已有工作流，新增 [平台验证与预发布](.github/workflows/vynbox-release.yml)。手动运行仅验证构建。自 v1.1.3 起，匹配版本的标签触发独立任务。v1.1.4 先生成草稿，补齐 Apple 文件并核对所有摘要后再正式发布。发布任务要求所有目标通过且 Android 证书指纹匹配。需要通过仓库 Actions Secrets 配置 VYNBOX_KEYSTORE_B64、VYNBOX_STORE_PASSWORD、VYNBOX_KEY_ALIAS、VYNBOX_KEY_PASSWORD。不要将签名材料写入源码或日志。[Apple 独立构建](.github/workflows/apple-check.yml)提供 DMG 和未签名 IPA 验证与预发布，Linux 桌面暂不参与新版发布。
+版本由 pubspec.yaml 确定。保留已有工作流，新增 [平台验证与预发布](.github/workflows/vynbox-release.yml)。手动运行仅验证构建。自 v1.1.3 起，匹配版本的标签触发独立任务。v1.1.5 由维护者离线签名并生成草稿，补齐 Apple 文件并核对所有摘要后再正式发布。发布任务要求所有目标通过且 Android 证书指纹匹配。需要通过仓库 Actions Secrets 配置 VYNBOX_KEYSTORE_B64、VYNBOX_STORE_PASSWORD、VYNBOX_KEY_ALIAS、VYNBOX_KEY_PASSWORD。不要将签名材料写入源码或日志。[Apple 独立构建](.github/workflows/apple-check.yml)提供 DMG 和未签名 IPA 验证与预发布，Linux 桌面暂不参与新版发布。
 
 在可运行 Go 和 Python 3 的构建机执行下列命令。APK 阶段在 Linux 的 apk-tools 3.x 环境中执行，示例使用独立容器。
 

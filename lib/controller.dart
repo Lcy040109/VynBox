@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'apple/tunnel.dart';
+import 'clash/apple_handler.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
@@ -259,7 +261,47 @@ class AppController {
     return _coreLifecycleLock.synchronized(() => _updateStatus(isStart));
   }
 
+  late final appleTunnel = AppleTunnel((status) {
+    if (!context.mounted) return;
+    final handler = clashCore.clashInterface as AppleClashHandler;
+    handler.tunnelActive = status != AppleTunnelState.disconnected &&
+        status != AppleTunnelState.unavailable;
+    if (status == AppleTunnelState.connected) {
+      globalState.startTime ??= DateTime.now();
+      unawaited(updateRunTime());
+    } else {
+      globalState.startTime = null;
+      _ref.read(runTimeProvider.notifier).value = null;
+    }
+  });
+
+  Future<void> _changeAppleVpn(bool start) async {
+    try {
+      if (!start) return await appleTunnel.change(null);
+      final state = await appleTunnel.refresh();
+      if (state != AppleTunnelState.disconnected) {
+        globalState.showNotifier('VPN 未就绪，请检查系统连接状态、签名与权限。');
+        return;
+      }
+      final approved = await globalState.showMessage(
+        title: '启动 VPN',
+        message: const TextSpan(text: '通过所选节点全局代理。订阅分流规则、自定义 DNS 和脚本不生效。尚未完成真机验证，是否继续？'),
+      );
+      if (approved != true || !context.mounted) return;
+      if (!await _setupCoreConfig(enableTun: false)) {
+        globalState.showNotifier('请先添加节点或导入配置。');
+        return;
+      }
+      final handler = clashCore.clashInterface as AppleClashHandler;
+      await appleTunnel.change(handler.connectionConfig());
+      globalState.showNotifier('已请求启动，请以系统 VPN 状态为准。');
+    } catch (_) {
+      globalState.showNotifier('VPN 操作未确认，请检查节点、签名和系统授权。');
+    }
+  }
+
   Future<void> _updateStatus(bool isStart) async {
+    if (system.isIOS) return _changeAppleVpn(isStart);
     if (isStart) {
       await _fastStart();
       if (globalState.isStart) {
@@ -451,7 +493,7 @@ class AppController {
     final patchConfig = _ref.read(patchClashConfigProvider);
     final targetTun = enableTun ?? patchConfig.tun.enable;
 
-    final realTunEnable = await _prepareTun(targetTun);
+    final realTunEnable = system.isIOS ? false : await _prepareTun(targetTun);
     if (realTunEnable == null) return false;
 
     final realPatchConfig = patchConfig.copyWith.tun(enable: realTunEnable);
@@ -1860,9 +1902,14 @@ class AppController {
       }
     }
 
-    await clashCore.changeProxy(
+    final selectionError = await clashCore.changeProxy(
       ChangeProxyParams(groupName: groupName, proxyName: proxyName),
     );
+    if (system.isIOS && selectionError.isNotEmpty) {
+      await rollbackSelection();
+      globalState.showNotifier(selectionError);
+      return false;
+    }
     clashChanged = true;
     if (_closeConnectionsOnSwitch) {
       await clashCore.closeGroupConnections(groupName);
@@ -2419,8 +2466,10 @@ class AppController {
     }
 
     await updateGroups();
-    unawaited(checkManagedScriptVersionUpgrade());
-    syncScriptBundles();
+    if (!system.isIOS) {
+      unawaited(checkManagedScriptVersionUpgrade());
+      syncScriptBundles();
+    }
 
     unawaited(
       autoLaunch?.updateStatus(_ref.read(appSettingProvider).autoLaunch),
@@ -2428,7 +2477,7 @@ class AppController {
     Future.delayed(const Duration(seconds: 5), () {
       autoUpdateProfiles();
     });
-    unawaited(autoCheckUpdate());
+    if (!system.isIOS) unawaited(autoCheckUpdate());
 
     final isWindowVisible = await window?.isVisible ?? false;
     if (isWindowVisible) {
@@ -2495,6 +2544,14 @@ class AppController {
   }
 
   Future<void> _initStatus() async {
+    if (system.isIOS) {
+      await ensureLocalProfile();
+      await appleTunnel.refresh();
+      if (!(clashCore.clashInterface as AppleClashHandler).tunnelActive) {
+        await applyProfile();
+      }
+      return;
+    }
     final prefs = await preferences.sharedPreferencesCompleter.future;
     final restartAutoStart = await _takeRestartAutoStart();
 
@@ -2758,6 +2815,13 @@ class AppController {
     }
     if (system.isDesktop) {
       await window?.show();
+    }
+    if (system.isIOS) {
+      while (context.mounted) {
+        if (await showDisclaimer(requireAccept: true) == true) return true;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+      }
+      return false;
     }
     final accepted = await showDisclaimer(requireAccept: true) ?? false;
     if (!accepted) {
@@ -3027,6 +3091,10 @@ class AppController {
   }
 
   void changeMode(Mode mode) {
+    if (system.isIOS && mode != Mode.global) {
+      globalState.showNotifier('当前 iOS 隧道仅支持全局代理。');
+      return;
+    }
     _lastModeChangeTime = DateTime.now();
     _ref
         .read(patchClashConfigProvider.notifier)
@@ -4300,7 +4368,7 @@ class AppController {
     }
 
     _ref.read(appSettingProvider.notifier).value = appSetting.copyWith(
-      dashboardWidgets: system.isAndroid
+      dashboardWidgets: system.isMobile
           ? appSetting.mobileDashboardWidgets
           : appSetting.desktopDashboardWidgets,
     );
