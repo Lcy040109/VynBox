@@ -446,4 +446,8 @@ jobs:
           if local != {a['name']:a['digest'] for a in remote if a['state']=='uploaded'}:
               raise SystemExit("Draft differs from local assets")
           PY
-          gh release edit "$tag" --draft=false --prerelease
+          if [[ "$tag" == "v1.1.4" ]]; then
+            echo "Keep v1.1.4 private until Apple assets and combined checksums are verified." >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh release edit "$tag" --draft=false --prerelease
+          fi

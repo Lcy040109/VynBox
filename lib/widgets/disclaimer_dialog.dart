@@ -25,7 +25,7 @@ bool disclaimerInputMatches(String typed, String expected) {
   return b.isNotEmpty && a == b;
 }
 
-/// Bettbox-native disclaimer dialog that requires typing the full disclaimer
+/// Bettbox-native disclaimer dialog that requires matching the full disclaimer
 /// text when [mustAccept] is true. Refusing or clicking agree without matching
 /// input pops `false` so the caller immediately exits the application.
 class DisclaimerConfirmDialog extends StatefulWidget {
@@ -131,13 +131,17 @@ class _DisclaimerConfirmDialogState extends State<DisclaimerConfirmDialog> {
           if (mustAccept) ...[
             const SizedBox(height: 16),
             Text(
-              '请在下方完整输入上方免责声明以确认同意；未输入或输入不一致点击同意将直接关闭应用：',
+              '请阅读上方声明，可一键填写或手动输入。内容不一致时点击同意将退出应用。',
               style: Theme.of(context).textTheme.bodySmall?.copyWith(
                 color: _matched ? colorScheme.primary : colorScheme.error,
                 fontWeight: FontWeight.w500,
               ),
             ),
-            const SizedBox(height: 8),
+            TextButton.icon(
+              onPressed: () => _textController.text = widget.disclaimerText,
+              icon: const Icon(Icons.copy),
+              label: const Text('一键复制并填写'),
+            ),
             TextField(
               controller: _textController,
               maxLines: 4,
@@ -145,7 +149,7 @@ class _DisclaimerConfirmDialogState extends State<DisclaimerConfirmDialog> {
               enableInteractiveSelection: false,
               decoration: InputDecoration(
                 border: const OutlineInputBorder(),
-                hintText: '请逐字输入上方免责声明内容',
+                hintText: '请填写上方免责声明',
                 helperText: _matched ? '已完整匹配，点击同意即可进入应用' : '未完整匹配前点击同意将直接退出应用',
               ),
             ),

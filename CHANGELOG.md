@@ -1,3 +1,8 @@
+## VynBox 1.1.4
+
+- 免责声明支持一键填写，仍需主动同意。iPhone 和 iPad 增加首次启动确认。
+- 同一版本提供 Android、Windows、macOS、iOS / iPadOS 和 OpenWrt 安装包。Mac 未公证，IPA 需自行签名。
+
 ## Apple 1.1.3 开发预览
 
 - macOS 主网络服务代理保留原设置，换网及唤醒后重查，加入 DMG 挂载与启动检查。

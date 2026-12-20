@@ -97,6 +97,18 @@ void main() {
     expect(result, isFalse);
     expect(acceptedCallbackCalled, isFalse);
 
+    await pumpDialog();
+    await tester.enterText(find.byType(TextField), '部分内容');
+    await tester.tap(find.text('一键复制并填写'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, desc);
+    expect(result, isNull);
+    expect(acceptedCallbackCalled, isFalse);
+    await tester.tap(find.text('同意'));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
+    expect(acceptedCallbackCalled, isTrue);
+
     // 3) Typing full disclaimer returns true and invokes onAccept
     await pumpDialog();
     await tester.enterText(find.byType(TextField), '本软件为开源免费软件,仅供测试使用!');

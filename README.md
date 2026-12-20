@@ -62,17 +62,17 @@
 
 ## 下载与快速开始
 
-前往 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择预发布版本，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
+前往 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择正式版，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-| 平台 | v1.1.3 安装包 | 使用范围 |
+| 平台 | v1.1.4 安装包 | 使用范围 |
 | --- | --- | --- |
-| Android ARM64 | `VynBox-Android-v1.1.3-arm64-v8a.apk` | 仅手机或平板，四内核按机型限制启用 |
-| Windows x64 | `VynBox-Windows-v1.1.3-x64.exe` | 另提供 Portable.zip 和 Optional-Cores.zip |
-| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.1.3-架构.ipk` | opkg，另装 LuCI-all.ipk |
-| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.1.3-架构.apk` | apk-tools，另装 LuCI-all.apk。不可用于 Android |
-| macOS、iOS、iPadOS | 开发验证中 | [Apple 支持范围与签名条件](docs/APPLE.md)，开发预览仅供测试，Mac 临时签名，通用 IPA 需自行签名 |
+| Android ARM64 | `VynBox-Android-v1.1.4-arm64-v8a.apk` | 仅手机或平板，四内核按机型限制启用 |
+| Windows x64 | `VynBox-Windows-v1.1.4-x64.exe` | 另提供 Portable.zip 和 Optional-Cores.zip |
+| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.1.4-架构.ipk` | opkg，另装 LuCI-all.ipk |
+| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.1.4-架构.apk` | apk-tools，另装 LuCI-all.apk。不可用于 Android |
+| macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)，Mac 临时签名，通用 IPA 需自行签名 |
 
-### 本地节点（1.1.3 试用版）
+### 本地节点
 
 在配置页的节点管理里，从剪贴板、手动输入、文件或 Android 手机扫码添加节点。未配置订阅时，保存首个启用并应用到托管配置的普通代理节点后，会自动生成「本地节点」。在代理页展开「手动选择」，选中节点后启动。节点独立保存，配置模板不包含密码。
 
@@ -84,7 +84,7 @@
 
 ### 构建和发布
 
-版本由 pubspec.yaml 确定。保留已有工作流，新增 [平台验证与预发布](.github/workflows/vynbox-release.yml)。手动运行仅验证构建。自 v1.1.3 起，匹配版本的标签触发独立任务。发布任务要求所有目标通过且 Android 证书指纹匹配。需要通过仓库 Actions Secrets 配置 VYNBOX_KEYSTORE_B64、VYNBOX_STORE_PASSWORD、VYNBOX_KEY_ALIAS、VYNBOX_KEY_PASSWORD。不要将签名材料写入源码或日志。[Apple 独立构建](.github/workflows/apple-check.yml)提供 DMG 和未签名 IPA 验证与预发布，Linux 桌面暂不参与新版发布。
+版本由 pubspec.yaml 确定。保留已有工作流，新增 [平台验证与预发布](.github/workflows/vynbox-release.yml)。手动运行仅验证构建。自 v1.1.3 起，匹配版本的标签触发独立任务。v1.1.4 先生成草稿，补齐 Apple 文件并核对所有摘要后再正式发布。发布任务要求所有目标通过且 Android 证书指纹匹配。需要通过仓库 Actions Secrets 配置 VYNBOX_KEYSTORE_B64、VYNBOX_STORE_PASSWORD、VYNBOX_KEY_ALIAS、VYNBOX_KEY_PASSWORD。不要将签名材料写入源码或日志。[Apple 独立构建](.github/workflows/apple-check.yml)提供 DMG 和未签名 IPA 验证与预发布，Linux 桌面暂不参与新版发布。
 
 在可运行 Go 和 Python 3 的构建机执行下列命令。APK 阶段在 Linux 的 apk-tools 3.x 环境中执行，示例使用独立容器。
 
@@ -101,8 +101,8 @@ VynBox 坚持**透明披露能力边界，绝不虚假宣传未验证项**：
 - **安全防护机制**：
   - 核心管理内置 **SHA-256 校验**、**版本锁定**、**历史版本回滚**与**冷启动防篡改自动回退**；
   - 统一转换阶段对策略组隐藏 `REJECT` 与兜底/后续 `DIRECT` 泄漏、无 `no-resolve` 的 IP 拒绝规则、TLS 明文降级、服务端证书固定 `fingerprint` 均执行严格阻断；
-  - 首次启动强制展示**免责声明**，须完整阅读并逐字输入确认后方可进入应用。
-- **当前版本（Phase 4 预发布试用版）已知限制**：
+  - 首次启动强制展示**免责声明**，阅读后可点击“一键复制并填写”或手动输入，再点击“同意”进入应用。填写不会自动确认，也不会覆盖系统剪贴板。
+- **已知限制**：
   - 自动化静态分析、单元/安全回归测试与 `mihomo-smart` / `sing-box v1.14.9` / `Xray-core v26.11.9` 真实二进制本地预检/回环零泄漏测试均已通过；**真机实网多内核连续切换、IPv4/IPv6/DNS 外网防漏与复杂网络切换仍在持续实测完善中**，请勿直接用于高敏感生产环境；
   - Android 端外部后端（Smart / sing-box / Xray）当前会安全阻断无法保留域名策略的 UDP 流量（普通 IP 型 UDP 正常转发），可能影响部分 QUIC / 语音 / 游戏连接；`sing-box` 上游 ELF 仅支持 4 KB 内存页设备（16 KB 页设备会自动隐藏该内核以防崩溃）；
   - Windows 安装程序尚未配置商业代码签名证书（首次运行可能出现 SmartScreen 提示）；桌面端独立外部内核当前提供本机回环代理，系统 VPN 接管默认由内置 Mihomo 负责。
