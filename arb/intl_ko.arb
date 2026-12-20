@@ -227,7 +227,7 @@
   "sidebarFlyoutEntries": "표시 항목",
   "fast": "빠름",
   "slow": "느림",
-  "desc": "VynBox — One Box. Multiple Cores. Bettbox 오픈소스 기반으로 구축된 크로스 플랫폼 멀티코어 프록시 클라이언트입니다.",
+  "desc": "VynBox — 여러 코어를 지원하는 크로스 플랫폼 오픈 소스 프록시 클라이언트입니다.",
   "startVpn": "시작 중...",
   "stopVpn": "정지 중...",
   "discovery": "새 버전 발견",

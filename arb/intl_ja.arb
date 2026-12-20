@@ -227,7 +227,7 @@
   "sidebarFlyoutEntries": "表示項目",
   "fast": "速い",
   "slow": "遅い",
-  "desc": "VynBox — One Box. Multiple Cores. Bettbox を基盤に構築されたクロスプラットフォーム対応マルチコアプロキシクライアント。",
+  "desc": "VynBox — 複数のコアに対応するオープンソースのプロキシクライアントです。",
   "startVpn": "起動中...",
   "stopVpn": "停止中...",
   "discovery": "新バージョン検出",

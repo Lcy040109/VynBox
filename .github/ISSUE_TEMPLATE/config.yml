@@ -1,4 +1,4 @@
 contact_links:
-  - name: 💬 交流与讨论 / Channel & Chat
-    url: https://t.me/bettbox_chat
-    about: 访问我们的 Telegram 讨论组 / Join the Telegram group
+  - name: VynBox 安装与升级 / Installation
+    url: https://github.com/Lcy040109/VynBox/blob/main/INSTALL.md
+    about: 选择适合设备的安装包 / Choose a package for your device

@@ -872,7 +872,7 @@ class MessageLookup extends MessageLookupByLibrary {
       "Удалить перенаправление",
     ),
     "desc": MessageLookupByLibrary.simpleMessage(
-      "VynBox — One Box. Multiple Cores. Кроссплатформенный мультиядерный прокси-клиент с открытым исходным кодом на базе Bettbox.",
+      "VynBox — Кроссплатформенный прокси-клиент с открытым исходным кодом и поддержкой нескольких ядер.",
     ),
     "destination": MessageLookupByLibrary.simpleMessage("Адрес назначения"),
     "destinationGeoIP": MessageLookupByLibrary.simpleMessage(

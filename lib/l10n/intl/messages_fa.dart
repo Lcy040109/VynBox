@@ -850,7 +850,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "deleteTip": m12,
     "deleteTunnel": MessageLookupByLibrary.simpleMessage("حذف هدایت"),
     "desc": MessageLookupByLibrary.simpleMessage(
-      "VynBox — One Box. Multiple Cores. کلاینت پروکسی متن‌باز چندپلتفرمی و چندهسته‌ای ساخته‌شده بر پایه Bettbox.",
+      "VynBox — برنامهٔ متن‌باز پراکسی با پشتیبانی از چند هسته و چند سیستم‌عامل.",
     ),
     "destination": MessageLookupByLibrary.simpleMessage("آدرس مقصد"),
     "destinationGeoIP": MessageLookupByLibrary.simpleMessage(

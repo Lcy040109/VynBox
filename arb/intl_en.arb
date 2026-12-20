@@ -227,7 +227,7 @@
   "sidebarFlyoutEntries": "Entries",
   "fast": "Fast",
   "slow": "Slow",
-  "desc": "VynBox — One Box. Multiple Cores. A cross-platform, multi-core open-source proxy client built upon Bettbox.",
+  "desc": "VynBox — A cross-platform, open-source proxy client with multiple cores.",
   "startVpn": "Starting...",
   "stopVpn": "Stopping...",
   "discovery": "New Version Found",

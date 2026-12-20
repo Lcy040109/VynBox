@@ -9,9 +9,9 @@
 **现代化跨平台统一多内核网络代理平台**  
 一套极简一致的原生界面，统一驾驭 **Mihomo · Mihomo Smart · sing-box · Xray-core** 四大开源代理内核。
 
-[![Release](https://img.shields.io/github/v/release/Lcy040109/VynBox?include_prereleases&style=flat-square&color=111111&label=Release)](https://github.com/Lcy040109/VynBox/releases)
+[![Release](https://img.shields.io/github/v/release/Lcy040109/VynBox?style=flat-square&color=111111&label=Release)](https://github.com/Lcy040109/VynBox/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-222222?style=flat-square)](./LICENSE)
-[![Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20Windows%20%7C%20OpenWrt-333333?style=flat-square)](https://github.com/Lcy040109/VynBox/releases)
+[![Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20OpenWrt-333333?style=flat-square)](https://github.com/Lcy040109/VynBox/releases)
 [![Cores](https://img.shields.io/badge/Cores-Mihomo%20%7C%20Smart%20%7C%20sing--box%20%7C%20Xray-000000?style=flat-square)](#核心架构与内核矩阵)
 
 [立即下载 Releases](https://github.com/Lcy040109/VynBox/releases) · [完整能力矩阵](./docs/CORE_COMPATIBILITY_MATRIX.md) · [全格式通用订阅](#全格式通用订阅导入) · [OpenWrt 路由组件](#openwrt-轻量路由组件) · [安全边界与合规](#安全设计与诚实边界)
@@ -22,7 +22,7 @@
 
 ## 为什么选择 VynBox？
 
-传统代理客户端往往与单一内核深度绑定：换协议要换软件、换路由引擎要重写配置、换设备要重新适应界面。**VynBox** 基于成熟的开源底座 [Bettbox v1.20.4](https://github.com/appshubcc/Bettbox) 深度重构与演进，在保留流畅原生体验的同时，构建面向未来的统一多内核平台：
+VynBox 将内核选择、节点管理和规则配置放在同一个客户端里。用户可以按设备和协议选择适合的内核。
 
 - **一软四核，自由切换**：默认内置稳定版 **Mihomo** 开箱即用；一键切换 **Mihomo Smart**、**sing-box**、**Xray-core**，Android 端单 VPN 统一接管无端口/TUN 争抢，桌面端支持独立内核校验、版本锁定、历史回滚与异常自动恢复。
 - **全格式通用订阅，来者不拒**：自动识别 **Clash / Mihomo YAML**、**Base64 / V2Ray 分享链接订阅**（`vless://` `vmess://` `trojan://` `ss://` `hysteria2://` `hy2://` `tuic://` `socks5://`）、**sing-box JSON** 与 **Xray JSON**，支持 URL 订阅、本地文件、剪贴板与扫码直导；同时保留「统一配置自动转换」与「内核原生 JSON」双模式。
@@ -111,7 +111,7 @@ VynBox 坚持**透明披露能力边界，绝不虚假宣传未验证项**：
 
 ## 演进路线（Roadmap）
 
-- [x] **阶段一 ~ 二**：Bettbox `v1.20.4` 基线验证、VynBox 独立品牌化、全平台图标与数据隔离
+- [x] **阶段一 ~ 二**：客户端基线验证、全平台图标与数据隔离
 - [x] **阶段三**：双内核架构、Mihomo Smart 集成、核心管理中心（版本锁 / 完整性校验 / 历史回滚）与 OpenWrt 轻量组件
 - [x] **阶段四**：Android & Windows 四内核集成（Mihomo / Smart / sing-box / Xray-core）、全格式通用订阅导入转换、正式发布签名与安全边界加固
 - [x] **原生节点管理**：常规节点、落地节点、前置选择、代理组及高级网络诊断
@@ -124,7 +124,7 @@ VynBox 坚持**透明披露能力边界，绝不虚假宣传未验证项**：
 
 本项目遵循 **GNU General Public License v3.0 (GPL-3.0)** 开源发布，完整尊重并保留上游开源项目的许可证与版权声明：
 
-- 客户端底座：[Bettbox](https://github.com/appshubcc/Bettbox)（GPL-3.0）· [FlClash](https://github.com/chen08209/FlClash)（GPL-3.0）
+- 客户端基于 [Bettbox](https://github.com/appshubcc/Bettbox) 开发，项目源自 [FlClash](https://github.com/chen08209/FlClash)。详见[第三方声明](THIRD_PARTY_NOTICES.md)。
 - 代理内核：[Mihomo (Clash.Meta)](https://github.com/MetaCubeX/mihomo)（GPL-3.0）· [Mihomo Smart](https://github.com/vernesong/mihomo)（GPL-3.0）· [sing-box](https://github.com/SagerNet/sing-box)（GPL-3.0-or-later）· [Xray-core](https://github.com/XTLS/Xray-core)（MPL-2.0）
 - 技术参考：[sing-box-for-android](https://github.com/SagerNet/sing-box-for-android) · [v2rayNG](https://github.com/2dust/v2rayNG) · [AndroidLibXrayLite](https://github.com/2dust/AndroidLibXrayLite)
 

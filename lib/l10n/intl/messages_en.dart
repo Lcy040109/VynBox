@@ -846,7 +846,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "deleteTip": m12,
     "deleteTunnel": MessageLookupByLibrary.simpleMessage("Delete Forwarding"),
     "desc": MessageLookupByLibrary.simpleMessage(
-      "VynBox — One Box. Multiple Cores. A cross-platform, multi-core open-source proxy client built upon Bettbox.",
+      "VynBox — A cross-platform, open-source proxy client with multiple cores.",
     ),
     "destination": MessageLookupByLibrary.simpleMessage("Destination"),
     "destinationGeoIP": MessageLookupByLibrary.simpleMessage(

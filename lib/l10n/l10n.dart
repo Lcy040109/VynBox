@@ -1960,10 +1960,10 @@ class AppLocalizations {
     return Intl.message('Slow', name: 'slow', desc: '', args: []);
   }
 
-  /// `VynBox — One Box. Multiple Cores. A cross-platform, multi-core open-source proxy client built upon Bettbox.`
+  /// `VynBox — A cross-platform, open-source proxy client with multiple cores.`
   String get desc {
     return Intl.message(
-      'VynBox — One Box. Multiple Cores. A cross-platform, multi-core open-source proxy client built upon Bettbox.',
+      'VynBox — A cross-platform, open-source proxy client with multiple cores.',
       name: 'desc',
       desc: '',
       args: [],

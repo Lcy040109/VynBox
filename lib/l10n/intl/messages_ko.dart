@@ -725,7 +725,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "deleteTip": m12,
     "deleteTunnel": MessageLookupByLibrary.simpleMessage("포워딩 삭제"),
     "desc": MessageLookupByLibrary.simpleMessage(
-      "VynBox — One Box. Multiple Cores. Bettbox 오픈소스 기반으로 구축된 크로스 플랫폼 멀티코어 프록시 클라이언트입니다.",
+      "VynBox — 여러 코어를 지원하는 크로스 플랫폼 오픈 소스 프록시 클라이언트입니다.",
     ),
     "destination": MessageLookupByLibrary.simpleMessage("목적지 주소"),
     "destinationGeoIP": MessageLookupByLibrary.simpleMessage("목적지 GeoIP"),

@@ -1,7 +1,7 @@
-display_name: Bettbox
+display_name: VynBox
 
-packager: appshub
-packagerEmail: appshubcc@gmail.com
+packager: VynBox Contributors
+packagerEmail: 101281976+Lcy040109@users.noreply.github.com
 license: Other
 
 priority: optional
@@ -19,7 +19,7 @@ keywords:
   - ClashMeta
   - Proxy
 
-generic_name: Bettbox
+generic_name: VynBox
 
 group: Applications/Internet
 

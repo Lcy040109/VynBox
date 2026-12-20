@@ -6,7 +6,7 @@
 
 | 来源 | 检查结果和范围 |
 | --- | --- |
-| [Bettbox](https://github.com/appshubcc/Bettbox/releases/tag/v1.20.5) | GPL v3。当前发行 v1.20.5，本项目沿用 v1.20.4 基线，有 macOS 无 iOS 工程 |
+| [客户端来源](../THIRD_PARTY_NOTICES.md) | 桌面端已有 macOS 工程，iOS 使用独立入口。 |
 | [Mihomo](https://github.com/MetaCubeX/mihomo/tree/v1.19.35) | v1.19.35，标签 af0c8cd6，GPL v3。Mac 双架构 CLI，移动端从随附源码静态编译 |
 | [Smart](https://github.com/vernesong/mihomo/tree/1348c4d) | GPL v3。上游为滚动预发布，本仓记录 1348c4d。未在 Apple 端验证 |
 | [sing-box](https://github.com/SagerNet/sing-box/tree/v1.14.10) 和 [Apple 客户端](https://github.com/SagerNet/sing-box-for-apple/tree/a752f237718632071c61a2d9b9789b52e72e28d7) | 查到 v1.14.10 和 dev a752f237，GPL v3 系列，分别以各自 LICENSE 为准。参考 detour、libbox 和 Extension 目录。其他平台已锁 v1.14.9 不变 |

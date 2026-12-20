@@ -227,7 +227,7 @@
   "sidebarFlyoutEntries": "顯示入口",
   "fast": "快",
   "slow": "慢",
-  "desc": "VynBox（靈樞）— 多核驅動，自由連線。基於 Bettbox 開源底座建構的全平台多核心代理用戶端，保留原版輕量體驗並面向多核心架構擴展。",
+  "desc": "VynBox — 跨平台開源多核心代理用戶端。",
   "startVpn": "正在啟動",
   "stopVpn": "正在停止",
   "discovery": "發現新版本",

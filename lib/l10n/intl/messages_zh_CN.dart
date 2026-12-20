@@ -636,7 +636,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "deleteTip": m12,
     "deleteTunnel": MessageLookupByLibrary.simpleMessage("删除转发"),
     "desc": MessageLookupByLibrary.simpleMessage(
-      "VynBox（灵枢）— 多核驱动，自由连接。基于 Bettbox 开源底座构建的全平台多内核代理客户端，保留原版轻量体验并面向多内核架构扩展。",
+      "VynBox — 跨平台开源多内核代理客户端。",
     ),
     "destination": MessageLookupByLibrary.simpleMessage("目标地址"),
     "destinationGeoIP": MessageLookupByLibrary.simpleMessage("目标地理定位"),
