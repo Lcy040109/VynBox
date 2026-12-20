@@ -7,16 +7,25 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
-/// Only draft routes are stored on Apple mobile until a verified core exists.
+/// Local nodes and preferences. Existing draft plans stay inert.
 class AppleLibrary {
   final List<StaticIspEntry> entries;
   final List<RoutePlan> plans;
-  const AppleLibrary({this.entries = const [], this.plans = const []});
+  final String? selected;
+  final String themeId;
+  const AppleLibrary({
+    this.entries = const [],
+    this.plans = const [],
+    this.selected,
+    this.themeId = 'vynbox-classic',
+  });
 
   factory AppleLibrary.decode(Uint8List bytes) {
     final data = jsonDecode(utf8.decode(bytes)) as Map<String, dynamic>;
     if (data['version'] != 1) throw const FormatException('资源库版本不兼容。');
     final library = AppleLibrary(
+      selected: data['selected'] as String?,
+      themeId: data['themeId'] as String? ?? 'vynbox-classic',
       entries: (data['entries'] as List<dynamic>)
           .cast<Map<String, dynamic>>()
           .map(StaticIspEntry.fromJson)
@@ -33,7 +42,13 @@ class AppleLibrary {
   Uint8List encode() {
     validate();
     return utf8.encode(
-      jsonEncode({'version': 1, 'entries': entries, 'plans': plans}),
+      jsonEncode({
+        'version': 1,
+        'entries': entries,
+        'plans': plans,
+        'selected': selected,
+        'themeId': themeId,
+      }),
     );
   }
 
@@ -42,6 +57,9 @@ class AppleLibrary {
     for (final e in entries) {
       e.validate();
       if (!ids.add(e.id)) throw const FormatException('资源编号重复。');
+    }
+    if (selected != null && !ids.contains(selected)) {
+      throw const FormatException('选中的节点不存在。');
     }
     final names = <String>{};
     for (final plan in plans) {
@@ -61,22 +79,107 @@ class AppleLibrary {
     }
   }
 
-  AppleLibrary add(List<StaticIspEntry> items) =>
-      AppleLibrary(entries: [...entries, ...items], plans: plans);
-  AppleLibrary savePlan(RoutePlan plan) => AppleLibrary(
-    entries: entries,
-    plans: [...plans.where((p) => p.id != plan.id), plan],
+  AppleLibrary _update({
+    List<StaticIspEntry>? items,
+    List<RoutePlan>? drafts,
+    String? selection,
+    bool clearSelection = false,
+    String? theme,
+  }) => AppleLibrary(
+    entries: items ?? entries,
+    plans: drafts ?? plans,
+    selected: clearSelection ? null : selection ?? selected,
+    themeId: theme ?? themeId,
   );
 
-  AppleLibrary remove(String id) {
-    if (plans.any((p) => p.hops.contains(id))) {
-      throw const FormatException('请先移除代理链中的引用。');
+  AppleLibrary select(String id) => _update(selection: id);
+  AppleLibrary applyTheme(String id) => _update(theme: id);
+  AppleLibrary add(List<StaticIspEntry> items) => _update(
+    items: [...entries, ...items],
+    selection: entries.isEmpty ? items.firstOrNull?.id : null,
+  );
+  AppleLibrary savePlan(RoutePlan plan) =>
+      _update(drafts: [...plans.where((p) => p.id != plan.id), plan]);
+
+  AppleLibrary replace(StaticIspEntry item) {
+    if (!entries.any((e) => e.id == item.id)) {
+      throw const FormatException('找不到要更新的节点。');
     }
-    return AppleLibrary(
-      entries: entries.where((e) => e.id != id).toList(),
-      plans: plans.where((p) => p.id != id).toList(),
+    final updated = _update(
+      items: [
+        for (final e in entries)
+          if (e.id == item.id) item else e,
+      ],
+    );
+    updated.validate();
+    // Revalidate dependent exits as well as the edited hop.
+    final byId = {for (final e in updated.entries) e.id: e};
+    for (final e in updated.entries) {
+      updated._route(e.id, byId);
+    }
+    return updated;
+  }
+
+  AppleLibrary remove(String id) {
+    if (plans.any((p) => p.hops.contains(id)) ||
+        entries.any((e) => e.boundFrontNode == id)) {
+      throw const FormatException('前置代理或旧版草稿仍在使用该节点。');
+    }
+    return _update(
+      items: entries.where((e) => e.id != id).toList(),
+      drafts: plans.where((p) => p.id != id).toList(),
+      clearSelection: id == selected,
     );
   }
+
+  List<StaticIspEntry> _route(String id, Map<String, StaticIspEntry> byId) {
+    final visited = <String>{};
+    final result = <StaticIspEntry>[];
+    String? hop = id;
+    while (hop != null) {
+      final entry = byId[hop];
+      if (entry == null) throw const FormatException('前置节点不存在，请重新选择。');
+      if (!visited.add(hop)) throw const FormatException('前置代理不能形成循环。');
+      if (visited.length > 8) throw const FormatException('每条路径最多使用 8 个节点。');
+      result.add(entry);
+      hop = entry.boundFrontNode;
+    }
+    return result.reversed.toList();
+  }
+
+  /// Send only the selected path. User labels may duplicate or be reserved.
+  String connectionConfig() {
+    validate();
+    if (selected == null) throw const FormatException('请先选择节点。');
+    final proxies = <Map<String, Object?>>[];
+    String? previous;
+    for (final e in _route(selected!, {for (final e in entries) e.id: e})) {
+      if (!supported.contains(e.protocol)) {
+        throw const FormatException('此路径包含当前 Apple 内核未支持的协议，无法连接。');
+      }
+      final name = 'node-${proxies.length + 1}';
+      proxies.add({
+        ...e.toClashProxyMap(dialerProxyOverride: previous ?? ''),
+        'name': name,
+      });
+      previous = name;
+    }
+    return jsonEncode({'proxies': proxies, 'selected': previous});
+  }
+
+  static const supported = {
+    'socks5',
+    'http',
+    'https',
+    'ss',
+    'ssr',
+    'vmess',
+    'vless',
+    'trojan',
+    'hysteria',
+    'hysteria2',
+    'tuic',
+  };
 }
 
 /// Persist the library as one authenticated ciphertext. No plaintext fallback.

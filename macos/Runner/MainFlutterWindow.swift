@@ -4,6 +4,8 @@ import window_manager
 import LaunchAtLogin
 
 class MainFlutterWindow: NSWindow {
+    private var proxyChannel: FlutterMethodChannel?
+    private var systemProxy: SystemProxy?
     private var appearanceObservation: NSKeyValueObservation?
 
     override func awakeFromNib() {
@@ -56,11 +58,48 @@ class MainFlutterWindow: NSWindow {
             }
         }
 
+        connectSystemProxy(flutterViewController.engine)
         observeAppearance(flutterViewController.engine)
 
         RegisterGeneratedPlugins(registry: flutterViewController)
 
         super.awakeFromNib()
+    }
+
+    private func connectSystemProxy(_ engine: FlutterEngine) {
+        let channel = FlutterMethodChannel(
+            name: "vynbox/system-proxy", binaryMessenger: engine.binaryMessenger
+        )
+        proxyChannel = channel
+        let proxy = SystemProxy { [weak channel] in
+            channel?.invokeMethod("refreshFailed", arguments: nil)
+        }
+        systemProxy = proxy
+        channel.setMethodCallHandler { [weak proxy] call, result in
+            guard let proxy = proxy else { return result(false) }
+            switch call.method {
+            case "start":
+                guard let args = call.arguments as? [String: Any],
+                      let port = args["port"] as? Int,
+                      let bypass = args["bypass"] as? [String] else {
+                    result(false)
+                    return
+                }
+                proxy.set(port: port, bypass: bypass) { result($0) }
+            case "stop":
+                proxy.set(port: nil, bypass: []) { result($0) }
+            default:
+                result(FlutterMethodNotImplemented)
+            }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(
+            self, selector: #selector(networkDidWake(_:)),
+            name: NSWorkspace.didWakeNotification, object: nil
+        )
+    }
+
+    @objc private func networkDidWake(_ notification: Notification) {
+        systemProxy?.refresh()
     }
 
     private func observeAppearance(_ engine: FlutterEngine) {

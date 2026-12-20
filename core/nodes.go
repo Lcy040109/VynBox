@@ -52,27 +52,6 @@ type parseNodesResult struct {
 	Unsupported bool             `json:"unsupported,omitempty"`
 }
 
-func nodeMappings(value any) []map[string]any {
-	switch typed := value.(type) {
-	case map[string]any:
-		if proxies, ok := typed["proxies"]; ok {
-			return nodeMappings(proxies)
-		}
-		if _, ok := typed["type"]; ok {
-			return []map[string]any{typed}
-		}
-	case []any:
-		mappings := make([]map[string]any, 0, len(typed))
-		for _, item := range typed {
-			if mapping, ok := item.(map[string]any); ok {
-				mappings = append(mappings, mapping)
-			}
-		}
-		return mappings
-	}
-	return nil
-}
-
 func parseNodes(text string) ([]map[string]any, int, error) {
 	text = invisibleChars.Replace(text)
 	if strings.TrimSpace(text) == "" {

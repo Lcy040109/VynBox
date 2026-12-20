@@ -6,10 +6,10 @@
 | Android ARM64 | 内置 | 随包 | 随包，4 KB 页 | 随包 | 未开放 |
 | Windows x64 | 内置或指定 CLI | 指定 CLI | 指定 CLI | 指定 CLI | 未开放 |
 | OpenWrt、ImmortalWrt 24.10 / 25.12 | 外部安装 | 外部安装 | 外部安装 | 外部安装 | 未开放 |
-| macOS ARM64 / Intel | 适配中，未验 | 未验 | 未验 | 未验 | 未开放 |
-| iOS / iPadOS | 缺端到端原生验证 | 未集成 | 未集成 | 未集成 | 未开放 |
+| macOS ARM64 / Intel | 内置 CLI，待验真实代理 | 未验 | 未验 | 未验 | 未开放 |
+| iOS / iPadOS | 静态库 + Packet Tunnel，待真机验证 | 未集成 | 未集成 | 未集成 | 未开放 |
 
-表中“随包”和“外部安装”表示配置与分发方式，不代表已在实体设备上验证。Windows 仅在专家会话支持跨内核串联，限制见 [安装说明](../INSTALL.md)。Apple 端不开放未经验证的内核和 VPN。下方为原有各协议转换记录。
+表中“随包”和“外部安装”表示配置与分发方式，不代表已在实体设备上验证。Windows 仅在专家会话支持跨内核串联，限制见 [安装说明](../INSTALL.md)。Apple 移动端仅实验性接入内置 Mihomo，节点转换、协议、DNS 和前置链路均需设备验证。详情见 [Apple 测试记录](APPLE_TESTS.md)。下方为原有各协议转换记录。
 
 
 > **权威口径声明**：本矩阵基于 **VynBox v1.0.3+** 实际源码（`lib/cores/core_registry.dart`、`lib/cores/config_adapter.dart`、`lib/cores/node_translation.dart`、`lib/cores/subscription_converter.dart`）及各内核官方仓库核验结果编写。严格区分**「上游内核原生能力」**、**「VynBox 统一配置自动转换能力」**与**「待真机实测边界」**，不虚构任何未实现或未验证的兼容声明。

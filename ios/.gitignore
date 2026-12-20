@@ -41,3 +41,5 @@ Runner/GeneratedPluginRegistrant.*
 *.ipa
 *.xcarchive/
 ExportOptions.plist
+/VynCore.a
+/VynCore.h

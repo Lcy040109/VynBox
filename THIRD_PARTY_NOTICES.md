@@ -14,3 +14,8 @@ VynBox 保留仓库中的 [GNU GPL v3 许可证正文](LICENSE) 和上游源码�
 | [Flutter](https://github.com/flutter/flutter) 与 [Dart](https://github.com/dart-lang/sdk) | 跨平台框架与运行时，依赖版本见 [pubspec](pubspec.yaml)，随应用附带的许可清单见 Flutter 的 NOTICES 文件 |
 
 Windows 可选包中的命令行程序来自对应上游发行构建，未修改其二进制。文件名与 SHA-256 白名单见 [session.dart](lib/features/cross_core/session.dart)。Android 的打包与校验逻辑见 [android_cores.py](tools/android_cores.py)。LuCI 和路由器包不捆绑外部代理内核。用户导入的第三方内核和配置不随本仓库分发。
+
+## Apple 预览
+
+静态内核来自仓库内 [Mihomo 源码](core/Clash.Meta)，版本依据为 [v1.19.35 的 GPL v3 正文](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/LICENSE)，不使用默认分支的许可摘要。网络栈包含 [MetaCubeX/sing-tun v0.4.29](https://github.com/MetaCubeX/sing-tun/blob/v0.4.29/LICENSE) 和 [gVisor 分支 e2cbcd6e7400](https://github.com/MetaCubeX/gvisor/blob/e2cbcd6e7400/LICENSE)。完整依赖与散列见 core/go.mod、core/go.sum。Apple 桥接、配置校验及配置恢复修改均随对应标签开源。
+[sing-box-for-apple](https://github.com/SagerNet/sing-box-for-apple) 与 [v2rayNG](https://github.com/2dust/v2rayNG) 为实现调研参考，不随 IPA 分发。另见[版本记录](docs/APPLE_TESTS.md)。

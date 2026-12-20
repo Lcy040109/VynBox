@@ -1,3 +1,5 @@
+Apple 开发预览请先阅读 [Mac 安装和 iPhone、iPad 重签说明](docs/APPLE.md)。临时签名 Mac 应用未经公证，未签名 IPA 需团队权限和有效描述文件。
+
 # VynBox 安装与升级
 
 从 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择同一版本的安装包和 `SHA256SUMS.txt`。先在可信设备核对所选文件的散列。Windows 用 `Get-FileHash 文件名 -Algorithm SHA256`，Linux 用 `sha256sum 文件名`。不一致请停止安装。

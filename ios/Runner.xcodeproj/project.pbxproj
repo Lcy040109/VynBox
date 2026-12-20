@@ -439,6 +439,7 @@
 					"@executable_path/Frameworks",
 				);
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
+				OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/VynCore.a", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, "-lresolv", "-lc++", );
 				PRODUCT_BUNDLE_IDENTIFIER = com.vynbox.client;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -621,6 +622,7 @@
 					"@executable_path/Frameworks",
 				);
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
+				OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/VynCore.a", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, "-lresolv", "-lc++", );
 				PRODUCT_BUNDLE_IDENTIFIER = com.vynbox.client;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -644,6 +646,7 @@
 					"@executable_path/Frameworks",
 				);
 				CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;
+				OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/VynCore.a", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, "-lresolv", "-lc++", );
 				PRODUCT_BUNDLE_IDENTIFIER = com.vynbox.client;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_OBJC_BRIDGING_HEADER = "Runner/Runner-Bridging-Header.h";
@@ -658,6 +661,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;
+				OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/VynCore.a", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, "-lresolv", "-lc++", );
+				SWIFT_OBJC_BRIDGING_HEADER = VynCoreBridge.h;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				INFOPLIST_FILE = PacketTunnel/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
@@ -674,6 +679,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;
+				OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/VynCore.a", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, "-lresolv", "-lc++", );
+				SWIFT_OBJC_BRIDGING_HEADER = VynCoreBridge.h;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				INFOPLIST_FILE = PacketTunnel/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
@@ -690,6 +697,8 @@
 			buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
 				CODE_SIGN_ENTITLEMENTS = PacketTunnel/PacketTunnel.entitlements;
+				OTHER_LDFLAGS = ("$(inherited)", "$(SRCROOT)/VynCore.a", "-framework", Security, "-framework", CoreFoundation, "-framework", SystemConfiguration, "-lresolv", "-lc++", );
+				SWIFT_OBJC_BRIDGING_HEADER = VynCoreBridge.h;
 				CURRENT_PROJECT_VERSION = "$(FLUTTER_BUILD_NUMBER)";
 				INFOPLIST_FILE = PacketTunnel/Info.plist;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );

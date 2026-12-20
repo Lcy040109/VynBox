@@ -70,7 +70,7 @@
 | Windows x64 | `VynBox-Windows-v1.1.3-x64.exe` | 另提供 Portable.zip 和 Optional-Cores.zip |
 | OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.1.3-架构.ipk` | opkg，另装 LuCI-all.ipk |
 | OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.1.3-架构.apk` | apk-tools，另装 LuCI-all.apk。不可用于 Android |
-| macOS、iOS、iPadOS | 开发验证中 | [Apple 支持范围与签名条件](docs/APPLE.md)，当前无可安装版本 |
+| macOS、iOS、iPadOS | 开发验证中 | [Apple 支持范围与签名条件](docs/APPLE.md)，开发预览仅供测试，Mac 临时签名，通用 IPA 需自行签名 |
 
 ### 本地节点（1.1.3 试用版）
 
@@ -84,7 +84,7 @@
 
 ### 构建和发布
 
-版本由 pubspec.yaml 确定。保留已有工作流，新增 [平台验证与预发布](.github/workflows/vynbox-release.yml)。手动运行仅验证构建。自 v1.1.3 起，匹配版本的标签触发独立任务。发布任务要求所有目标通过且 Android 证书指纹匹配。需要通过仓库 Actions Secrets 配置 VYNBOX_KEYSTORE_B64、VYNBOX_STORE_PASSWORD、VYNBOX_KEY_ALIAS、VYNBOX_KEY_PASSWORD。不要将签名材料写入源码或日志。Apple 单独进行 macOS 构建检查，Linux 桌面暂不参与新版发布。
+版本由 pubspec.yaml 确定。保留已有工作流，新增 [平台验证与预发布](.github/workflows/vynbox-release.yml)。手动运行仅验证构建。自 v1.1.3 起，匹配版本的标签触发独立任务。发布任务要求所有目标通过且 Android 证书指纹匹配。需要通过仓库 Actions Secrets 配置 VYNBOX_KEYSTORE_B64、VYNBOX_STORE_PASSWORD、VYNBOX_KEY_ALIAS、VYNBOX_KEY_PASSWORD。不要将签名材料写入源码或日志。[Apple 独立构建](.github/workflows/apple-check.yml)提供 DMG 和未签名 IPA 验证与预发布，Linux 桌面暂不参与新版发布。
 
 在可运行 Go 和 Python 3 的构建机执行下列命令。APK 阶段在 Linux 的 apk-tools 3.x 环境中执行，示例使用独立容器。
 

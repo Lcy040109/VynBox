@@ -2,6 +2,11 @@ name: VynBox Apple build checks
 
 on:
   workflow_dispatch:
+    inputs:
+      preview:
+        description: Publish a new Apple prerelease after verification
+        type: boolean
+        default: false
   push:
     branches: [vynbox/develop]
 
@@ -58,7 +63,6 @@ jobs:
           toolchain: stable
           targets: ${{ matrix.platform == 'macOS' && 'aarch64-apple-darwin,x86_64-apple-darwin' || 'aarch64-apple-ios' }}
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
-        if: matrix.platform == 'macOS'
         with:
           go-version: '1.25.x'
           cache-dependency-path: core/go.sum
@@ -80,6 +84,9 @@ jobs:
         run: |
           xcrun swiftc macos/Runner/ResourceVault.swift macos/Tests/VaultCheck.swift -o "$RUNNER_TEMP/vault-check"
           "$RUNNER_TEMP/vault-check"
+          xcrun swiftc macos/Runner/SystemProxy.swift macos/Tests/SystemProxyCheck.swift -o "$RUNNER_TEMP/proxy-check"
+          "$RUNNER_TEMP/proxy-check"
+          flutter test --no-pub macos/Tests/system_proxy_test.dart
       - name: Build universal CLI and check native application slice
         if: matrix.platform == 'macOS'
         env:
@@ -114,29 +121,15 @@ jobs:
           lipo "$image" -verify_arch "$CPU"
           lipo -archs "$image"
           otool -arch "$CPU" -hv "$image" | grep -w DYLIB
-      - name: Verify local macOS disk image for testing
-        if: matrix.platform == 'macOS'
-        env:
-          VERSION: ${{ steps.sdk.outputs.version }}
-        run: |
-          mkdir "$RUNNER_TEMP/dmg"
-          ditto build/macos/Build/Products/Release/VynBox.app "$RUNNER_TEMP/dmg/VynBox.app"
-          ln -s /Applications "$RUNNER_TEMP/dmg/Applications"
-          hdiutil create -volname VynBox -srcfolder "$RUNNER_TEMP/dmg" -format UDZO "$RUNNER_TEMP/VynBox-macOS-v$VERSION-$CPU-test.dmg"
-          hdiutil verify "$RUNNER_TEMP/VynBox-macOS-v$VERSION-$CPU-test.dmg"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: matrix.platform == 'macOS'
-        with:
-          name: macos-test-only-${{ matrix.cpu }}
-          path: ${{ runner.temp }}/VynBox-macOS-*-test.dmg
-          if-no-files-found: error
-          retention-days: 3
       - name: Build iPhone and iPad without signing and inspect the embedded extension
         if: matrix.platform == 'iOS-iPadOS'
         env:
           VERSION: ${{ steps.sdk.outputs.version }}
         run: |
           flutter test --no-pub test/apple
+          bash tools/build_apple_core.sh
+          export LIBCLANG_PATH="$(xcode-select -p)/Toolchains/XcodeDefault.xctoolchain/usr/lib"
+          export BINDGEN_EXTRA_CLANG_ARGS_aarch64_apple_ios="-isysroot $(xcrun --sdk iphoneos --show-sdk-path) -target arm64-apple-ios15.0"
           flutter build ios --config-only --release --no-codesign --no-pub --target lib/main_apple.dart
           (cd ios && pod install)
           xcodebuild -quiet -workspace ios/Runner.xcworkspace -scheme Runner \
@@ -151,6 +144,64 @@ jobs:
           plutil -extract UIDeviceFamily json -o - "$app/Info.plist" | python3 -c 'import json,sys; assert {1,2}.issubset(json.load(sys.stdin))'
           lipo "$app/Runner" -verify_arch arm64
           lipo "$provider/PacketTunnel" -verify_arch arm64
+      - name: Verify signature state and package
+        env:
+          VERSION: ${{ steps.sdk.outputs.version }}
+          TARGET: ${{ matrix.platform }}
+        run: bash tools/package_apple.sh "$TARGET"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: apple-${{ matrix.platform }}-${{ matrix.cpu }}
+          path: ${{ runner.temp }}/apple/*
+          if-no-files-found: error
+          retention-days: 14
       - name: Record verification boundary
         run: |
-          echo "Build and architecture checks only. Device, entitlement, VPN, signing, distribution and notarization checks remain outstanding. No app is published." >> "$GITHUB_STEP_SUMMARY"
+          echo "macOS ad hoc, no notarization. IPA unsigned. No device VPN assurance." >> "$GITHUB_STEP_SUMMARY"
+
+  preview:
+    if: github.event_name == 'workflow_dispatch' && inputs.preview && github.repository == 'Lcy040109/VynBox' && github.ref == 'refs/heads/vynbox/develop'
+    needs: apple
+    permissions:
+      contents: write
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: apple-*
+          merge-multiple: true
+          path: packages
+      - name: Publish new preview only
+        working-directory: packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          version=$(python3 - <<'PY'
+          import hashlib, pathlib, re
+          files = list(pathlib.Path('.').iterdir())
+          assert len(files)==6
+          match, = [m for p in files if (m := re.fullmatch(r'VynBox-iOS-iPadOS-v(\d+\.\d+\.\d+)-unsigned\.ipa', p.name))]
+          version=match.group(1)
+          for name in (match[0], f'VynBox-macOS-v{version}-arm64.dmg', f'VynBox-macOS-v{version}-x64.dmg'):
+              digest=hashlib.sha256(pathlib.Path(name).read_bytes()).hexdigest()
+              assert pathlib.Path(name+'.sha256').read_text().strip()==digest+'  '+name
+          print(version)
+          PY
+          )
+          cat ./*.sha256 > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+          tag="apple-v$version-preview-$GITHUB_RUN_ID"
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --draft --generate-notes \
+            --title "VynBox $version Apple 开发预览" \
+            --notes "Mac 为临时签名，未经公证，Gatekeeper 可能阻止打开。通用 IPA 未签名，需自行签主程序与扩展并具备 Network Extension 权限。未做真机 VPN 验收。请先读 docs/APPLE.md。" \
+            ./*.dmg ./*.ipa SHA256SUMS.txt
+          gh release view "$tag" --json assets > "$RUNNER_TEMP/assets.json"
+          python3 - "$RUNNER_TEMP/assets.json" <<'PY'
+          import hashlib,json,pathlib,sys
+          remote=json.load(open(sys.argv[1]))['assets']
+          expected={p.name:'sha256:'+hashlib.sha256(p.read_bytes()).hexdigest() for p in pathlib.Path('.').iterdir() if p.suffix in ['.dmg','.ipa','.txt']}
+          assert {a['name']:a['digest'] for a in remote}==expected
+          PY
+          gh release edit "$tag" --draft=false --prerelease

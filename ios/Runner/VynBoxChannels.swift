@@ -2,13 +2,14 @@ import CryptoKit
 import Flutter
 import Foundation
 import Security
+import NetworkExtension
 
 /// This channel accepts only opaque bytes. Key material stays in the app's
 /// Keychain access group and never crosses the Flutter or extension boundary.
 enum VynBoxChannels {
   private static let vault = ResourceVault()
   private static let queue = DispatchQueue(label: "com.vynbox.client.vault")
-  static let unavailable = "本版未内置已验证的静态代理内核。"
+  private static let vpn = LocalTunnel()
 
   static func register(_ messenger: FlutterBinaryMessenger) {
     let storage = FlutterMethodChannel(name: "vynbox/resource-vault", binaryMessenger: messenger)
@@ -36,13 +37,106 @@ enum VynBoxChannels {
     }
     let network = FlutterMethodChannel(name: "vynbox/network-extension", binaryMessenger: messenger)
     network.setMethodCallHandler { call, reply in
-      switch call.method {
-      case "status":
-        reply(["available": false, "reason": unavailable, "status": "unavailable"] as [String: Any])
-      case "start", "stop":
-        reply(FlutterError(code: "extension_unavailable", message: unavailable, details: nil))
-      default:
-        reply(FlutterMethodNotImplemented)
+      if call.method == "parse" {
+        guard let args = call.arguments as? [String: Any], let text = args["text"] as? String,
+              text.utf8.count <= 524288, !text.utf8.contains(0) else {
+          reply(FlutterError(code: "bad_links", message: "链接无效或过长。", details: nil))
+          return
+        }
+        queue.async {
+          let parsed = text.withCString { VBParse($0) }
+          let json = parsed.map { String(cString: $0) }
+          if let ptr = parsed { free(ptr) }
+          DispatchQueue.main.async { reply(json) }
+        }
+        return
+      }
+      vpn.handle(call, reply)
+    }
+  }
+}
+
+/// Only this app's extension may be controlled. Node secrets travel in the
+/// per-start options, never in persistent preferences or a shared file.
+private final class LocalTunnel {
+  private var changing = false
+  private var manager: NETunnelProviderManager?
+  private let identifier = "com.vynbox.client.PacketTunnel"
+
+  func handle(_ call: FlutterMethodCall, _ reply: @escaping FlutterResult) {
+    guard ["status", "start", "stop"].contains(call.method) else {
+      reply(FlutterMethodNotImplemented)
+      return
+    }
+    guard !changing else {
+      reply(FlutterError(code: "busy", message: "VPN 正在切换，请稍后重试。", details: nil))
+      return
+    }
+    changing = true
+    let done: FlutterResult = { value in
+      self.changing = false
+      reply(value)
+    }
+    NETunnelProviderManager.loadAllFromPreferences { managers, error in
+      guard error == nil else {
+        if call.method == "status" {
+          done(["available": false, "status": "unavailable"] as [String: Any])
+        } else { done(self.failure()) }
+        return
+      }
+      let existing = managers?.first {
+        ($0.protocolConfiguration as? NETunnelProviderProtocol)?.providerBundleIdentifier == self.identifier
+      }
+      self.manager = existing
+      if call.method == "status" {
+        done(["available": true, "status": self.state(existing)] as [String: Any])
+      } else if call.method == "stop" {
+        existing?.connection.stopVPNTunnel()
+        done(nil)
+      } else {
+        self.start(existing, call.arguments, done)
+      }
+    }
+  }
+
+  private func state(_ item: NETunnelProviderManager?) -> String {
+    switch item?.connection.status {
+    case .connected: return "connected"
+    case .connecting, .reasserting: return "connecting"
+    case .disconnecting: return "disconnecting"
+    default: return "disconnected"
+    }
+  }
+
+  private func failure() -> FlutterError {
+    FlutterError(code: "vpn_unavailable", message: "无法使用 VPN，请检查主应用和扩展的签名、权限与系统授权。", details: nil)
+  }
+
+  private func start(_ existing: NETunnelProviderManager?, _ arguments: Any?, _ done: @escaping FlutterResult) {
+    guard state(existing) == "disconnected",
+          let args = arguments as? [String: Any], let config = args["config"] as? String,
+          config.utf8.count <= 524288, !config.utf8.contains(0),
+          config.withCString({ VBCheck($0) }) == 1 else {
+      done(FlutterError(code: "vpn_preflight", message: "请先断开 VPN，并检查节点格式、证书校验与前置代理。", details: nil))
+      return
+    }
+    let item = existing ?? NETunnelProviderManager()
+    let settings = NETunnelProviderProtocol()
+    settings.providerBundleIdentifier = identifier
+    settings.serverAddress = "VynBox"
+    settings.disconnectOnSleep = false
+    item.protocolConfiguration = settings
+    item.localizedDescription = "VynBox"
+    item.isEnabled = true
+    manager = item
+    item.saveToPreferences { error in
+      guard error == nil else { done(self.failure()); return }
+      item.loadFromPreferences { error in
+        guard error == nil else { done(self.failure()); return }
+        do {
+          try item.connection.startVPNTunnel(options: ["route": config as NSString])
+          done(nil)
+        } catch { done(self.failure()) }
       }
     }
   }
