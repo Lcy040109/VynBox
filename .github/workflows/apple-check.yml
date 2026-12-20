@@ -98,11 +98,22 @@ jobs:
           contents=build/macos/Build/Products/Release/VynBox.app/Contents
           test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = "com.vynbox.client"
           test "$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")" = "$VERSION"
-          for binary in "$contents/MacOS/VynBox" "$contents/MacOS/VynBoxCore" "$contents/Frameworks/App.framework/App"; do
+          for binary in "$contents/MacOS/VynBox" "$contents/MacOS/VynBoxCore"; do
             test -x "$binary"
             lipo "$binary" -verify_arch "$CPU"
             lipo -archs "$binary"
           done
+          # Flutter's AOT image is a Mach-O dynamic library, not a CLI.
+          framework="$contents/Frameworks/App.framework"
+          ls -l "$framework"
+          image="$framework/App"
+          if [[ ! -e "$image" && ! -L "$image" ]]; then
+            image="$framework/Versions/A/App"
+          fi
+          test -f "$image" && test -s "$image" || exit 1
+          lipo "$image" -verify_arch "$CPU"
+          lipo -archs "$image"
+          otool -arch "$CPU" -hv "$image" | grep -w DYLIB
       - name: Verify local macOS disk image for testing
         if: matrix.platform == 'macOS'
         env:
@@ -126,8 +137,14 @@ jobs:
           VERSION: ${{ steps.sdk.outputs.version }}
         run: |
           flutter test --no-pub test/apple
-          flutter build ios --release --no-codesign --no-pub --target lib/main_apple.dart
-          app=build/ios/iphoneos/Runner.app
+          flutter build ios --config-only --release --no-codesign --no-pub --target lib/main_apple.dart
+          (cd ios && pod install)
+          xcodebuild -quiet -workspace ios/Runner.xcworkspace -scheme Runner \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/VynBoxDerived" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            FLUTTER_TARGET=lib/main_apple.dart build
+          app="$RUNNER_TEMP/VynBoxDerived/Build/Products/Release-iphoneos/Runner.app"
           provider="$app/PlugIns/PacketTunnel.appex"
           test "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" = "$VERSION"
           test "$(plutil -extract NSExtension.NSExtensionPointIdentifier raw "$provider/Info.plist")" = "com.apple.networkextension.packet-tunnel"
