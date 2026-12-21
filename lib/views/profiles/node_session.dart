@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/features/cross_core/session.dart';
+import 'package:bett_box/features/cross_core/mac_session_guard.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/providers/providers.dart';
 import 'package:file_picker/file_picker.dart' show FilePicker;
@@ -88,6 +89,7 @@ class _ExpertSessionState extends ConsumerState<_ExpertSession> {
       final installed = ref.read(coreManagerProvider).installed;
       final paths = <CoreKind, String>{};
       for (final kind in kinds) {
+        if (Platform.isMacOS) continue;
         final file = crossBinaries[kind]!.$1;
         final existing = installed[kind];
         if (folder == null && existing?.sha256 == crossBinaries[kind]!.$2) {
@@ -172,7 +174,10 @@ class _ExpertSessionState extends ConsumerState<_ExpertSession> {
               value: kinds[index],
               isExpanded: true,
               items: [
-                for (final kind in crossBinaries.keys)
+                for (final kind
+                    in (Platform.isMacOS
+                        ? MacSessionGuard.pins.keys
+                        : crossBinaries.keys))
                   DropdownMenuItem(value: kind, child: Text(kind.displayName)),
               ],
               onChanged: session != null || busy
@@ -199,7 +204,7 @@ class _ExpertSessionState extends ConsumerState<_ExpertSession> {
     });
     final local = endpoint;
     return AlertDialog(
-      title: const Text('跨内核组合 · Windows 试用'),
+      title: Text(Platform.isMacOS ? '跨内核组合 · macOS 试用' : '跨内核组合 · Windows 试用'),
       content: SizedBox(
         width: 460,
         child: SingleChildScrollView(
@@ -211,12 +216,17 @@ class _ExpertSessionState extends ConsumerState<_ExpertSession> {
               ),
               for (var i = 0; i < kinds.length; i++) choice(i),
               if (local == null) ...[
-                OutlinedButton.icon(
-                  onPressed: busy ? null : chooseFolder,
-                  icon: const Icon(Icons.folder_open),
-                  label: Text(folder == null ? '选择已解压的配套内核目录' : '更换内核目录'),
+                if (!Platform.isMacOS)
+                  OutlinedButton.icon(
+                    onPressed: busy ? null : chooseFolder,
+                    icon: const Icon(Icons.folder_open),
+                    label: Text(folder == null ? '选择已解压的配套内核目录' : '更换内核目录'),
+                  ),
+                Text(
+                  Platform.isMacOS
+                      ? '仅使用应用内已校验的独立内核。'
+                      : folder ?? '默认查找已安装内核和程序目录。普通 Mihomo 需独立命令行版。',
                 ),
-                Text(folder ?? '默认查找已安装内核和程序目录。普通 Mihomo 需独立命令行版。'),
                 const Text('本次组合不会写入订阅。启动时会在本机临时创建含认证的配置，进程就绪后清理。'),
               ] else ...[
                 SelectableText('HTTP · 127.0.0.1:${local.port}  用户名 vyn'),

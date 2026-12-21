@@ -7,6 +7,7 @@ import 'package:bett_box/cores/cores.dart';
 import 'package:path/path.dart' as p;
 
 import 'windows_guard.dart';
+import 'mac_session_guard.dart';
 
 part 'config.dart';
 
@@ -78,10 +79,28 @@ class CrossSession {
     _active = this;
     _starting = true;
     try {
-      _guard = WindowsGuard();
+      if (Platform.isMacOS) {
+        if (await MacSessionGuard.availableMb() < 512) {
+          throw const FormatException('Mac 可用内存不足或无法读取。');
+        }
+      } else {
+        _guard = WindowsGuard();
+      }
       _dir = await Directory.systemTemp.createTemp('vyn-session-');
       final verified = <CoreKind, String>{};
       for (final kind in kinds) {
+        if (Platform.isMacOS) {
+          final path = MacSessionGuard.binary(
+            kind,
+            Platform.resolvedExecutable,
+          );
+          final hash = await CoreManager.computeFileSha256(path);
+          if (!MacSessionGuard.pins[kind]!.sha256.contains(hash)) {
+            throw FormatException('${kind.displayName} 内置文件校验失败。');
+          }
+          verified[kind] = path;
+          continue;
+        }
         final file = binaries[kind];
         if (file == null || !await File(file).exists()) {
           throw FormatException('${kind.displayName} 未安装，请选择本版配套内核目录。');
@@ -164,15 +183,13 @@ class CrossSession {
         configPath: config.path,
         workDir: work.path,
       );
-      final proc = await Process.start(
-        binary,
-        args,
-        workingDirectory: work.path,
-      );
+      final proc = Platform.isMacOS
+          ? await MacSessionGuard.launch(binary, args, work.path)
+          : await Process.start(binary, args, workingDirectory: work.path);
       _children.add(proc);
       unawaited(proc.stdout.drain<void>());
       unawaited(proc.stderr.drain<void>());
-      _guard!.attach(proc.pid);
+      _guard?.attach(proc.pid);
       unawaited(
         proc.exitCode.then((_) => _fail('${kind.displayName} 意外退出，已停止整条链。')),
       );
@@ -180,7 +197,10 @@ class CrossSession {
       while (DateTime.now().isBefore(deadline)) {
         await Future<void>.delayed(const Duration(milliseconds: 100));
         _checkAlive();
-        if (WindowsGuard.ownsListener(proc.pid, endpoint.port)) return;
+        if (await _owns(proc.pid, endpoint.port)) {
+          _checkAlive();
+          return;
+        }
       }
       throw FormatException('${kind.displayName} 本机端口冲突或监听异常。');
     } finally {
@@ -188,20 +208,32 @@ class CrossSession {
     }
   }
 
-  void _watch() {
+  Future<bool> _owns(int pid, int port) async => Platform.isMacOS
+      ? MacSessionGuard.ownsListener(pid, port)
+      : WindowsGuard.ownsListener(pid, port);
+
+  bool _checking = false;
+  Future<void> _watch() async {
+    if (_checking || _closing) return;
+    _checking = true;
     try {
-      if (WindowsGuard.availableMb() < 192) {
+      final mb = Platform.isMacOS
+          ? await MacSessionGuard.availableMb()
+          : WindowsGuard.availableMb();
+      if (mb < 192) {
         _fail('内存不足，已停止跨内核会话。');
         return;
       }
       for (var i = 0; i < _children.length; i++) {
-        if (!WindowsGuard.ownsListener(_children[i].pid, _endpoints[i].port)) {
+        if (!await _owns(_children[i].pid, _endpoints[i].port)) {
           _fail('内核监听异常，已停止跨内核会话。');
           return;
         }
       }
     } catch (_) {
       _fail('无法核对本机运行状态，已停止跨内核会话。');
+    } finally {
+      _checking = false;
     }
   }
 
@@ -228,6 +260,7 @@ class CrossSession {
         failure = '退出保护组关闭异常，已尝试逐个停止内核。';
       }
       for (final proc in _children) {
+        if (Platform.isMacOS) unawaited(proc.stdin.close());
         proc.kill();
       }
       await Future.wait(_children.map((p) => p.exitCode))

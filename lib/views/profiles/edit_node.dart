@@ -668,7 +668,7 @@ class EditNodeViewState extends ConsumerState<EditNodeView> {
       ),
     );
     final exit = _node;
-    final front = system.isWindows && landing && _managedEnable && managed
+    final front = (system.isWindows || system.isMacOS) && landing && _managedEnable && managed
         ? ref.watch(nodesProvider).where((n) =>
             nodeFronts.contains(n.name) && n.name == _managed.front).firstOrNull
         : null;
