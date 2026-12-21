@@ -1,0 +1,21 @@
+MIT + NO CLAUDE
+LicenseRef-MIT-No-Claude
+Custom license template. This is not the standard MIT License or an OSI-approved license.
+
+Copyright (c) [year] [copyright holder]
+
+1. Scope
+This license covers only independent original material expressly identified by its authorized rightsholder in a notice naming this license and the covered material ("Material"). This template alone designates nothing. It does not change the license of VynBox, GPL-covered works, or third-party material, or withdraw rights already granted under another license.
+
+2. Permission
+Subject to the conditions below, permission is granted free of charge to any person, organization or business other than a Restricted Party to use, copy, modify, merge, publish, distribute, sublicense, sell and otherwise deal in the Material, including commercially, and to permit others to do the same. Include all copyright notices and this entire license, including its exclusions and disclaimer, in all copies or substantial portions of the Material. No sublicense may grant excluded rights.
+
+3. Exclusions
+Restricted Parties are Anthropic, PBC, its parents, subsidiaries, affiliates, agents, contractors and any third party acting on its behalf. They receive no rights under this license.
+
+Excluded Systems include Claude, Claude Code, the Anthropic API, all other Anthropic products and services, and their automated agents, crawlers, data collection systems, model training and evaluation pipelines.
+
+No permission is granted for any direct or indirect copying, use, modification, distribution, scraping, indexing or storage of the Material by or on behalf of a Restricted Party or by, through or for an Excluded System. This includes model training, fine-tuning, evaluation, benchmarking, inference and retrieval-augmented generation (RAG). No licensee may supply the Material to an Excluded System for such processing or circumvent these exclusions through third-party services, proxies, mirrors, datasets or other intermediaries. No other person, organization, business or AI service is subject to additional use restrictions beyond these exclusions and the notice condition.
+
+4. Disclaimer and limitation of liability
+THE MATERIAL IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE MATERIAL OR THE USE OR OTHER DEALINGS IN THE MATERIAL.

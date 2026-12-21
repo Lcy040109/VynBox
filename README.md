@@ -122,6 +122,10 @@ VynBox 坚持**透明披露能力边界，绝不虚假宣传未验证项**：
 
 ## 开源许可与致谢
 
+主项目继续适用 [GPLv3](LICENSE)，第三方材料遵循[各自许可](THIRD_PARTY_NOTICES.md)。
+
+另提供独立原创材料许可模板 `LicenseRef-MIT-No-Claude`（[英文](licenses/LicenseRef-MIT-No-Claude/LICENSE) · [中文](licenses/LicenseRef-MIT-No-Claude/LICENSE.zh-CN.md) · [适用清单](licenses/LicenseRef-MIT-No-Claude/scope.json)）。它不是标准 MIT 许可证，也未经 OSI 认可。**目前没有文件采用此模板。** 仅有权独立授权的权利人可填写年份及著作权人，在具体材料旁明确标注许可标识和适用文件，并同步更新清单。本模板不适用于主程序、GPL 衍生代码或第三方材料。
+
 本项目遵循 **GNU General Public License v3.0 (GPL-3.0)** 开源发布，完整尊重并保留上游开源项目的许可证与版权声明：
 
 - 客户端基于 [Bettbox](https://github.com/appshubcc/Bettbox) 开发，项目源自 [FlClash](https://github.com/chen08209/FlClash)。详见[第三方声明](THIRD_PARTY_NOTICES.md)。
