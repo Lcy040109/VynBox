@@ -4,7 +4,7 @@ set -euo pipefail
 tags=with_gvisor,no_easytier,no_tailscale,no_zerotier,no_fake_tcp,with_low_memory
 (
   cd core
-  go test -count=1 -tags "$tags" apple_flow.go nodes_import.go apple_flow_test.go
+  go test -mod=readonly -modfile=apple.mod -count=1 -tags "$tags" apple_flow.go apple_sing.go nodes_import.go apple_flow_test.go
 )
 if [[ "${1:-}" == --host-test ]]; then exit 0; fi
 sdk=$(xcrun --sdk iphoneos --show-sdk-path)
@@ -14,8 +14,8 @@ export CGO_CFLAGS="-isysroot $sdk -arch arm64 -miphoneos-version-min=15.0"
 export CGO_LDFLAGS="$CGO_CFLAGS"
 (
   cd core
-  go build -trimpath -tags "$tags" -ldflags '-s -w' -buildmode=c-archive \
-    -o ../ios/VynCore.a apple_exports.go apple_flow.go nodes_import.go
+  go build -mod=readonly -modfile=apple.mod -trimpath -tags "$tags" -ldflags '-s -w' -buildmode=c-archive \
+    -o ../ios/VynCore.a apple_exports.go apple_flow.go apple_sing.go nodes_import.go
 )
 lipo ios/VynCore.a -verify_arch arm64
 for symbol in VBParse VBProbe VBCheck VBStart VBInput VBOutput VBStop; do

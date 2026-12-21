@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:bett_box/apple/tunnel.dart';
 
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/cores/cores.dart';
@@ -264,7 +265,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
                         globalState.showNotifier('SHA-256 copied');
                       },
               ),
-        onTap: () => _showCapabilityDetail(activeCap),
+        onTap: system.isIOS ? null : () => _showCapabilityDetail(activeCap),
       ),
       if (state.platformRestrictionNote.isNotEmpty)
         ListItem(
@@ -299,6 +300,19 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
     final items = <Widget>[];
     for (final cap in CoreRegistry.selectableCapabilities) {
       final isActive = state.activeCore == cap.kind;
+      if (system.isIOS) {
+        if (!AppleTunnel.engines.contains(cap.kind)) continue;
+        items.add(ListItem(
+          leading: AppIcon(isActive ? Icons.check_circle_outline : Icons.developer_board_outlined),
+          title: Text(cap.kind.displayName),
+          subtitle: Text(cap.kind == CoreKind.singBox ? '实验性出站 · HTTP / SOCKS5' : '默认出站 · 支持前置节点'),
+          trailing: isActive ? const Text('已选择') : TextButton(
+            onPressed: state.isBusy ? null : () => unawaited(_handleSwitchCore(cap.kind)),
+            child: Text(appLocalizations.coreSwitchAction),
+          ),
+        ));
+        continue;
+      }
       final installedRec = state.installed[cap.kind];
       final badge = _badgeFor(cap);
       final statusText = isActive
@@ -532,7 +546,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
           _buildSelectableCoresSection(context, state),
           if (!system.isIOS) _buildControlSection(context, state),
           _buildHistorySection(context, state),
-          _buildUpcomingMatrixSection(context),
+          if (!system.isIOS) _buildUpcomingMatrixSection(context),
         ],
       ),
     );

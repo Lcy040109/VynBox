@@ -19,3 +19,5 @@ Windows 可选包中的命令行程序来自对应上游发行构建，未修改
 
 静态内核来自仓库内 [Mihomo 源码](core/Clash.Meta)，版本依据为 [v1.19.35 的 GPL v3 正文](https://github.com/MetaCubeX/mihomo/blob/v1.19.35/LICENSE)，不使用默认分支的许可摘要。网络栈包含 [MetaCubeX/sing-tun v0.4.29](https://github.com/MetaCubeX/sing-tun/blob/v0.4.29/LICENSE) 和 [gVisor 分支 e2cbcd6e7400](https://github.com/MetaCubeX/gvisor/blob/e2cbcd6e7400/LICENSE)。完整依赖与散列见 core/go.mod、core/go.sum。Apple 桥接、配置校验及配置恢复修改均随对应标签开源。
 [sing-box-for-apple](https://github.com/SagerNet/sing-box-for-apple) 与 [v2rayNG](https://github.com/2dust/v2rayNG) 为实现调研参考，不随 IPA 分发。另见[版本记录](docs/APPLE_TESTS.md)。
+
+iOS 开发版保留 Mihomo 与 gVisor 数据包处理层，新增可选的 [sing-box v1.14.9 出站模块](https://github.com/SagerNet/sing-box/tree/v1.14.9/protocol)（[GPLv3 或更高版本](https://github.com/SagerNet/sing-box/blob/v1.14.9/LICENSE)）。Apple 静态库的独立依赖和校验值见 [apple.mod](core/apple.mod) 与 [apple.sum](core/apple.sum)。未包含完整 sing-box 配置运行时。

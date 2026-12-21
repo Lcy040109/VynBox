@@ -48,6 +48,7 @@ func init() {
 var invalid = errors.New("invalid local route")
 
 type selection struct {
+	Engine   string           `json:"engine,omitempty"`
 	Selected string           `json:"selected"`
 	Proxies  []map[string]any `json:"proxies"`
 }
@@ -98,6 +99,9 @@ func parseSelection(data []byte, route C.Tunnel) (map[string]C.Proxy, error) {
 	if len(data) > 512*1024 || json.Unmarshal(data, &cfg) != nil || len(cfg.Proxies) == 0 || len(cfg.Proxies) > 256 || cfg.Selected == "" {
 		return nil, invalid
 	}
+	if cfg.Engine != "" && cfg.Engine != "mihomo" && (cfg.Engine != "sing-box" || len(cfg.Proxies) != 1) {
+		return nil, invalid
+	}
 	proxies := make(map[string]C.Proxy)
 	next := make(map[string]string)
 	for _, p := range cfg.Proxies {
@@ -137,7 +141,13 @@ func parseSelection(data []byte, route C.Tunnel) (map[string]C.Proxy, error) {
 		if !safeFields(p) {
 			return nil, invalid
 		}
-		proxy, err := adapter.ParseProxy(p, adapter.WithTunnelForAPI(route))
+		var proxy C.Proxy
+		var err error
+		if cfg.Engine == "sing-box" {
+			proxy, err = appleSingProxy(p, name, server, uint16(port))
+		} else {
+			proxy, err = adapter.ParseProxy(p, adapter.WithTunnelForAPI(route))
+		}
 		if err != nil || proxy.Name() != name {
 			return nil, invalid
 		}

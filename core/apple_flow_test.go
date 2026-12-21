@@ -42,6 +42,15 @@ func TestRouteGuard(t *testing.T) {
 }
 
 func TestPacketFlowDNSViaHTTP(t *testing.T) {
+	for _, engine := range []string{"mihomo", "sing-box"} {
+		t.Run(engine, func(t *testing.T) {
+			checkPacketFlowDNSViaHTTP(t, engine)
+		})
+	}
+}
+
+func checkPacketFlowDNSViaHTTP(t *testing.T, engine string) {
+	fixtureRoute := strings.Replace(fixtureRoute, `"selected"`, `"engine":"`+engine+`","selected"`, 1)
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -163,6 +172,15 @@ func TestProbeThroughTwoProxies(t *testing.T) {
 }
 
 func TestIPv6UDPThroughSOCKS(t *testing.T) {
+	for _, engine := range []string{"mihomo", "sing-box"} {
+		t.Run(engine, func(t *testing.T) {
+			checkIPv6UDPThroughSOCKS(t, engine)
+		})
+	}
+}
+
+func checkIPv6UDPThroughSOCKS(t *testing.T, engine string) {
+	fixtureRoute := strings.Replace(fixtureRoute, `"selected"`, `"engine":"`+engine+`","selected"`, 1)
 	ctrl, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -245,6 +263,15 @@ func tcpSegment(flags byte, seq, ack uint32, data string) []byte {
 }
 
 func TestIPv4PacketFlowTCP(t *testing.T) {
+	for _, engine := range []string{"mihomo", "sing-box"} {
+		t.Run(engine, func(t *testing.T) {
+			checkIPv4PacketFlowTCP(t, engine)
+		})
+	}
+}
+
+func checkIPv4PacketFlowTCP(t *testing.T, engine string) {
+	fixtureRoute := strings.Replace(fixtureRoute, `"selected"`, `"engine":"`+engine+`","selected"`, 1)
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -332,5 +359,22 @@ func TestAppleLinkPreflight(t *testing.T) {
 				t.Fatal("preflight failed")
 			}
 		})
+	}
+}
+
+func TestEngineGuard(t *testing.T) {
+	route := strings.Replace(fmt.Sprintf(fixtureRoute, 9999), "{", `{"engine":"sing-box",`, 1)
+	for _, bad := range []string{
+		strings.Replace(route, "sing-box", "unknown", 1),
+		strings.Replace(route, `"sing-box"`, "123", 1),
+		strings.Replace(route, "127.0.0.1", "example.org", 1),
+		strings.Replace(route, "http", "vless", 1),
+		strings.Replace(route, `"port"`, `"tls":true,"port"`, 1),
+		strings.Replace(route, `"port"`, `"dialer-proxy":"a","port"`, 1),
+		strings.Replace(route, `"port"`, `"headers":{},"port"`, 1),
+	} {
+		if _, err := prepare([]byte(bad)); err == nil {
+			t.Fatal("unexpected fallback")
+		}
 	}
 }

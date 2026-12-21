@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:bett_box/apple/tunnel.dart';
+
 import 'package:bett_box/cores/packaged_core.dart';
 import 'package:bett_box/providers/state.dart';
 import 'package:flutter/services.dart';
@@ -23,7 +25,8 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     if (system.isIOS) {
       return CoreManagerState(
         isDesktopDynamicSwitchSupported: false,
-        platformRestrictionNote: 'iOS 和 iPadOS 使用隧道扩展内置的 Mihomo，仅随应用更新。',
+        activeCore: AppleTunnel.selected,
+        platformRestrictionNote: '断开 VPN 后可切换出站，下次连接生效。sing-box 实验版只支持 IP 地址的单节点 HTTP 或 SOCKS5。隧道与内置模块随应用更新。',
       );
     }
     final existing = CoreManager.maybeInstance;
@@ -661,6 +664,19 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     CoreKind targetCore, {
     bool forceIgnoreCompatibilityWarnings = false,
   }) async {
+    if (system.isIOS) {
+      if (state.isBusy) return CoreSwitchResult(success:false,activeCore:state.activeCore,message:'正在切换，请稍候。');
+      state = state.copyWith(isBusy:true);
+      try {
+        await globalState.appController.appleTunnel.selectEngine(targetCore);
+        state = state.copyWith(activeCore:targetCore);
+        return CoreSwitchResult(success:true,activeCore:targetCore,message:'已选择 ${targetCore.displayName}，下次连接生效。');
+      } catch (_) {
+        return CoreSwitchResult(success:false,activeCore:state.activeCore,message:'无法切换，请断开 VPN 并检查隧道权限和存储状态。');
+      } finally {
+        state = state.copyWith(isBusy:false);
+      }
+    }
     final mgr = await _ensureManager();
     if (state.isBusy) {
       return CoreSwitchResult(

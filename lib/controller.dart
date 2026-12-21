@@ -295,6 +295,8 @@ class AppController {
       final handler = clashCore.clashInterface as AppleClashHandler;
       await appleTunnel.change(handler.connectionConfig());
       globalState.showNotifier('已请求启动，请以系统 VPN 状态为准。');
+    } on FormatException {
+      globalState.showNotifier('当前内核不支持此配置。sing-box 仅接受单个 IP 地址的 HTTP 或 SOCKS5 节点。');
     } catch (_) {
       globalState.showNotifier('VPN 操作未确认，请检查节点、签名和系统授权。');
     }

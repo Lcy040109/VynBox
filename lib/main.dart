@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'apple/tunnel.dart';
 import 'application.dart';
 import 'clash/core.dart';
 import 'common/common.dart';
@@ -17,6 +18,7 @@ import 'models/models.dart';
 Future<void> main(List<String> args) async {
   globalState.isService = false;
   WidgetsFlutterBinding.ensureInitialized();
+  if (system.isIOS) await AppleTunnel.restoreEngine();
 
   if (system.isDesktop &&
       (args.contains('--exit') || args.contains('--restart'))) {

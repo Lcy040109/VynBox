@@ -7,7 +7,7 @@
 | Windows x64 | 内置或指定 CLI | 指定 CLI | 指定 CLI | 指定 CLI | 未开放 |
 | OpenWrt、ImmortalWrt 24.10 / 25.12 | 外部安装 | 外部安装 | 外部安装 | 外部安装 | 未开放 |
 | macOS ARM64 / Intel | 内置 CLI，待验真实代理 | 未验 | 未验 | 未验 | 未开放 |
-| iOS / iPadOS | 静态库 + Packet Tunnel，待真机验证 | 未集成 | 未集成 | 未集成 | 未开放 |
+| iOS / iPadOS | 静态库 + Packet Tunnel，待真机验证 | 未集成 | 开发版实验性静态出站，仅单个 IP 地址的 HTTP 或 SOCKS5 节点，断开 VPN 后切换 | 未集成 | 未开放 |
 
 表中“随包”和“外部安装”表示配置与分发方式，不代表已在实体设备上验证。Windows 仅在专家会话支持跨内核串联，限制见 [安装说明](../INSTALL.md)。Apple 移动端仅实验性接入内置 Mihomo，节点转换、协议、DNS 和前置链路均需设备验证。详情见 [Apple 测试记录](APPLE_TESTS.md)。下方为原有各协议转换记录。
 
