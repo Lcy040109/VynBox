@@ -549,7 +549,41 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
           _buildActiveCoreSection(context, state),
           _buildSelectableCoresSection(context, state),
           if (!system.isIOS) _buildControlSection(context, state),
+          if (system.isIOS)
+            SectionContainer(
+              title: appLocalizations.coreControlSection,
+              items: [
+                ListItem(
+                  leading: const AppIcon(Icons.grid_view_outlined),
+                  title: Text(appLocalizations.coreCapabilityMatrix),
+                  subtitle: Text(appLocalizations.coreCapabilityMatrixDesc),
+                  trailing: const AppIcon(Icons.chevron_right),
+                  onTap: () => _openCapabilityMatrix(context),
+                ),
+              ],
+            ),
           _buildHistorySection(context, state),
+          if (system.isIOS)
+            SectionContainer(
+              title: appLocalizations.coreUpcomingSection,
+              items: const [
+                ListItem(
+                  leading: AppIcon(Icons.extension_outlined),
+                  title: Text('Mihomo Smart'),
+                  subtitle: Text('iOS / iPadOS 暂未集成'),
+                ),
+                ListItem(
+                  leading: AppIcon(Icons.extension_outlined),
+                  title: Text('Xray-core'),
+                  subtitle: Text('iOS / iPadOS 暂未集成（需单独评估 MPL-2.0 与 GPL-3.0 链接边界）'),
+                ),
+                ListItem(
+                  leading: AppIcon(Icons.extension_outlined),
+                  title: Text('Concord'),
+                  subtitle: Text('实验研究阶段，未开放'),
+                ),
+              ],
+            ),
           if (!system.isIOS) _buildUpcomingMatrixSection(context),
         ],
       ),

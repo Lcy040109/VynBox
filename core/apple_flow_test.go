@@ -6,6 +6,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"crypto/ecdh"
+	"crypto/rand"
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/base64"
@@ -24,12 +26,24 @@ import (
 	"time"
 
 	"github.com/metacubex/gvisor/pkg/tcpip/checksum"
+	C "github.com/metacubex/mihomo/constant"
 	"github.com/metacubex/mihomo/component/proxydialer"
 	"github.com/metacubex/mihomo/tunnel"
+	sblog "github.com/sagernet/sing-box/log"
+	sbopt "github.com/sagernet/sing-box/option"
+	sbtls "github.com/sagernet/sing-box/common/tls"
+	hy2 "github.com/sagernet/sing-quic/hysteria2"
+	"github.com/sagernet/sing-quic/tuic"
 	"github.com/sagernet/sing-shadowsocks/shadowaead"
+	"github.com/sagernet/sing-shadowsocks/shadowaead_2022"
+	svm "github.com/sagernet/sing-vmess"
+	"github.com/gofrs/uuid/v5"
+	"github.com/sagernet/sing/common/buf"
 	E "github.com/sagernet/sing/common/exceptions"
+	"github.com/sagernet/sing/common/json/badoption"
 	M "github.com/sagernet/sing/common/metadata"
 	N "github.com/sagernet/sing/common/network"
+	aTLS "github.com/sagernet/sing/common/tls"
 )
 
 const fixtureRoute = `{"selected":"exit","proxies":[{"type":"http","name":"exit","server":"127.0.0.1","port":%d}]}`
@@ -778,6 +792,385 @@ func TestSingBoxShadowsocksAndTrojanAndVLESSLoopback(t *testing.T) {
 		buf := make([]byte, 8)
 		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "vless-ok" {
 			t.Fatalf("unexpected VLESS reply: %q err=%v", buf, err)
+		}
+	})
+}
+
+type quicLoopbackHandler struct {
+	reply   string
+	wantTCP M.Socksaddr
+}
+
+func (h quicLoopbackHandler) NewConnectionEx(_ context.Context, conn net.Conn, _ M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+	defer func() {
+		_ = conn.Close()
+		if onClose != nil {
+			onClose(nil)
+		}
+	}()
+	if destination != h.wantTCP {
+		return
+	}
+	_, _ = io.WriteString(conn, h.reply)
+	_, _ = io.Copy(io.Discard, conn)
+}
+
+func (quicLoopbackHandler) NewPacketConnectionEx(_ context.Context, conn N.PacketConn, _ M.Socksaddr, _ M.Socksaddr, onClose N.CloseHandlerFunc) {
+	defer func() {
+		_ = conn.Close()
+		if onClose != nil {
+			onClose(nil)
+		}
+	}()
+	for {
+		b := buf.NewPacket()
+		dest, err := conn.ReadPacket(b)
+		if err != nil {
+			b.Release()
+			return
+		}
+		if err := conn.WritePacket(b, dest); err != nil {
+			b.Release()
+			return
+		}
+	}
+}
+
+type testServerTLS struct {
+	cfg *tls.Config
+}
+
+func (s testServerTLS) ServerName() string               { return "" }
+func (s testServerTLS) SetServerName(string)             {}
+func (s testServerTLS) NextProtos() []string             { return s.cfg.NextProtos }
+func (s testServerTLS) SetNextProtos(p []string)         { s.cfg.NextProtos = p }
+func (s testServerTLS) HandshakeTimeout() time.Duration  { return 5 * time.Second }
+func (s testServerTLS) SetHandshakeTimeout(time.Duration) {}
+func (s testServerTLS) STDConfig() (*tls.Config, error)  { return s.cfg, nil }
+func (s testServerTLS) Client(c net.Conn) (aTLS.Conn, error) { return tls.Client(c, nil), nil }
+func (s testServerTLS) Server(c net.Conn) (aTLS.Conn, error) {
+	return tls.Server(c, s.cfg), nil
+}
+func (s testServerTLS) ServerHandshake(ctx context.Context, c net.Conn) (aTLS.Conn, error) {
+	tc := tls.Server(c, s.cfg)
+	return tc, tc.HandshakeContext(ctx)
+}
+func (s testServerTLS) Clone() aTLS.Config { return testServerTLS{cfg: s.cfg.Clone()} }
+func (s testServerTLS) Start() error             { return nil }
+func (s testServerTLS) Close() error             { return nil }
+
+type vmessLoopbackHandler struct {
+	want M.Socksaddr
+}
+
+func (h vmessLoopbackHandler) NewConnectionEx(_ context.Context, conn net.Conn, _ M.Socksaddr, destination M.Socksaddr, onClose N.CloseHandlerFunc) {
+	defer func() {
+		_ = conn.Close()
+		if onClose != nil {
+			onClose(nil)
+		}
+	}()
+	if destination != h.want {
+		return
+	}
+	_, _ = io.WriteString(conn, "vmess-ok")
+	_, _ = io.Copy(io.Discard, conn)
+}
+
+func (vmessLoopbackHandler) NewPacketConnectionEx(_ context.Context, conn N.PacketConn, _ M.Socksaddr, _ M.Socksaddr, onClose N.CloseHandlerFunc) {
+	_ = conn.Close()
+	if onClose != nil {
+		onClose(nil)
+	}
+}
+
+func TestSingBoxModernProtocolsLoopback(t *testing.T) {
+	t.Run("ss-2022", func(t *testing.T) {
+		const cipherName = "2022-blake3-aes-128-gcm"
+		key := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef"))
+		service, err := shadowaead_2022.NewServiceWithPassword(cipherName, key, 30, ssTestHandler{want: M.ParseSocksaddr("192.0.2.9:80")}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			c, e := l.Accept()
+			if e != nil {
+				return
+			}
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+			_ = service.NewConnection(context.Background(), c, M.Metadata{Source: M.SocksaddrFromNet(c.RemoteAddr())})
+		}()
+		data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"ss","server":"127.0.0.1","port":%d,"cipher":"%s","password":"%s"}]}`, l.Addr().(*net.TCPAddr).Port, cipherName, key))
+		entries, cleanup, err := parseSelectionWithCleanup(data, &probeRoute{Tunnel: tunnel.Tunnel}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		conn, err := proxydialer.New(entries["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.9:80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("ping")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 5)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "ss-ok" {
+			t.Fatalf("unexpected SS-2022 reply: %q err=%v", buf, err)
+		}
+	})
+
+	t.Run("vmess-tcp", func(t *testing.T) {
+		const id = "12345678-1234-4234-9234-123456789012"
+		svc := svm.NewService[string](vmessLoopbackHandler{want: M.ParseSocksaddr("192.0.2.10:80")})
+		if err := svc.UpdateUsers([]string{"u"}, []string{id}, []int{0}); err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.Start(); err != nil {
+			t.Fatal(err)
+		}
+		defer svc.Close()
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			c, e := l.Accept()
+			if e != nil {
+				return
+			}
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+			_ = svc.NewConnection(context.Background(), c, M.SocksaddrFromNet(c.RemoteAddr()), nil)
+		}()
+		data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vmess","server":"127.0.0.1","port":%d,"uuid":"%s","alterId":0,"cipher":"aes-128-gcm"}]}`, l.Addr().(*net.TCPAddr).Port, id))
+		entries, cleanup, err := parseSelectionWithCleanup(data, &probeRoute{Tunnel: tunnel.Tunnel}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		conn, err := proxydialer.New(entries["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.10:80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("hi")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 8)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "vmess-ok" {
+			t.Fatalf("unexpected VMess reply: %q err=%v", buf, err)
+		}
+	})
+
+	t.Run("hysteria2-tcp-udp", func(t *testing.T) {
+		certSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		certSrv.StartTLS()
+		defer certSrv.Close()
+		svc, err := hy2.NewService[string](hy2.ServiceOptions{
+			Context:            context.Background(),
+			Logger:             sblog.NewNOPFactory().Logger(),
+			SalamanderPassword: "obfs-password",
+			TLSConfig:          testServerTLS{cfg: &tls.Config{Certificates: certSrv.TLS.Certificates, NextProtos: []string{"h3"}}},
+			Handler:            quicLoopbackHandler{reply: "hy2-ok", wantTCP: M.ParseSocksaddr("192.0.2.11:443")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.UpdateUsers([]string{"u"}, []string{"hy2-secret"})
+		pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pc.Close()
+		if err := svc.Start(pc); err != nil {
+			t.Fatal(err)
+		}
+		defer svc.Close()
+		port := pc.LocalAddr().(*net.UDPAddr).Port
+		data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"hysteria2","server":"127.0.0.1","port":%d,"password":"hy2-secret","obfs":"salamander","obfs-password":"obfs-password","udp":true}]}`, port))
+		entries, cleanup, err := parseSelectionWithCleanup(data, &probeRoute{Tunnel: tunnel.Tunnel}, certSrv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		conn, err := proxydialer.New(entries["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.11:443")
+		if err != nil {
+			t.Fatalf("hysteria2 TCP failed: %v", err)
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("hi")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 6)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "hy2-ok" {
+			t.Fatalf("unexpected Hysteria2 TCP reply: %q err=%v", buf, err)
+		}
+		uc, err := entries["GLOBAL"].ListenPacketContext(ctx, &C.Metadata{
+			NetWork: C.UDP,
+			DstIP:   netip.MustParseAddr("192.0.2.11"),
+			DstPort: 5353,
+		})
+		if err != nil {
+			t.Fatalf("hysteria2 UDP failed: %v", err)
+		}
+		defer uc.Close()
+		_ = uc.SetDeadline(time.Now().Add(4 * time.Second))
+		dst := net.UDPAddrFromAddrPort(netip.MustParseAddrPort("192.0.2.11:5353"))
+		if _, err := uc.WriteTo([]byte("echo"), dst); err != nil {
+			t.Fatal(err)
+		}
+		ubuf := make([]byte, 64)
+		n, _, err := uc.ReadFrom(ubuf)
+		if err != nil || string(ubuf[:n]) != "echo" {
+			t.Fatalf("unexpected Hysteria2 UDP reply: %q err=%v", ubuf[:n], err)
+		}
+	})
+
+	t.Run("tuic-tcp", func(t *testing.T) {
+		const id = "12345678-1234-4234-9234-123456789012"
+		parsedID, err := uuid.FromString(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		certSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		certSrv.StartTLS()
+		defer certSrv.Close()
+		svc, err := tuic.NewService[string](tuic.ServiceOptions{
+			Context:           context.Background(),
+			Logger:            sblog.NewNOPFactory().Logger(),
+			CongestionControl: "bbr",
+			TLSConfig:         testServerTLS{cfg: &tls.Config{Certificates: certSrv.TLS.Certificates, NextProtos: []string{"h3"}}},
+			Handler:           quicLoopbackHandler{reply: "tuic-ok", wantTCP: M.ParseSocksaddr("192.0.2.12:443")},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc.UpdateUsers([]string{"u"}, [][16]byte{parsedID}, []string{"tuic-secret"})
+		pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer pc.Close()
+		if err := svc.Start(pc); err != nil {
+			t.Fatal(err)
+		}
+		defer svc.Close()
+		port := pc.LocalAddr().(*net.UDPAddr).Port
+		data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"tuic","server":"127.0.0.1","port":%d,"uuid":"%s","password":"tuic-secret","congestion-controller":"bbr","alpn":["h3"],"udp":true}]}`, port, id))
+		entries, cleanup, err := parseSelectionWithCleanup(data, &probeRoute{Tunnel: tunnel.Tunnel}, certSrv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		conn, err := proxydialer.New(entries["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.12:443")
+		if err != nil {
+			t.Fatalf("tuic TCP failed: %v", err)
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("hi")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 7)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "tuic-ok" {
+			t.Fatalf("unexpected TUIC TCP reply: %q err=%v", buf, err)
+		}
+	})
+
+	t.Run("vless-reality-utls", func(t *testing.T) {
+		const id = "12345678-1234-4234-9234-123456789012"
+		rawID, _ := hex.DecodeString(strings.ReplaceAll(id, "-", ""))
+		priv, err := ecdh.X25519().GenerateKey(rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		privB64 := base64.RawURLEncoding.EncodeToString(priv.Bytes())
+		pubB64 := base64.RawURLEncoding.EncodeToString(priv.PublicKey().Bytes())
+		target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		defer target.Close()
+		targetAddr := target.Listener.Addr().(*net.TCPAddr)
+		serverCfg, err := sbtls.NewRealityServer(context.Background(), sblog.NewNOPFactory().Logger(), sbopt.InboundTLSOptions{
+			Enabled:    true,
+			ServerName: "reality.example",
+			Reality: &sbopt.InboundRealityOptions{
+				Enabled:    true,
+				PrivateKey: privB64,
+				ShortID:    badoption.Listable[string]{"01ab"},
+				Handshake: sbopt.InboundRealityHandshakeOptions{
+					ServerOptions: sbopt.ServerOptions{Server: "127.0.0.1", ServerPort: uint16(targetAddr.Port)},
+				},
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			for {
+				c, e := l.Accept()
+				if e != nil {
+					return
+				}
+				go func() {
+					defer c.Close()
+					_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+					tc, e := aTLS.ServerHandshake(context.Background(), c, serverCfg)
+					if e != nil {
+						return
+					}
+					defer tc.Close()
+					hdr := make([]byte, 1+16+1+1+2+1+4)
+					if _, e = io.ReadFull(tc, hdr); e != nil {
+						return
+					}
+					if hdr[0] == 0 && bytes.Equal(hdr[1:17], rawID) && hdr[17] == 0 && hdr[18] == 1 && binary.BigEndian.Uint16(hdr[19:21]) == 80 && hdr[21] == 1 && bytes.Equal(hdr[22:26], []byte{192, 0, 2, 13}) {
+						_, _ = tc.Write([]byte{0, 0})
+						_, _ = io.WriteString(tc, "reality-ok")
+						_, _ = io.Copy(io.Discard, tc)
+					}
+				}()
+			}
+		}()
+		data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vless","server":"127.0.0.1","port":%d,"uuid":"%s","tls":true,"sni":"reality.example","client-fingerprint":"chrome","reality-opts":{"public-key":"%s","short-id":"01ab"}}]}`, l.Addr().(*net.TCPAddr).Port, id, pubB64))
+		entries, cleanup, err := parseSelectionWithCleanup(data, &probeRoute{Tunnel: tunnel.Tunnel}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer cleanup()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		conn, err := proxydialer.New(entries["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.13:80")
+		if err != nil {
+			t.Fatalf("vless+reality failed: %v", err)
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("hi")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 10)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "reality-ok" {
+			t.Fatalf("unexpected REALITY reply: %q err=%v", buf, err)
 		}
 	})
 }
