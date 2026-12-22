@@ -57,7 +57,11 @@ type selection struct {
 // Only accept a bounded chain. Never run arbitrary listeners, scripts,
 // external controllers, providers or rules from imported content.
 func prepare(data []byte) (map[string]C.Proxy, error) {
-	return parseSelection(data, tunnel.Tunnel)
+	proxies, cleanup, err := parseSelectionWithCleanup(data, tunnel.Tunnel, nil)
+	if err == nil {
+		cleanup()
+	}
+	return proxies, err
 }
 
 // Probing must not replace the active tunnel or install a global route.
@@ -70,10 +74,11 @@ func (r *probeRoute) Proxies() map[string]C.Proxy { return r.entries }
 
 func checkPath(data []byte, url string, roots *tls.Config) (int, error) {
 	route := &probeRoute{Tunnel: tunnel.Tunnel}
-	entries, err := parseSelection(data, route)
+	entries, cleanup, err := parseSelectionWithCleanup(data, route, nil)
 	if err != nil {
 		return 0, invalid
 	}
+	defer cleanup()
 	route.entries = entries
 	transport := &http.Transport{
 		DialContext:     proxydialer.New(entries["GLOBAL"], false).DialContext,
@@ -96,7 +101,13 @@ func checkPath(data []byte, url string, roots *tls.Config) (int, error) {
 }
 
 func parseSelection(data []byte, route C.Tunnel) (map[string]C.Proxy, error) {
-	return parseSelectionWithPool(data, route, nil)
+	proxies, _, err := parseSelectionWithCleanup(data, route, nil)
+	return proxies, err
+}
+
+func parseSelectionWithPool(data []byte, route C.Tunnel, roots *x509.CertPool) (map[string]C.Proxy, error) {
+	proxies, _, err := parseSelectionWithCleanup(data, route, roots)
+	return proxies, err
 }
 
 func parseApplePort(raw any) (uint16, bool) {
@@ -115,13 +126,14 @@ func parseApplePort(raw any) (uint16, bool) {
 	return uint16(port), true
 }
 
-func parseSelectionWithPool(data []byte, route C.Tunnel, roots *x509.CertPool) (map[string]C.Proxy, error) {
+func parseSelectionWithCleanup(data []byte, route C.Tunnel, roots *x509.CertPool) (map[string]C.Proxy, func(), error) {
+	noop := func() {}
 	var cfg selection
 	if len(data) > 512*1024 || json.Unmarshal(data, &cfg) != nil || len(cfg.Proxies) == 0 || len(cfg.Proxies) > 256 || cfg.Selected == "" {
-		return nil, invalid
+		return nil, noop, invalid
 	}
 	if cfg.Engine != "" && cfg.Engine != "mihomo" && cfg.Engine != "sing-box" {
-		return nil, invalid
+		return nil, noop, invalid
 	}
 	proxies := make(map[string]C.Proxy)
 	raw := make(map[string]map[string]any, len(cfg.Proxies))
@@ -129,36 +141,36 @@ func parseSelectionWithPool(data []byte, route C.Tunnel, roots *x509.CertPool) (
 	for _, p := range cfg.Proxies {
 		name, _ := p["name"].(string)
 		if strings.TrimSpace(name) == "" || raw[name] != nil {
-			return nil, invalid
+			return nil, noop, invalid
 		}
 		switch strings.ToUpper(name) {
 		case "DIRECT", "REJECT", "GLOBAL", "PASS", "COMPATIBLE":
-			return nil, invalid
+			return nil, noop, invalid
 		}
 		server, _ := p["server"].(string)
 		if _, ok := parseApplePort(p["port"]); !ok || strings.TrimSpace(server) == "" || strings.ContainsAny(server, "\r\n\x00") {
-			return nil, invalid
+			return nil, noop, invalid
 		}
 		switch p["type"] {
 		case "http", "socks5", "ss", "ssr", "vmess", "vless", "trojan", "tuic", "hysteria", "hysteria2":
 		default:
-			return nil, invalid
+			return nil, noop, invalid
 		}
 		if val, ok := p["dialer-proxy"]; ok {
 			target, ok := val.(string)
 			if !ok || target == "" {
-				return nil, invalid
+				return nil, noop, invalid
 			}
 			next[name] = target
 		}
 		if !safeFields(p) {
-			return nil, invalid
+			return nil, noop, invalid
 		}
 		raw[name] = p
 		if cfg.Engine != "sing-box" {
 			proxy, err := adapter.ParseProxy(p, adapter.WithTunnelForAPI(route))
 			if err != nil || proxy.Name() != name {
-				return nil, invalid
+				return nil, noop, invalid
 			}
 			proxies[name] = proxy
 		}
@@ -166,22 +178,23 @@ func parseSelectionWithPool(data []byte, route C.Tunnel, roots *x509.CertPool) (
 	for start := range raw {
 		for name, depth := start, 0; name != ""; name, depth = next[name], depth+1 {
 			if depth >= 8 || raw[name] == nil {
-				return nil, invalid
+				return nil, noop, invalid
 			}
 		}
 	}
 	if raw[cfg.Selected] == nil {
-		return nil, invalid
+		return nil, noop, invalid
 	}
+	cleanup := noop
 	if cfg.Engine == "sing-box" {
 		var err error
-		proxies, err = buildAppleSingProxies(raw, next, roots)
+		proxies, cleanup, err = buildAppleSingProxies(raw, next, roots)
 		if err != nil {
-			return nil, invalid
+			return nil, noop, invalid
 		}
 	}
 	proxies["GLOBAL"] = proxies[cfg.Selected]
-	return proxies, nil
+	return proxies, cleanup, nil
 }
 
 func safeFields(v any) bool {
@@ -215,6 +228,7 @@ type appleDevice struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	network tun.Stack
+	cleanup func()
 }
 
 func (d *appleDevice) Read([]byte) (int, error)                     { return 0, io.ErrClosedPipe }
@@ -231,17 +245,21 @@ func (d *appleDevice) Close() error {
 	}
 	d.ep.Close()
 	statistic.DefaultManager.Range(func(t statistic.Tracker) bool { _ = t.Close(); return true })
+	if d.cleanup != nil {
+		d.cleanup()
+		d.cleanup = nil
+	}
 	return nil
 }
 
 func openFlow(data []byte) (*appleDevice, error) {
-	proxies, err := prepare(data)
+	proxies, cleanup, err := parseSelectionWithCleanup(data, tunnel.Tunnel, nil)
 	if err != nil {
 		return nil, err
 	}
 	debug.SetMemoryLimit(28 << 20)
 	ctx, cancel := context.WithCancel(context.Background())
-	d := &appleDevice{ctx: ctx, cancel: cancel, ep: channel.New(96, 1280, "")}
+	d := &appleDevice{ctx: ctx, cancel: cancel, ep: channel.New(96, 1280, ""), cleanup: cleanup}
 	h, err := sing.NewListenerHandler(sing.ListenerConfig{Tunnel: tunnel.Tunnel, Type: C.TUN})
 	if err != nil {
 		cancel()

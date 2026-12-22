@@ -379,9 +379,8 @@ func TestEngineGuard(t *testing.T) {
 		strings.Replace(route, "sing-box", "unknown", 1),
 		strings.Replace(route, `"sing-box"`, "123", 1),
 		strings.Replace(route, "127.0.0.1", "example.org", 1),
-		strings.Replace(route, "http", "hysteria2", 1),
-		strings.Replace(route, "http", "tuic", 1),
 		strings.Replace(route, "http", "ssr", 1),
+		strings.Replace(route, "http", "hysteria", 1),
 		strings.Replace(route, `"port"`, `"skip-cert-verify":true,"port"`, 1),
 		strings.Replace(route, `"port"`, `"allow-insecure":true,"port"`, 1),
 		strings.Replace(route, `"port"`, `"dialer-proxy":"a","port"`, 1),
@@ -389,12 +388,22 @@ func TestEngineGuard(t *testing.T) {
 		strings.Replace(route, `"port"`, `"headers":{},"port"`, 1),
 		strings.Replace(route, `"port"`, `"sni":"example.org","port"`, 1),
 		strings.Replace(route, `"port"`, `"client-fingerprint":"chrome","port"`, 1),
+		strings.Replace(route, `"port"`, `"tls":true,"client-fingerprint":"bogus","port"`, 1),
 		strings.Replace(route, `"port"`, `"reality-opts":{"public-key":"abc"},"port"`, 1),
 		strings.Replace(route, `"port"`, `"fingerprint":"deadbeef","port"`, 1),
 		strings.Replace(route, `"port"`, `"password":"secret","port"`, 1),
 		strings.Replace(route, `"http"`, `"socks5","tls":true`, 1),
 		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"ss","server":"127.0.0.1","port":8388,"cipher":"aes-128-gcm","password":"pw","plugin":"obfs-local"}]}`,
 		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"trojan","server":"127.0.0.1","port":443,"password":"pw","tls":false}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"hysteria2","server":"127.0.0.1","port":443,"password":"pw","tls":false}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"hysteria2","server":"127.0.0.1","port":443,"password":"pw","obfs":"salamander"}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"hysteria2","server":"127.0.0.1","port":443,"password":"pw","obfs":"gecko","obfs-password":"x"}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"hysteria2","server":"127.0.0.1","port":443,"password":"pw","obfs-password":"x"}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"tuic","server":"127.0.0.1","port":443,"uuid":"` + id + `","tls":false}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"tuic","server":"127.0.0.1","port":443,"uuid":"` + id + `","congestion-controller":"invalid"}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"tuic","server":"127.0.0.1","port":443,"uuid":"` + id + `","udp-relay-mode":"invalid"}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","reality-opts":{"short-id":"01"}}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","reality-opts":{"public-key":"abc","extra":"no"}}]}`,
 		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","flow":"xtls-rprx-vision"}]}`,
 		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","tls":true,"network":"xhttp"}]}`,
 		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"vmess","server":"127.0.0.1","port":443,"uuid":"` + id + `","cipher":"bogus"}]}`,
@@ -423,14 +432,18 @@ func TestEngineGuard(t *testing.T) {
 func TestSingBoxProtocolPreflight(t *testing.T) {
 	const id = "12345678-1234-4234-9234-123456789012"
 	key16 := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef"))
+	realityPub := base64.RawURLEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))
 	cases := map[string]string{
-		"https":             `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"http","server":"127.0.0.1","port":443,"tls":true,"sni":"proxy.example","alpn":["http/1.1"]}]}`,
+		"https":             `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"http","server":"127.0.0.1","port":443,"tls":true,"sni":"proxy.example","alpn":["http/1.1"],"client-fingerprint":"chrome"}]}`,
 		"ss-aead":           `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"ss","server":"127.0.0.1","port":8388,"cipher":"aes-128-gcm","password":"secret","udp":true}]}`,
 		"ss-2022":           `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"ss","server":"127.0.0.1","port":8388,"cipher":"2022-blake3-aes-128-gcm","password":"` + key16 + `","udp":true}]}`,
 		"trojan-ws":         `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"trojan","server":"127.0.0.1","port":443,"password":"pw","tls":true,"sni":"t.example","network":"ws","ws-opts":{"path":"/ws","headers":{"Host":"t.example"}},"udp":true}]}`,
 		"vmess-grpc":        `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vmess","server":"127.0.0.1","port":443,"uuid":"` + id + `","alterId":0,"cipher":"auto","tls":true,"sni":"v.example","network":"grpc","grpc-opts":{"grpc-service-name":"svc"},"packet-encoding":"xudp","udp":true}]}`,
 		"vless-vision":      `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","flow":"xtls-rprx-vision","tls":true,"sni":"vl.example","udp":true}]}`,
+		"vless-reality":     `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","flow":"xtls-rprx-vision","tls":true,"sni":"www.example.com","client-fingerprint":"chrome","reality-opts":{"public-key":"` + realityPub + `","short-id":"01ab"},"udp":true}]}`,
 		"vless-httpupgrade": `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","tls":true,"network":"httpupgrade","ws-opts":{"path":"/up","headers":{"Host":"vl.example"}}}]}`,
+		"hysteria2":         `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"hysteria2","server":"127.0.0.1","port":443,"password":"pw","sni":"hy.example","obfs":"salamander","obfs-password":"obfs","udp":true}]}`,
+		"tuic":              `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"tuic","server":"127.0.0.1","port":443,"uuid":"` + id + `","password":"pw","sni":"tuic.example","congestion-controller":"bbr","udp-relay-mode":"native","alpn":["h3"],"reduce-rtt":true,"udp":true}]}`,
 	}
 	for name, cfg := range cases {
 		t.Run(name, func(t *testing.T) {

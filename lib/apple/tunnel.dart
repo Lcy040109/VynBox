@@ -105,6 +105,8 @@ class AppleTunnel {
     'trojan',
     'vmess',
     'vless',
+    'hysteria2',
+    'tuic',
   };
 
   static const _singCommonKeys = {
@@ -119,7 +121,15 @@ class AppleTunnel {
 
   static const _singAllowedKeys = {
     'socks5': {'username', 'password', 'tls'},
-    'http': {'username', 'password', 'tls', 'sni', 'servername', 'alpn'},
+    'http': {
+      'username',
+      'password',
+      'tls',
+      'sni',
+      'servername',
+      'alpn',
+      'client-fingerprint',
+    },
     'ss': {'cipher', 'password'},
     'trojan': {
       'password',
@@ -127,6 +137,8 @@ class AppleTunnel {
       'sni',
       'servername',
       'alpn',
+      'client-fingerprint',
+      'reality-opts',
       'network',
       'ws-opts',
       'grpc-opts',
@@ -139,6 +151,8 @@ class AppleTunnel {
       'sni',
       'servername',
       'alpn',
+      'client-fingerprint',
+      'reality-opts',
       'network',
       'ws-opts',
       'grpc-opts',
@@ -151,11 +165,48 @@ class AppleTunnel {
       'sni',
       'servername',
       'alpn',
+      'client-fingerprint',
+      'reality-opts',
       'network',
       'ws-opts',
       'grpc-opts',
       'packet-encoding',
     },
+    'hysteria2': {
+      'password',
+      'tls',
+      'sni',
+      'servername',
+      'alpn',
+      'client-fingerprint',
+      'obfs',
+      'obfs-password',
+    },
+    'tuic': {
+      'uuid',
+      'password',
+      'tls',
+      'sni',
+      'servername',
+      'alpn',
+      'client-fingerprint',
+      'congestion-controller',
+      'udp-relay-mode',
+      'reduce-rtt',
+    },
+  };
+
+  static const _singFingerprints = {
+    'chrome',
+    'firefox',
+    'edge',
+    'safari',
+    '360',
+    'qq',
+    'ios',
+    'android',
+    'random',
+    'randomized',
   };
 
   static bool _validSingServer(String server, {required bool chained}) {
@@ -230,7 +281,7 @@ class AppleTunnel {
     final type = node['type'];
     if (type is! String || !_singTypes.contains(type)) {
       throw FormatException(
-        'sing-box 暂不支持 ${type ?? '未知'} 协议（当前支持 HTTP/HTTPS、SOCKS5、SS、Trojan、VMess、VLESS），请更换节点或切回 Mihomo。',
+        'sing-box 暂不支持 ${type ?? '未知'} 协议（当前支持 HTTP/HTTPS、SOCKS5、SS、Trojan、VMess、VLESS、Hysteria2、TUIC），请更换节点或切回 Mihomo。',
       );
     }
     final allowed = _singAllowedKeys[type]!;
@@ -273,16 +324,21 @@ class AppleTunnel {
     if (type == 'socks5' && node['tls'] == true) {
       throw const FormatException('sing-box 暂不支持 SOCKS5 TLS，请切回 Mihomo。');
     }
-    if (type == 'trojan' && node.containsKey('tls') && node['tls'] != true) {
-      throw const FormatException('Trojan 必须启用 TLS。');
+    if ((type == 'trojan' || type == 'hysteria2' || type == 'tuic') &&
+        node.containsKey('tls') &&
+        node['tls'] != true) {
+      throw FormatException('$type 必须启用 TLS。');
     }
     if (type == 'vless') {
       final flow = node['flow'];
       if (flow != null && flow != '' && flow != 'xtls-rprx-vision') {
         throw const FormatException('sing-box 仅支持 xtls-rprx-vision 或空 flow。');
       }
-      if (flow is String && flow.isNotEmpty && node['tls'] != true) {
-        throw const FormatException('VLESS flow 需要启用 TLS。');
+      if (flow is String &&
+          flow.isNotEmpty &&
+          node['tls'] != true &&
+          !node.containsKey('reality-opts')) {
+        throw const FormatException('VLESS flow 需要启用 TLS 或 REALITY。');
       }
     }
     final pe = node['packet-encoding'];
@@ -346,12 +402,99 @@ class AppleTunnel {
         throw const FormatException('VMess alterId 参数无效。');
       }
     }
-    final tlsOn = type == 'trojan' || node['tls'] == true;
+    if (type == 'hysteria2') {
+      final pass = node['password'];
+      if (pass is! String || pass.isEmpty) {
+        throw const FormatException('Hysteria2 节点缺少 password。');
+      }
+      final obfs = node['obfs'];
+      final obfsPass = node['obfs-password'];
+      if (obfs != null && obfs is! String) {
+        throw const FormatException('Hysteria2 obfs 参数无效。');
+      }
+      if (obfsPass != null && obfsPass is! String) {
+        throw const FormatException('Hysteria2 obfs-password 参数无效。');
+      }
+      final obfsType = (obfs as String?)?.trim().toLowerCase() ?? '';
+      if (obfsType.isNotEmpty) {
+        if (obfsType != 'salamander' ||
+            obfsPass == null ||
+            (obfsPass as String).isEmpty) {
+          throw const FormatException(
+            'sing-box 仅支持 salamander 混淆且需提供 obfs-password。',
+          );
+        }
+      } else if (node.containsKey('obfs-password')) {
+        throw const FormatException('未指定 obfs 类型时不能设置 obfs-password。');
+      }
+    }
+    if (type == 'tuic') {
+      final uuid = node['uuid'];
+      if (uuid is! String || uuid.trim().isEmpty) {
+        throw const FormatException('TUIC 节点缺少有效 UUID。');
+      }
+      if (node.containsKey('password') && node['password'] is! String) {
+        throw const FormatException('TUIC password 参数无效。');
+      }
+      final cc = node['congestion-controller'];
+      if (cc != null &&
+          (cc is! String ||
+              !const {'', 'cubic', 'new_reno', 'bbr'}
+                  .contains(cc.trim().toLowerCase()))) {
+        throw const FormatException('不支持的 TUIC 拥塞控制参数。');
+      }
+      final relay = node['udp-relay-mode'];
+      if (relay != null &&
+          (relay is! String ||
+              !const {'', 'native', 'quic'}
+                  .contains(relay.trim().toLowerCase()))) {
+        throw const FormatException('不支持的 TUIC udp-relay-mode 参数。');
+      }
+      if (node.containsKey('reduce-rtt') && node['reduce-rtt'] is! bool) {
+        throw const FormatException('TUIC reduce-rtt 参数无效。');
+      }
+    }
+    final hasReality = node.containsKey('reality-opts');
+    if (hasReality) {
+      final rm = node['reality-opts'];
+      if (rm is! Map) {
+        throw const FormatException('reality-opts 参数无效。');
+      }
+      for (final entry in rm.entries) {
+        if (entry.key != 'public-key' && entry.key != 'short-id') {
+          throw const FormatException('reality-opts 包含不支持的参数。');
+        }
+        if (entry.value is! String) {
+          throw const FormatException('reality-opts 参数值必须为字符串。');
+        }
+      }
+      final pub = (rm['public-key'] as String?)?.trim() ?? '';
+      if (pub.isEmpty) {
+        throw const FormatException('REALITY 缺少 public-key。');
+      }
+    }
+    final fp = node['client-fingerprint'];
+    if (fp != null) {
+      if (fp is! String) {
+        throw const FormatException('client-fingerprint 参数无效。');
+      }
+      final normalized = fp.trim().toLowerCase();
+      if (normalized.isNotEmpty && !_singFingerprints.contains(normalized)) {
+        throw FormatException('sing-box 暂不支持 uTLS 指纹 "$fp"。');
+      }
+    }
+    final tlsOn = type == 'trojan' ||
+        type == 'hysteria2' ||
+        type == 'tuic' ||
+        node['tls'] == true ||
+        hasReality;
     if (!tlsOn &&
         (node.containsKey('sni') ||
             node.containsKey('servername') ||
-            node.containsKey('alpn'))) {
-      throw const FormatException('未启用 TLS 时不能设置 SNI 或 ALPN。');
+            node.containsKey('alpn') ||
+            node.containsKey('client-fingerprint') ||
+            hasReality)) {
+      throw const FormatException('未启用 TLS 时不能设置 SNI、ALPN、uTLS 或 REALITY。');
     }
     if ((type == 'trojan' || type == 'vmess' || type == 'vless') &&
         !_validSingTransport(node)) {

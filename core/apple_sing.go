@@ -15,9 +15,11 @@ import (
 	"github.com/sagernet/sing-box/log"
 	"github.com/sagernet/sing-box/option"
 	h "github.com/sagernet/sing-box/protocol/http"
+	"github.com/sagernet/sing-box/protocol/hysteria2"
 	"github.com/sagernet/sing-box/protocol/shadowsocks"
 	"github.com/sagernet/sing-box/protocol/socks"
 	"github.com/sagernet/sing-box/protocol/trojan"
+	"github.com/sagernet/sing-box/protocol/tuic"
 	"github.com/sagernet/sing-box/protocol/vless"
 	"github.com/sagernet/sing-box/protocol/vmess"
 	"github.com/sagernet/sing/common/json/badoption"
@@ -80,12 +82,14 @@ func (s appleCertStore) Start(SB.StartStage, *SB.Scope) error       { return nil
 func (s appleCertStore) Pool() *x509.CertPool                       { return s.pool }
 func (s appleCertStore) ExclusiveAnchors() bool                     { return false }
 
-func buildAppleSingProxies(raw map[string]map[string]any, next map[string]string, roots *x509.CertPool) (map[string]C.Proxy, error) {
+func buildAppleSingProxies(raw map[string]map[string]any, next map[string]string, roots *x509.CertPool) (map[string]C.Proxy, func(), error) {
 	mgr := &appleOutboundManager{items: make(map[string]SB.Outbound, len(raw))}
+	logger := log.NewNOPFactory().Logger()
 	ctx := service.ContextWith[SB.OutboundManager](context.Background(), mgr)
 	if roots != nil {
 		ctx = service.ContextWith[SB.CertificateStore](ctx, appleCertStore{pool: roots})
 	}
+	scope := SB.NewScope(ctx, logger)
 	proxies := make(map[string]C.Proxy, len(raw)+1)
 	var build func(name string) error
 	build = func(name string) error {
@@ -107,6 +111,11 @@ func buildAppleSingProxies(raw map[string]map[string]any, next map[string]string
 		if err != nil || proxy.Name() != name {
 			return invalid
 		}
+		if lc, ok := client.(SB.Lifecycle); ok {
+			if err := lc.Start(SB.StartStateInitialize, scope); err != nil {
+				return invalid
+			}
+		}
 		mgr.items[name] = client
 		mgr.order = append(mgr.order, client)
 		proxies[name] = proxy
@@ -114,10 +123,11 @@ func buildAppleSingProxies(raw map[string]map[string]any, next map[string]string
 	}
 	for name := range raw {
 		if err := build(name); err != nil {
-			return nil, invalid
+			_ = scope.Close()
+			return nil, func() {}, invalid
 		}
 	}
-	return proxies, nil
+	return proxies, func() { _ = scope.Close() }, nil
 }
 
 func validSingServer(server string, chained bool) bool {
@@ -183,24 +193,40 @@ func singHTTPHeaders(m map[string]string) badoption.HTTPHeader {
 	return out
 }
 
-func parseSingTLS(p map[string]any, forceEnabled bool) (*option.OutboundTLSOptions, error) {
-	enabled := forceEnabled || p["tls"] == true
+func validSingFingerprint(fp string) bool {
+	switch fp {
+	case "chrome", "firefox", "edge", "safari", "360", "qq", "ios", "android", "random", "randomized":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseSingTLS(p map[string]any, forceEnabled, allowReality bool) (*option.OutboundTLSOptions, error) {
+	realityRaw, hasReality := p["reality-opts"]
+	enabled := forceEnabled || p["tls"] == true || hasReality
 	if v, ok := p["tls"]; ok {
 		if _, isBool := v.(bool); !isBool {
 			return nil, invalid
 		}
 	}
+	fp, hasFP := p["client-fingerprint"].(string)
+	if hasFP {
+		fp = strings.TrimSpace(strings.ToLower(fp))
+	}
 	if !enabled {
-		if _, has := p["sni"]; has {
-			return nil, invalid
-		}
-		if _, has := p["servername"]; has {
-			return nil, invalid
-		}
-		if _, has := p["alpn"]; has {
-			return nil, invalid
+		for _, k := range []string{"sni", "servername", "alpn", "client-fingerprint", "reality-opts"} {
+			if _, has := p[k]; has {
+				return nil, invalid
+			}
 		}
 		return nil, nil
+	}
+	if hasReality && !allowReality {
+		return nil, invalid
+	}
+	if hasFP && fp != "" && !validSingFingerprint(fp) {
+		return nil, invalid
 	}
 	sni, _ := p["sni"].(string)
 	if sni == "" {
@@ -220,6 +246,34 @@ func parseSingTLS(p map[string]any, forceEnabled bool) (*option.OutboundTLSOptio
 	}
 	if len(alpn) > 0 {
 		opts.ALPN = badoption.Listable[string](alpn)
+	}
+	if hasReality {
+		rm, ok := realityRaw.(map[string]any)
+		if !ok {
+			return nil, invalid
+		}
+		for k := range rm {
+			if k != "public-key" && k != "short-id" {
+				return nil, invalid
+			}
+		}
+		pubKey, _ := rm["public-key"].(string)
+		pubKey = strings.TrimSpace(pubKey)
+		if pubKey == "" {
+			return nil, invalid
+		}
+		shortID, _ := rm["short-id"].(string)
+		if fp == "" {
+			fp = "chrome"
+		}
+		opts.UTLS = &option.OutboundUTLSOptions{Enabled: true, Fingerprint: fp}
+		opts.Reality = &option.OutboundRealityOptions{
+			Enabled:   true,
+			PublicKey: pubKey,
+			ShortID:   strings.TrimSpace(shortID),
+		}
+	} else if fp != "" {
+		opts.UTLS = &option.OutboundUTLSOptions{Enabled: true, Fingerprint: fp}
 	}
 	return opts, nil
 }
@@ -377,11 +431,11 @@ func checkSingKeys(p map[string]any, allowed map[string]bool) bool {
 			return false
 		}
 		switch key {
-		case "username", "password", "cipher", "uuid", "flow", "sni", "servername", "network", "packet-encoding":
+		case "username", "password", "cipher", "uuid", "flow", "sni", "servername", "network", "packet-encoding", "client-fingerprint", "obfs", "obfs-password", "congestion-controller", "udp-relay-mode":
 			if _, ok := value.(string); !ok {
 				return false
 			}
-		case "tls":
+		case "tls", "reduce-rtt":
 			if _, ok := value.(bool); !ok {
 				return false
 			}
@@ -394,7 +448,7 @@ func checkSingKeys(p map[string]any, allowed map[string]bool) bool {
 			if !ok || n < 0 || n > 65535 || n != float64(int(n)) {
 				return false
 			}
-		case "ws-opts", "grpc-opts":
+		case "ws-opts", "grpc-opts", "reality-opts":
 			if _, ok := value.(map[string]any); !ok {
 				return false
 			}
@@ -438,7 +492,7 @@ func appleSingProxy(ctx context.Context, p map[string]any, name, server string, 
 			Version:       "5",
 		})
 	case "http":
-		if !checkSingKeys(p, map[string]bool{"username": true, "password": true, "tls": true, "sni": true, "servername": true, "alpn": true}) {
+		if !checkSingKeys(p, map[string]bool{"username": true, "password": true, "tls": true, "sni": true, "servername": true, "alpn": true, "client-fingerprint": true}) {
 			return nil, nil, invalid
 		}
 		user, _ := p["username"].(string)
@@ -446,7 +500,7 @@ func appleSingProxy(ctx context.Context, p map[string]any, name, server string, 
 		if user == "" && pass != "" {
 			return nil, nil, invalid
 		}
-		tlsOpts, tlsErr := parseSingTLS(p, false)
+		tlsOpts, tlsErr := parseSingTLS(p, false, false)
 		if tlsErr != nil {
 			return nil, nil, invalid
 		}
@@ -476,7 +530,7 @@ func appleSingProxy(ctx context.Context, p map[string]any, name, server string, 
 			Password:      pass,
 		})
 	case "trojan":
-		if !checkSingKeys(p, map[string]bool{"password": true, "tls": true, "sni": true, "servername": true, "alpn": true, "network": true, "ws-opts": true, "grpc-opts": true}) {
+		if !checkSingKeys(p, map[string]bool{"password": true, "tls": true, "sni": true, "servername": true, "alpn": true, "client-fingerprint": true, "reality-opts": true, "network": true, "ws-opts": true, "grpc-opts": true}) {
 			return nil, nil, invalid
 		}
 		if v, exists := p["tls"]; exists && v != true {
@@ -486,7 +540,7 @@ func appleSingProxy(ctx context.Context, p map[string]any, name, server string, 
 		if pass == "" {
 			return nil, nil, invalid
 		}
-		tlsOpts, tlsErr := parseSingTLS(p, true)
+		tlsOpts, tlsErr := parseSingTLS(p, true, true)
 		if tlsErr != nil {
 			return nil, nil, invalid
 		}
@@ -504,7 +558,7 @@ func appleSingProxy(ctx context.Context, p map[string]any, name, server string, 
 			Transport:                   transport,
 		})
 	case "vmess":
-		if !checkSingKeys(p, map[string]bool{"uuid": true, "alterId": true, "cipher": true, "tls": true, "sni": true, "servername": true, "alpn": true, "network": true, "ws-opts": true, "grpc-opts": true, "packet-encoding": true}) {
+		if !checkSingKeys(p, map[string]bool{"uuid": true, "alterId": true, "cipher": true, "tls": true, "sni": true, "servername": true, "alpn": true, "client-fingerprint": true, "reality-opts": true, "network": true, "ws-opts": true, "grpc-opts": true, "packet-encoding": true}) {
 			return nil, nil, invalid
 		}
 		uuid, _ := p["uuid"].(string)
@@ -527,7 +581,7 @@ func appleSingProxy(ctx context.Context, p map[string]any, name, server string, 
 		if v, ok := p["alterId"].(float64); ok {
 			alterID = int(v)
 		}
-		tlsOpts, tlsErr := parseSingTLS(p, false)
+		tlsOpts, tlsErr := parseSingTLS(p, false, true)
 		if tlsErr != nil {
 			return nil, nil, invalid
 		}
@@ -548,7 +602,7 @@ func appleSingProxy(ctx context.Context, p map[string]any, name, server string, 
 			Transport:                   transport,
 		})
 	case "vless":
-		if !checkSingKeys(p, map[string]bool{"uuid": true, "flow": true, "tls": true, "sni": true, "servername": true, "alpn": true, "network": true, "ws-opts": true, "grpc-opts": true, "packet-encoding": true}) {
+		if !checkSingKeys(p, map[string]bool{"uuid": true, "flow": true, "tls": true, "sni": true, "servername": true, "alpn": true, "client-fingerprint": true, "reality-opts": true, "network": true, "ws-opts": true, "grpc-opts": true, "packet-encoding": true}) {
 			return nil, nil, invalid
 		}
 		uuid, _ := p["uuid"].(string)
@@ -559,7 +613,7 @@ func appleSingProxy(ctx context.Context, p map[string]any, name, server string, 
 		if flow != "" && flow != "xtls-rprx-vision" {
 			return nil, nil, invalid
 		}
-		tlsOpts, tlsErr := parseSingTLS(p, false)
+		tlsOpts, tlsErr := parseSingTLS(p, false, true)
 		if tlsErr != nil {
 			return nil, nil, invalid
 		}
@@ -589,6 +643,90 @@ func appleSingProxy(ctx context.Context, p map[string]any, name, server string, 
 			PacketEncoding:              packetEncPtr,
 			OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{TLS: tlsOpts},
 			Transport:                   transport,
+		})
+	case "hysteria2":
+		if !checkSingKeys(p, map[string]bool{"password": true, "tls": true, "sni": true, "servername": true, "alpn": true, "client-fingerprint": true, "obfs": true, "obfs-password": true}) {
+			return nil, nil, invalid
+		}
+		if v, exists := p["tls"]; exists && v != true {
+			return nil, nil, invalid
+		}
+		pass, _ := p["password"].(string)
+		if pass == "" {
+			return nil, nil, invalid
+		}
+		tlsOpts, tlsErr := parseSingTLS(p, true, false)
+		if tlsErr != nil {
+			return nil, nil, invalid
+		}
+		var obfs *option.Hysteria2Obfs
+		if obfsType, ok := p["obfs"].(string); ok && strings.TrimSpace(obfsType) != "" {
+			obfsType = strings.ToLower(strings.TrimSpace(obfsType))
+			obfsPass, _ := p["obfs-password"].(string)
+			if obfsType != "salamander" || obfsPass == "" {
+				return nil, nil, invalid
+			}
+			obfs = &option.Hysteria2Obfs{Type: obfsType, Password: obfsPass}
+		} else if _, hasPass := p["obfs-password"]; hasPass {
+			return nil, nil, invalid
+		}
+		udpEnabled := p["udp"] == true
+		var nets option.NetworkList
+		if !udpEnabled {
+			nets = option.NetworkList("tcp")
+		}
+		base.Type = C.Hysteria2
+		base.UDP = udpEnabled
+		client, err = hysteria2.NewOutbound(ctx, nil, logger, name, option.Hysteria2OutboundOptions{
+			DialerOptions:               dialerOpts,
+			ServerOptions:               address,
+			Password:                    pass,
+			Obfs:                        obfs,
+			Network:                     nets,
+			OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{TLS: tlsOpts},
+		})
+	case "tuic":
+		if !checkSingKeys(p, map[string]bool{"uuid": true, "password": true, "tls": true, "sni": true, "servername": true, "alpn": true, "client-fingerprint": true, "congestion-controller": true, "udp-relay-mode": true, "reduce-rtt": true}) {
+			return nil, nil, invalid
+		}
+		if v, exists := p["tls"]; exists && v != true {
+			return nil, nil, invalid
+		}
+		uuid, _ := p["uuid"].(string)
+		if strings.TrimSpace(uuid) == "" {
+			return nil, nil, invalid
+		}
+		pass, _ := p["password"].(string)
+		cc, _ := p["congestion-controller"].(string)
+		cc = strings.ToLower(strings.TrimSpace(cc))
+		switch cc {
+		case "", "cubic", "new_reno", "bbr":
+		default:
+			return nil, nil, invalid
+		}
+		relayMode, _ := p["udp-relay-mode"].(string)
+		relayMode = strings.ToLower(strings.TrimSpace(relayMode))
+		switch relayMode {
+		case "", "native", "quic":
+		default:
+			return nil, nil, invalid
+		}
+		tlsOpts, tlsErr := parseSingTLS(p, true, false)
+		if tlsErr != nil {
+			return nil, nil, invalid
+		}
+		udpEnabled := p["udp"] == true
+		base.Type = C.Tuic
+		base.UDP = udpEnabled
+		client, err = tuic.NewOutbound(ctx, nil, logger, name, option.TUICOutboundOptions{
+			DialerOptions:               dialerOpts,
+			ServerOptions:               address,
+			UUID:                        strings.TrimSpace(uuid),
+			Password:                    pass,
+			CongestionControl:           cc,
+			UDPRelayMode:                relayMode,
+			ZeroRTTHandshake:            p["reduce-rtt"] == true,
+			OutboundTLSOptionsContainer: option.OutboundTLSOptionsContainer{TLS: tlsOpts},
 		})
 	default:
 		return nil, nil, invalid

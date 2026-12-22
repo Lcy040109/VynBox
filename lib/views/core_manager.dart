@@ -307,7 +307,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
           title: Text(cap.kind.displayName),
           subtitle: Text(
             cap.kind == CoreKind.singBox
-                ? '实验性出站 · HTTP/S、SOCKS5、SS、Trojan、VMess、VLESS · 支持前置链'
+                ? '实验性出站 · 全主流协议 / Hysteria2 / TUIC / REALITY / 前置链'
                 : '默认出站 · 支持全协议与前置节点',
           ),
           trailing: isActive ? const Text('已选择') : TextButton(

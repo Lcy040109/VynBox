@@ -27,7 +27,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         isDesktopDynamicSwitchSupported: false,
         activeCore: AppleTunnel.selected,
         platformRestrictionNote:
-            '断开 VPN 后可切换出站，下次连接生效。sing-box 实验版支持 HTTP/HTTPS、SOCKS5、Shadowsocks/2022、Trojan、VMess、VLESS（含 WS/gRPC/HTTPUpgrade 与最多 8 跳前置链）；直连首跳需使用 IP 地址，Hysteria2/TUIC/REALITY/uTLS 请切回 Mihomo。隧道与内置模块随应用更新。',
+            '断开 VPN 后可切换出站，下次连接生效。sing-box 实验版支持 HTTP/HTTPS、SOCKS5、Shadowsocks/2022、Trojan、VMess、VLESS、Hysteria2、TUIC（含 WS/gRPC/HTTPUpgrade、uTLS/REALITY 与最多 8 跳前置链）；直连首跳需使用 IP 地址，SSR/XHTTP 或证书固定请切回 Mihomo。隧道与内置模块随应用更新。',
       );
     }
     final existing = CoreManager.maybeInstance;

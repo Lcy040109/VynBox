@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run from the repository root on macOS with Xcode selected.
 set -euo pipefail
-tags=with_gvisor,no_easytier,no_tailscale,no_zerotier,no_fake_tcp,with_low_memory
+tags=with_gvisor,with_utls,no_easytier,no_tailscale,no_zerotier,no_fake_tcp,with_low_memory
 (
   cd core
   go test -mod=readonly -modfile=apple.mod -count=1 -tags "$tags" apple_flow.go apple_sing.go nodes_import.go apple_flow_test.go

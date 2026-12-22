@@ -71,7 +71,9 @@ void main() {
       '{"selected":"a","proxies":[{"name":"a","type":"ss","server":"192.0.2.1","port":8388,"cipher":"aes-128-gcm","password":"secret","udp":true}]}',
       '{"selected":"a","proxies":[{"name":"a","type":"trojan","server":"192.0.2.1","port":443,"password":"pw","tls":true,"sni":"t.example","network":"ws","ws-opts":{"path":"/ws","headers":{"Host":"t.example"}}}]}',
       '{"selected":"a","proxies":[{"name":"a","type":"vmess","server":"192.0.2.1","port":443,"uuid":"$id","alterId":0,"cipher":"auto","tls":true,"network":"grpc","grpc-opts":{"grpc-service-name":"svc"}}]}',
-      '{"selected":"a","proxies":[{"name":"a","type":"vless","server":"192.0.2.1","port":443,"uuid":"$id","flow":"xtls-rprx-vision","tls":true,"sni":"vl.example"}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"vless","server":"192.0.2.1","port":443,"uuid":"$id","flow":"xtls-rprx-vision","tls":true,"sni":"vl.example","client-fingerprint":"chrome","reality-opts":{"public-key":"pub","short-id":"01"}}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"hysteria2","server":"192.0.2.1","port":443,"password":"pw","sni":"hy.example","obfs":"salamander","obfs-password":"obfs","udp":true}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"tuic","server":"192.0.2.1","port":443,"uuid":"$id","password":"pw","sni":"tuic.example","congestion-controller":"bbr","udp-relay-mode":"native","alpn":["h3"],"reduce-rtt":true,"udp":true}]}',
       '{"selected":"exit","proxies":[{"name":"front","type":"socks5","server":"192.0.2.1","port":1080},{"name":"exit","type":"vless","server":"exit.example","port":443,"uuid":"$id","tls":true,"dialer-proxy":"front"}]}',
     ];
     for (final valid in validRoutes) {
@@ -86,13 +88,17 @@ void main() {
     await expectLater(tunnel.selectEngine(CoreKind.xray), throwsStateError);
     await tunnel.selectEngine(CoreKind.singBox);
     for (final bad in [
-      route.replaceFirst('socks5', 'hysteria2'),
-      route.replaceFirst('socks5', 'tuic'),
       route.replaceFirst('socks5', 'ssr'),
+      route.replaceFirst('socks5', 'hysteria'),
       route.replaceFirst('192.0.2.1', 'host.example'),
       route.replaceFirst('"port"', '"tls":true,"port"'),
       route.replaceFirst('"port"', '"skip-cert-verify":true,"port"'),
       route.replaceFirst('"port"', '"client-fingerprint":"chrome","port"'),
+      '{"selected":"a","proxies":[{"name":"a","type":"http","server":"192.0.2.1","port":443,"tls":true,"client-fingerprint":"bogus"}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"hysteria2","server":"192.0.2.1","port":443,"password":"pw","tls":false}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"hysteria2","server":"192.0.2.1","port":443,"password":"pw","obfs":"salamander"}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"tuic","server":"192.0.2.1","port":443,"uuid":"$id","congestion-controller":"bad"}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"vless","server":"192.0.2.1","port":443,"uuid":"$id","reality-opts":{"short-id":"01"}}]}',
       '{"selected":"a","proxies":[{"name":"a","type":"ss","server":"192.0.2.1","port":8388,"cipher":"aes-128-gcm","password":"pw","plugin":"obfs-local"}]}',
       '{"selected":"a","proxies":[{"name":"a","type":"vless","server":"192.0.2.1","port":443,"uuid":"$id","flow":"xtls-rprx-vision"}]}',
       '{"selected":"a","proxies":[{"name":"a","type":"trojan","server":"192.0.2.1","port":443,"password":"pw","tls":false}]}',
