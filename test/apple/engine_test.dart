@@ -55,13 +55,49 @@ void main() {
     },
   );
 
+  test('corrupted or unknown saved engine safely falls back to Mihomo', () async {
+    for (final value in ['corrupted', '', 'xray', 42, true]) {
+      SharedPreferences.setMockInitialValues({'apple.outbound.v1': value});
+      await AppleTunnel.restoreEngine();
+      expect(AppleTunnel.selected, CoreKind.mihomo);
+    }
+  });
+
+  test('sing-box accepts supported protocols and multi-hop domain chains', () async {
+    const id = '12345678-1234-4234-9234-123456789012';
+    await tunnel.selectEngine(CoreKind.singBox);
+    final validRoutes = [
+      '{"selected":"a","proxies":[{"name":"a","type":"http","server":"192.0.2.1","port":443,"tls":true,"sni":"proxy.example","alpn":["http/1.1"]}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"ss","server":"192.0.2.1","port":8388,"cipher":"aes-128-gcm","password":"secret","udp":true}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"trojan","server":"192.0.2.1","port":443,"password":"pw","tls":true,"sni":"t.example","network":"ws","ws-opts":{"path":"/ws","headers":{"Host":"t.example"}}}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"vmess","server":"192.0.2.1","port":443,"uuid":"$id","alterId":0,"cipher":"auto","tls":true,"network":"grpc","grpc-opts":{"grpc-service-name":"svc"}}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"vless","server":"192.0.2.1","port":443,"uuid":"$id","flow":"xtls-rprx-vision","tls":true,"sni":"vl.example"}]}',
+      '{"selected":"exit","proxies":[{"name":"front","type":"socks5","server":"192.0.2.1","port":1080},{"name":"exit","type":"vless","server":"exit.example","port":443,"uuid":"$id","tls":true,"dialer-proxy":"front"}]}',
+    ];
+    for (final valid in validRoutes) {
+      state = 'disconnected';
+      await tunnel.change(valid);
+      expect((jsonDecode(routes.last) as Map)['engine'], 'sing-box');
+    }
+  });
+
   test('unsupported outbound or route never starts another engine', () async {
+    const id = '12345678-1234-4234-9234-123456789012';
     await expectLater(tunnel.selectEngine(CoreKind.xray), throwsStateError);
     await tunnel.selectEngine(CoreKind.singBox);
     for (final bad in [
-      route.replaceFirst('socks5', 'vless'),
+      route.replaceFirst('socks5', 'hysteria2'),
+      route.replaceFirst('socks5', 'tuic'),
+      route.replaceFirst('socks5', 'ssr'),
       route.replaceFirst('192.0.2.1', 'host.example'),
       route.replaceFirst('"port"', '"tls":true,"port"'),
+      route.replaceFirst('"port"', '"skip-cert-verify":true,"port"'),
+      route.replaceFirst('"port"', '"client-fingerprint":"chrome","port"'),
+      '{"selected":"a","proxies":[{"name":"a","type":"ss","server":"192.0.2.1","port":8388,"cipher":"aes-128-gcm","password":"pw","plugin":"obfs-local"}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"vless","server":"192.0.2.1","port":443,"uuid":"$id","flow":"xtls-rprx-vision"}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"trojan","server":"192.0.2.1","port":443,"password":"pw","tls":false}]}',
+      '{"selected":"a","proxies":[{"name":"a","type":"vless","server":"192.0.2.1","port":443,"uuid":"$id","tls":true,"network":"xhttp"}]}',
+      '{"selected":"b","proxies":[{"name":"a","type":"http","server":"192.0.2.1","port":1080,"dialer-proxy":"b"},{"name":"b","type":"http","server":"192.0.2.2","port":1081,"dialer-proxy":"a"}]}',
     ]) {
       await expectLater(tunnel.change(bad), throwsFormatException);
     }

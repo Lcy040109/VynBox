@@ -5,8 +5,12 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
+	"crypto/sha256"
+	"crypto/tls"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -20,6 +24,12 @@ import (
 	"time"
 
 	"github.com/metacubex/gvisor/pkg/tcpip/checksum"
+	"github.com/metacubex/mihomo/component/proxydialer"
+	"github.com/metacubex/mihomo/tunnel"
+	"github.com/sagernet/sing-shadowsocks/shadowaead"
+	E "github.com/sagernet/sing/common/exceptions"
+	M "github.com/sagernet/sing/common/metadata"
+	N "github.com/sagernet/sing/common/network"
 )
 
 const fixtureRoute = `{"selected":"exit","proxies":[{"type":"http","name":"exit","server":"127.0.0.1","port":%d}]}`
@@ -364,17 +374,397 @@ func TestAppleLinkPreflight(t *testing.T) {
 
 func TestEngineGuard(t *testing.T) {
 	route := strings.Replace(fmt.Sprintf(fixtureRoute, 9999), "{", `{"engine":"sing-box",`, 1)
+	const id = "12345678-1234-4234-9234-123456789012"
 	for _, bad := range []string{
 		strings.Replace(route, "sing-box", "unknown", 1),
 		strings.Replace(route, `"sing-box"`, "123", 1),
 		strings.Replace(route, "127.0.0.1", "example.org", 1),
-		strings.Replace(route, "http", "vless", 1),
-		strings.Replace(route, `"port"`, `"tls":true,"port"`, 1),
+		strings.Replace(route, "http", "hysteria2", 1),
+		strings.Replace(route, "http", "tuic", 1),
+		strings.Replace(route, "http", "ssr", 1),
+		strings.Replace(route, `"port"`, `"skip-cert-verify":true,"port"`, 1),
+		strings.Replace(route, `"port"`, `"allow-insecure":true,"port"`, 1),
 		strings.Replace(route, `"port"`, `"dialer-proxy":"a","port"`, 1),
+		strings.Replace(route, `"port"`, `"dialer-proxy":"exit","port"`, 1),
 		strings.Replace(route, `"port"`, `"headers":{},"port"`, 1),
+		strings.Replace(route, `"port"`, `"sni":"example.org","port"`, 1),
+		strings.Replace(route, `"port"`, `"client-fingerprint":"chrome","port"`, 1),
+		strings.Replace(route, `"port"`, `"reality-opts":{"public-key":"abc"},"port"`, 1),
+		strings.Replace(route, `"port"`, `"fingerprint":"deadbeef","port"`, 1),
+		strings.Replace(route, `"port"`, `"password":"secret","port"`, 1),
+		strings.Replace(route, `"http"`, `"socks5","tls":true`, 1),
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"ss","server":"127.0.0.1","port":8388,"cipher":"aes-128-gcm","password":"pw","plugin":"obfs-local"}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"trojan","server":"127.0.0.1","port":443,"password":"pw","tls":false}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","flow":"xtls-rprx-vision"}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","tls":true,"network":"xhttp"}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"vmess","server":"127.0.0.1","port":443,"uuid":"` + id + `","cipher":"bogus"}]}`,
+		`{"engine":"sing-box","selected":"a","proxies":[{"name":"a","type":"vmess","server":"127.0.0.1","port":443,"uuid":"` + id + `","alterId":-1}]}`,
+		`{"engine":"sing-box","selected":"b","proxies":[{"name":"a","type":"http","server":"127.0.0.1","port":1080,"dialer-proxy":"b"},{"name":"b","type":"http","server":"127.0.0.1","port":1081,"dialer-proxy":"a"}]}`,
 	} {
 		if _, err := prepare([]byte(bad)); err == nil {
-			t.Fatal("unexpected fallback")
+			t.Fatalf("unexpectedly accepted: %s", bad)
 		}
 	}
+	// Exceeding 8 hops must fail.
+	var hops []string
+	for i := 0; i < 9; i++ {
+		if i == 0 {
+			hops = append(hops, `{"name":"h0","type":"http","server":"127.0.0.1","port":1000}`)
+		} else {
+			hops = append(hops, fmt.Sprintf(`{"name":"h%d","type":"http","server":"h%d.example","port":1000,"dialer-proxy":"h%d"}`, i, i, i-1))
+		}
+	}
+	tooDeep := fmt.Sprintf(`{"engine":"sing-box","selected":"h8","proxies":[%s]}`, strings.Join(hops, ","))
+	if _, err := prepare([]byte(tooDeep)); err == nil {
+		t.Fatal("accepted 9-hop sing-box chain")
+	}
+}
+
+func TestSingBoxProtocolPreflight(t *testing.T) {
+	const id = "12345678-1234-4234-9234-123456789012"
+	key16 := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef"))
+	cases := map[string]string{
+		"https":             `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"http","server":"127.0.0.1","port":443,"tls":true,"sni":"proxy.example","alpn":["http/1.1"]}]}`,
+		"ss-aead":           `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"ss","server":"127.0.0.1","port":8388,"cipher":"aes-128-gcm","password":"secret","udp":true}]}`,
+		"ss-2022":           `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"ss","server":"127.0.0.1","port":8388,"cipher":"2022-blake3-aes-128-gcm","password":"` + key16 + `","udp":true}]}`,
+		"trojan-ws":         `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"trojan","server":"127.0.0.1","port":443,"password":"pw","tls":true,"sni":"t.example","network":"ws","ws-opts":{"path":"/ws","headers":{"Host":"t.example"}},"udp":true}]}`,
+		"vmess-grpc":        `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vmess","server":"127.0.0.1","port":443,"uuid":"` + id + `","alterId":0,"cipher":"auto","tls":true,"sni":"v.example","network":"grpc","grpc-opts":{"grpc-service-name":"svc"},"packet-encoding":"xudp","udp":true}]}`,
+		"vless-vision":      `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","flow":"xtls-rprx-vision","tls":true,"sni":"vl.example","udp":true}]}`,
+		"vless-httpupgrade": `{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vless","server":"127.0.0.1","port":443,"uuid":"` + id + `","tls":true,"network":"httpupgrade","ws-opts":{"path":"/up","headers":{"Host":"vl.example"}}}]}`,
+	}
+	for name, cfg := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := prepare([]byte(cfg)); err != nil {
+				t.Fatalf("preflight failed for %s: %v", name, err)
+			}
+		})
+	}
+}
+
+func TestSingBoxMultiHopDomainChain(t *testing.T) {
+	var requests atomic.Int32
+	target := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer target.Close()
+
+	lastListener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lastListener.Close()
+	lastPort := lastListener.Addr().(*net.TCPAddr).Port
+	go func() {
+		for {
+			c, e := lastListener.Accept()
+			if e != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+				r := bufio.NewReader(c)
+				req, e := http.ReadRequest(r)
+				if e != nil || req.Method != "CONNECT" || req.Host != target.Listener.Addr().String() {
+					return
+				}
+				dest, e := net.DialTimeout("tcp", target.Listener.Addr().String(), time.Second)
+				if e != nil {
+					return
+				}
+				defer dest.Close()
+				fmt.Fprint(c, "HTTP/1.1 200 OK\r\n\r\n")
+				go io.Copy(dest, r)
+				_, _ = io.Copy(c, dest)
+			}()
+		}
+	}()
+
+	firstListener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer firstListener.Close()
+	firstPort := firstListener.Addr().(*net.TCPAddr).Port
+	expectedDomain := fmt.Sprintf("landing.invalid:%d", lastPort)
+	var sawDomain atomic.Bool
+	go func() {
+		for {
+			c, e := firstListener.Accept()
+			if e != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+				r := bufio.NewReader(c)
+				req, e := http.ReadRequest(r)
+				if e != nil || req.Method != "CONNECT" || req.Host != expectedDomain {
+					return
+				}
+				sawDomain.Store(true)
+				dest, e := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", lastPort), time.Second)
+				if e != nil {
+					return
+				}
+				defer dest.Close()
+				fmt.Fprint(c, "HTTP/1.1 200 OK\r\n\r\n")
+				go io.Copy(dest, r)
+				_, _ = io.Copy(c, dest)
+			}()
+		}
+	}()
+
+	data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"exit","proxies":[{"name":"start","type":"http","server":"127.0.0.1","port":%d},{"name":"exit","type":"http","server":"landing.invalid","port":%d,"dialer-proxy":"start"}]}`, firstPort, lastPort))
+	route := &probeRoute{Tunnel: tunnel.Tunnel}
+	entries, err := parseSelection(data, route)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route.entries = entries
+	client := &http.Client{
+		Transport: &http.Transport{
+			DialContext:       proxydialer.New(entries["GLOBAL"], false).DialContext,
+			TLSClientConfig:   target.Client().Transport.(*http.Transport).TLSClientConfig,
+			DisableKeepAlives: true,
+		},
+		Timeout: 5 * time.Second,
+	}
+	resp, err := client.Get(target.URL + "/ok")
+	if err != nil || resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("sing-box domain chain failed: %v", err)
+	}
+	_ = resp.Body.Close()
+	if !sawDomain.Load() || requests.Load() != 1 {
+		t.Fatal("domain was not forwarded through front proxy")
+	}
+	_ = firstListener.Close()
+	if _, err := client.Get(target.URL + "/ok"); err == nil || requests.Load() != 1 {
+		t.Fatal("unexpected fallback after front proxy closed")
+	}
+}
+
+func TestSingBoxHTTPSProxyTLS(t *testing.T) {
+	proxyServer := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	proxyServer.StartTLS()
+	defer proxyServer.Close()
+	var sawConnect atomic.Bool
+	proxyListener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer proxyListener.Close()
+	tlsListener := tls.NewListener(proxyListener, &tls.Config{Certificates: proxyServer.TLS.Certificates})
+	go func() {
+		for {
+			c, e := tlsListener.Accept()
+			if e != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+				r := bufio.NewReader(c)
+				req, e := http.ReadRequest(r)
+				if e != nil || req.Method != "CONNECT" || req.Host != "192.0.2.5:80" {
+					return
+				}
+				sawConnect.Store(true)
+				fmt.Fprint(c, "HTTP/1.1 200 OK\r\n\r\n")
+				_, _ = io.WriteString(c, "tls-proxy-ok")
+			}()
+		}
+	}()
+	port := proxyListener.Addr().(*net.TCPAddr).Port
+	data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"exit","proxies":[{"name":"exit","type":"http","server":"127.0.0.1","port":%d,"tls":true}]}`, port))
+
+	// Without test root pool, self-signed TLS cert MUST be rejected.
+	untrusted, err := parseSelection(data, &probeRoute{Tunnel: tunnel.Tunnel})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if c, err := proxydialer.New(untrusted["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.5:80"); err == nil {
+		_ = c.Close()
+		t.Fatal("untrusted HTTPS proxy cert accepted")
+	}
+
+	// With trusted cert pool, TLS verification succeeds and tunnels data.
+	trusted, err := parseSelectionWithPool(data, &probeRoute{Tunnel: tunnel.Tunnel}, proxyServer.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn, err := proxydialer.New(trusted["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.5:80")
+	if err != nil {
+		t.Fatalf("trusted HTTPS proxy failed: %v", err)
+	}
+	defer conn.Close()
+	got, err := io.ReadAll(conn)
+	if err != nil || string(got) != "tls-proxy-ok" || !sawConnect.Load() {
+		t.Fatalf("unexpected HTTPS proxy payload: %q err=%v", got, err)
+	}
+}
+
+type ssTestHandler struct {
+	want M.Socksaddr
+}
+
+func (h ssTestHandler) NewConnection(_ context.Context, conn net.Conn, metadata M.Metadata) error {
+	defer conn.Close()
+	if metadata.Destination != h.want {
+		return E.New("unexpected destination")
+	}
+	_, err := io.WriteString(conn, "ss-ok")
+	return err
+}
+
+func (ssTestHandler) NewPacketConnection(context.Context, N.PacketConn, M.Metadata) error {
+	return E.New("unexpected packet")
+}
+
+func (ssTestHandler) NewError(context.Context, error) {}
+
+func TestSingBoxShadowsocksAndTrojanAndVLESSLoopback(t *testing.T) {
+	t.Run("ss-aead", func(t *testing.T) {
+		const cipherName = "aes-128-gcm"
+		const password = "test-password"
+		service, err := shadowaead.NewService(cipherName, nil, password, 30, ssTestHandler{want: M.ParseSocksaddr("192.0.2.9:80")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			c, e := l.Accept()
+			if e != nil {
+				return
+			}
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+			_ = service.NewConnection(context.Background(), c, M.Metadata{
+				Source: M.SocksaddrFromNet(c.RemoteAddr()),
+			})
+		}()
+		data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"ss","server":"127.0.0.1","port":%d,"cipher":"%s","password":"%s"}]}`, l.Addr().(*net.TCPAddr).Port, cipherName, password))
+		entries, err := parseSelection(data, &probeRoute{Tunnel: tunnel.Tunnel})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		conn, err := proxydialer.New(entries["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.9:80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("ping")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 5)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "ss-ok" {
+			t.Fatalf("unexpected SS reply: %q err=%v", buf, err)
+		}
+	})
+
+	t.Run("trojan-tls", func(t *testing.T) {
+		const password = "trojan-test-password"
+		hash := sha256.Sum224([]byte(password))
+		expectedHex := hex.EncodeToString(hash[:])
+		certSrv := httptest.NewUnstartedServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+		certSrv.StartTLS()
+		defer certSrv.Close()
+		rawL, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rawL.Close()
+		tlsL := tls.NewListener(rawL, &tls.Config{Certificates: certSrv.TLS.Certificates})
+		go func() {
+			c, e := tlsL.Accept()
+			if e != nil {
+				return
+			}
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+			hdr := make([]byte, 56+2+1+1+4+2+2)
+			if _, e = io.ReadFull(c, hdr); e != nil {
+				return
+			}
+			if string(hdr[:56]) == expectedHex && hdr[56] == '\r' && hdr[57] == '\n' && hdr[58] == 1 && hdr[59] == 1 && bytes.Equal(hdr[60:64], []byte{192, 0, 2, 7}) {
+				_, _ = io.WriteString(c, "trojan-ok")
+			}
+		}()
+		data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"trojan","server":"127.0.0.1","port":%d,"password":"%s","tls":true}]}`, rawL.Addr().(*net.TCPAddr).Port, password))
+		entries, err := parseSelectionWithPool(data, &probeRoute{Tunnel: tunnel.Tunnel}, certSrv.Client().Transport.(*http.Transport).TLSClientConfig.RootCAs)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		conn, err := proxydialer.New(entries["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.7:443")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("hi")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 9)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "trojan-ok" {
+			t.Fatalf("unexpected Trojan reply: %q err=%v", buf, err)
+		}
+	})
+
+	t.Run("vless-tcp", func(t *testing.T) {
+		const id = "12345678-1234-4234-9234-123456789012"
+		rawID, _ := hex.DecodeString(strings.ReplaceAll(id, "-", ""))
+		l, err := net.Listen("tcp4", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer l.Close()
+		go func() {
+			c, e := l.Accept()
+			if e != nil {
+				return
+			}
+			defer c.Close()
+			_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+			hdr := make([]byte, 1+16+1+1+2+1+4)
+			if _, e = io.ReadFull(c, hdr); e != nil {
+				return
+			}
+			if hdr[0] == 0 && bytes.Equal(hdr[1:17], rawID) && hdr[17] == 0 && hdr[18] == 1 && binary.BigEndian.Uint16(hdr[19:21]) == 80 && hdr[21] == 1 && bytes.Equal(hdr[22:26], []byte{192, 0, 2, 8}) {
+				_, _ = c.Write([]byte{0, 0})
+				_, _ = io.WriteString(c, "vless-ok")
+				_, _ = io.Copy(io.Discard, c)
+			} else {
+				t.Errorf("unexpected vless header: %x", hdr)
+			}
+		}()
+		data := []byte(fmt.Sprintf(`{"engine":"sing-box","selected":"n","proxies":[{"name":"n","type":"vless","server":"127.0.0.1","port":%d,"uuid":"%s"}]}`, l.Addr().(*net.TCPAddr).Port, id))
+		entries, err := parseSelection(data, &probeRoute{Tunnel: tunnel.Tunnel})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		conn, err := proxydialer.New(entries["GLOBAL"], false).DialContext(ctx, "tcp", "192.0.2.8:80")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		if _, err := conn.Write([]byte("hi")); err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 8)
+		if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != "vless-ok" {
+			t.Fatalf("unexpected VLESS reply: %q err=%v", buf, err)
+		}
+	})
 }

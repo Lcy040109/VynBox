@@ -7,6 +7,7 @@ package main
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -95,18 +96,39 @@ func checkPath(data []byte, url string, roots *tls.Config) (int, error) {
 }
 
 func parseSelection(data []byte, route C.Tunnel) (map[string]C.Proxy, error) {
+	return parseSelectionWithPool(data, route, nil)
+}
+
+func parseApplePort(raw any) (uint16, bool) {
+	port, ok := raw.(float64)
+	if !ok {
+		text, _ := raw.(string)
+		value, err := strconv.ParseUint(text, 10, 16)
+		if err != nil {
+			return 0, false
+		}
+		port = float64(value)
+	}
+	if port < 1 || port > 65535 || port != float64(int(port)) {
+		return 0, false
+	}
+	return uint16(port), true
+}
+
+func parseSelectionWithPool(data []byte, route C.Tunnel, roots *x509.CertPool) (map[string]C.Proxy, error) {
 	var cfg selection
 	if len(data) > 512*1024 || json.Unmarshal(data, &cfg) != nil || len(cfg.Proxies) == 0 || len(cfg.Proxies) > 256 || cfg.Selected == "" {
 		return nil, invalid
 	}
-	if cfg.Engine != "" && cfg.Engine != "mihomo" && (cfg.Engine != "sing-box" || len(cfg.Proxies) != 1) {
+	if cfg.Engine != "" && cfg.Engine != "mihomo" && cfg.Engine != "sing-box" {
 		return nil, invalid
 	}
 	proxies := make(map[string]C.Proxy)
+	raw := make(map[string]map[string]any, len(cfg.Proxies))
 	next := make(map[string]string)
 	for _, p := range cfg.Proxies {
 		name, _ := p["name"].(string)
-		if strings.TrimSpace(name) == "" || proxies[name] != nil {
+		if strings.TrimSpace(name) == "" || raw[name] != nil {
 			return nil, invalid
 		}
 		switch strings.ToUpper(name) {
@@ -114,16 +136,7 @@ func parseSelection(data []byte, route C.Tunnel) (map[string]C.Proxy, error) {
 			return nil, invalid
 		}
 		server, _ := p["server"].(string)
-		port, ok := p["port"].(float64)
-		if !ok {
-			text, _ := p["port"].(string)
-			value, err := strconv.ParseUint(text, 10, 16)
-			if err != nil {
-				return nil, invalid
-			}
-			port = float64(value)
-		}
-		if port < 1 || port > 65535 || port != float64(int(port)) || strings.TrimSpace(server) == "" || strings.ContainsAny(server, "\r\n\x00") {
+		if _, ok := parseApplePort(p["port"]); !ok || strings.TrimSpace(server) == "" || strings.ContainsAny(server, "\r\n\x00") {
 			return nil, invalid
 		}
 		switch p["type"] {
@@ -141,27 +154,31 @@ func parseSelection(data []byte, route C.Tunnel) (map[string]C.Proxy, error) {
 		if !safeFields(p) {
 			return nil, invalid
 		}
-		var proxy C.Proxy
-		var err error
-		if cfg.Engine == "sing-box" {
-			proxy, err = appleSingProxy(p, name, server, uint16(port))
-		} else {
-			proxy, err = adapter.ParseProxy(p, adapter.WithTunnelForAPI(route))
+		raw[name] = p
+		if cfg.Engine != "sing-box" {
+			proxy, err := adapter.ParseProxy(p, adapter.WithTunnelForAPI(route))
+			if err != nil || proxy.Name() != name {
+				return nil, invalid
+			}
+			proxies[name] = proxy
 		}
-		if err != nil || proxy.Name() != name {
-			return nil, invalid
-		}
-		proxies[name] = proxy
 	}
-	for start := range proxies {
+	for start := range raw {
 		for name, depth := start, 0; name != ""; name, depth = next[name], depth+1 {
-			if depth >= 8 || proxies[name] == nil {
+			if depth >= 8 || raw[name] == nil {
 				return nil, invalid
 			}
 		}
 	}
-	if proxies[cfg.Selected] == nil {
+	if raw[cfg.Selected] == nil {
 		return nil, invalid
+	}
+	if cfg.Engine == "sing-box" {
+		var err error
+		proxies, err = buildAppleSingProxies(raw, next, roots)
+		if err != nil {
+			return nil, invalid
+		}
 	}
 	proxies["GLOBAL"] = proxies[cfg.Selected]
 	return proxies, nil

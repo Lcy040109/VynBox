@@ -305,7 +305,11 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
         items.add(ListItem(
           leading: AppIcon(isActive ? Icons.check_circle_outline : Icons.developer_board_outlined),
           title: Text(cap.kind.displayName),
-          subtitle: Text(cap.kind == CoreKind.singBox ? '实验性出站 · HTTP / SOCKS5' : '默认出站 · 支持前置节点'),
+          subtitle: Text(
+            cap.kind == CoreKind.singBox
+                ? '实验性出站 · HTTP/S、SOCKS5、SS、Trojan、VMess、VLESS · 支持前置链'
+                : '默认出站 · 支持全协议与前置节点',
+          ),
           trailing: isActive ? const Text('已选择') : TextButton(
             onPressed: state.isBusy ? null : () => unawaited(_handleSwitchCore(cap.kind)),
             child: Text(appLocalizations.coreSwitchAction),
