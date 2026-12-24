@@ -22,14 +22,15 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CPU = {"arm64": 0x0100000C, "x86_64": 0x01000007}
 MAX_ARCHIVE = 40 * 1024 * 1024
+MAX_DMG = 250 * 1024 * 1024
 # name in bundle -> (repo, tag, {arch: (asset, archive sha256, binary sha256)})
 CORES = {
-    "mihomo-smart": ("vernesong/mihomo", "Prerelease-Alpha", {
-        "arm64": ("mihomo-darwin-arm64-alpha-smart-1348c4d.gz",
-                  "7b6640b583a25eb33e3c3581b59e59b421b99295b4f8531c1e18a95ec8b3d0be",
+    "mihomo-smart": ("Lcy040109/VynBox", "v1.1.5", {
+        "arm64": ("VynBox-macOS-v1.1.5-arm64.dmg",
+                  "213b3dad62a4f8f8528c26abb7f8464f0f79a3076221e6ea7a8b55ee798b4a67",
                   "09c79cfbe6e1d77b4da0b203391f179e4219b747588207bbdb0df692724550b4"),
-        "x86_64": ("mihomo-darwin-amd64-compatible-alpha-smart-1348c4d.gz",
-                   "5ccef317375c5ab0f29aeca1e76e7e4a6110b1b24cc060b037228b3c1f4840eb",
+        "x86_64": ("VynBox-macOS-v1.1.5-x64.dmg",
+                   "6f81fe480727cc7299ec6326d9bb2fe3575e3d1b70238537cffa2b34cecb1005",
                    "d38898b60713487bdf8c27f142332f494d90209aaa8633fade9b3e6405229b28"),
     }),
     "sing-box": ("SagerNet/sing-box", "v1.14.10", {
@@ -54,16 +55,30 @@ CORES = {
 def fetch(repo, tag, asset, folder):
     dest = folder / asset
     url = f"https://github.com/{repo}/releases/download/{tag}/{asset}"
+    limit = MAX_DMG if asset.endswith(".dmg") else MAX_ARCHIVE
     subprocess.run([
         "curl", "-q", "--proto", "=https", "--proto-redir", "=https",
         "--silent", "--show-error", "--fail", "--location", "--max-redirs", "4",
-        "--connect-timeout", "10", "--max-time", "120", "--retry", "2",
-        "--max-filesize", str(MAX_ARCHIVE), "--output", str(dest), url,
+        "--connect-timeout", "10", "--max-time", "240", "--retry", "2",
+        "--max-filesize", str(limit), "--output", str(dest), url,
     ], check=True, timeout=300)
-    return dest.read_bytes()
+    return dest
 
 
-def extract(asset, raw):
+def extract(asset, archive_path, name):
+    if asset.endswith(".dmg"):
+        with tempfile.TemporaryDirectory() as mp:
+            subprocess.run([
+                "hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen",
+                "-mountpoint", mp, str(archive_path),
+            ], check=True, timeout=120)
+            try:
+                return (Path(mp) / "VynBox.app/Contents/Resources/cores" / name).read_bytes()
+            finally:
+                res = subprocess.run(["hdiutil", "detach", mp, "-quiet"], timeout=60)
+                if res.returncode != 0:
+                    subprocess.run(["hdiutil", "detach", mp, "-force", "-quiet"], timeout=60)
+    raw = archive_path.read_bytes()
     if asset.endswith(".tar.gz"):
         with tarfile.open(fileobj=io.BytesIO(raw)) as t:
             member, = [m for m in t if m.isfile() and m.name.endswith("/sing-box")]
@@ -72,6 +87,14 @@ def extract(asset, raw):
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             return z.read("xray")
     return gzip.decompress(raw)
+
+
+def sha256_file(path):
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def main(app, arch):
@@ -84,10 +107,10 @@ def main(app, arch):
     with tempfile.TemporaryDirectory() as tmp:
         for name, (repo, tag, assets) in CORES.items():
             asset, archive_sha, binary_sha = assets[arch]
-            raw = fetch(repo, tag, asset, Path(tmp))
-            if hashlib.sha256(raw).hexdigest() != archive_sha:
+            archive_path = fetch(repo, tag, asset, Path(tmp))
+            if sha256_file(archive_path) != archive_sha:
                 raise SystemExit(f"archive SHA-256 mismatch: {asset}")
-            data = extract(asset, raw)
+            data = extract(asset, archive_path, name)
             digest = hashlib.sha256(data).hexdigest()
             if digest != binary_sha or digest not in pins:
                 raise SystemExit(f"binary SHA-256 not pinned: {name}")

@@ -804,7 +804,7 @@ data object VpnPlugin {
         if (PackagedBackend.external && !currentOptions.enable) {
             GlobalState.updateRunState(RunState.STOP)
             ServicePlugin.notifyVpnStartFailed()
-            return
+            return false
         }
         if (PackagedBackend.external) check(Core.setBackend(-1, ""))
         var fd: Int? = 0
@@ -913,7 +913,7 @@ data object VpnPlugin {
             tunnelReady = true
             startForeground()
             ServicePlugin.notifyBackendBlocked()
-            return
+            return false
         }
         val started = GlobalState.runLock.withLock {
             if (GlobalState.currentRunState != RunState.START) {
