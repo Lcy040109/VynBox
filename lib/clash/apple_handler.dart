@@ -272,8 +272,10 @@ class AppleClashHandler extends ClashHandlerInterface {
     String? ageSecretKey,
     List<String> disabledGroups = const [],
     bool snippet = false,
+    bool count = false,
+    String providersPath = '',
   }) async {
-    if (ageSecretKey?.isNotEmpty == true || snippet) {
+    if (ageSecretKey?.isNotEmpty == true || snippet || count) {
       return Result.error(_error);
     }
     try {

@@ -14,9 +14,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../profiles/managed_options.dart' show showManagedOptions;
-import '../profiles/scripts.dart'
+import '../profiles/script_options.dart'
     show showGroupSwitchOptions, showScriptCustomOptions;
 import 'advanced_settings.dart';
+import 'delay_stability.dart';
 import 'setting.dart';
 import 'tab.dart';
 import 'unified_proxies.dart';
@@ -129,11 +130,17 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
                 );
               },
             ),
+            PopupMenuItemData(
+              icon: Icons.monitor_heart_outlined,
+              label: appLocalizations.historyHealth,
+              onPressed: () => showDelayHealth(context),
+            ),
             if (!_isTab)
               PopupMenuItemData(
                 icon: autoStickyHeader
                     ? Icons.check_circle_rounded
                     : Icons.circle_outlined,
+                checked: autoStickyHeader,
                 label: appLocalizations.autoStickyHeader,
                 onPressed: () {
                   ref
@@ -148,6 +155,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
               icon: showHiddenItems
                   ? Icons.check_circle_rounded
                   : Icons.circle_outlined,
+              checked: showHiddenItems,
               label: appLocalizations.showHiddenItems,
               onPressed: () {
                 ref
@@ -162,6 +170,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
               icon: hideTimeoutProxies
                   ? Icons.check_circle_rounded
                   : Icons.circle_outlined,
+              checked: hideTimeoutProxies,
               label: appLocalizations.hideTimeoutProxies,
               onPressed: () {
                 ref

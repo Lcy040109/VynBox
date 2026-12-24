@@ -1,3 +1,5 @@
+//go:build vynapple && with_gvisor
+
 package main
 
 import (

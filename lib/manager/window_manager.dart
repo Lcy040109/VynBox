@@ -183,6 +183,7 @@ class _WindowContainerState extends ConsumerState<WindowManager>
   @override
   void onWindowFocus() async {
     super.onWindowFocus();
+    render?.resume();
     if (!globalState.backgroundMode.value) return;
     if (!(await window?.isVisible ?? false)) return;
     globalState.handleForeground();
@@ -193,6 +194,7 @@ class _WindowContainerState extends ConsumerState<WindowManager>
 
   @override
   void onWindowRestore() {
+    render?.resume();
     globalState.handleForeground();
     _scheduleRenderToggle(true);
     unawaited(globalState.resumeForegroundUpdates());
@@ -236,6 +238,13 @@ class WindowHeaderContainer extends StatelessWidget {
     return Consumer(
       builder: (_, ref, child) {
         final isMobileView = ref.watch(isMobileViewProvider);
+        final isRounded =
+            !isMobileView &&
+            ref.watch(
+              wallpaperProvider.select(
+                (state) => (state?.sidebar.opacity ?? 0) > 0,
+              ),
+            );
         return Material(
           color: isMobileView
               ? context.colorScheme.pageColor
@@ -245,7 +254,15 @@ class WindowHeaderContainer extends StatelessWidget {
               Column(
                 children: [
                   SizedBox(height: kHeaderHeight),
-                  Expanded(flex: 1, child: child!),
+                  Expanded(
+                    child: ClipRRect(
+                      clipBehavior: isRounded ? Clip.antiAlias : Clip.none,
+                      borderRadius: const BorderRadius.only(
+                        topLeft: Radius.circular(wallpaperPanelRadius),
+                      ),
+                      child: child,
+                    ),
+                  ),
                 ],
               ),
               Positioned(

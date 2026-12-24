@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
@@ -110,7 +111,9 @@ GroupsState currentGroupsState(Ref ref) {
 @riverpod
 NavigationItemsState navigationItemsState(Ref ref) {
   ref.watch(appSettingProvider.select((state) => state.locale));
-  final openLogs = ref.watch(appSettingProvider).openLogs;
+  final openLogs = ref.watch(
+    appSettingProvider.select((state) => state.openLogs),
+  );
   return NavigationItemsState(
     value: navigation.getItems(openLogs: openLogs, hasProxies: true),
   );
@@ -160,14 +163,37 @@ CoreState coreState(Ref ref) {
     ),
   );
   final currentProfile = ref.watch(currentProfileProvider);
-  final onlyStatisticsProxy = ref.watch(appSettingProvider).onlyStatisticsProxy;
+  final onlyStatisticsProxy = ref.watch(
+    appSettingProvider.select((state) => state.onlyStatisticsProxy),
+  );
   final trafficStatsProps = ref.watch(trafficStatsSettingProvider);
+  final (delayHistory, smartTakeover, smartNetwork, smartSensitivity) = ref
+      .watch(
+        proxiesStyleSettingProvider.select(
+          (state) => (
+            state.delayStability,
+            state.smartTakeover,
+            state.smartNetwork,
+            state.smartSensitivity,
+          ),
+        ),
+      );
+  final networkKey = system.isAndroid
+      ? ''
+      : ref.watch(
+          localNetworkProvider.select((state) => state?.networkKey ?? ''),
+        );
   return CoreState(
     vpnProps: vpnProps.copyWith(bypassPrivateRoute: bypassPrivateRoute),
     onlyStatisticsProxy: onlyStatisticsProxy,
     currentProfileName: currentProfile?.label ?? currentProfile?.id ?? '',
     bypassDomain: bypassDomain,
     trafficStats: TrafficStatsOptions.fromProps(trafficStatsProps),
+    delayHistory: delayHistory,
+    smartPick: delayHistory && smartTakeover,
+    smartNetwork: delayHistory && smartNetwork,
+    smartSensitivity: smartSensitivity,
+    networkKey: networkKey,
   );
 }
 
@@ -295,7 +321,7 @@ NavigationState navigationState(Ref ref) {
   final navigationItems = ref.watch(currentNavigationItemsStateProvider).value;
   final pageLabel = shownPageLabelOf(rawPageLabel, navigationItems);
   final viewMode = ref.watch(viewModeProvider);
-  final locale = ref.watch(appSettingProvider).locale;
+  final locale = ref.watch(appSettingProvider.select((state) => state.locale));
   final index = navigationItems.lastIndexWhere(
     (element) => element.label == pageLabel,
   );
@@ -327,22 +353,6 @@ DashboardState dashboardState(Ref ref) {
       ? dashboardWidgets
       : [...dashboardWidgets, DashboardWidget.startButton];
   return DashboardState(dashboardWidgets: widgets, viewWidth: viewWidth);
-}
-
-@riverpod
-ProxiesActionsState proxiesActionsState(Ref ref) {
-  final pageLabel = ref.watch(currentPageLabelProvider);
-  final hasProviders = ref.watch(
-    providersProvider.select((state) => state.isNotEmpty),
-  );
-  final type = ref.watch(
-    proxiesStyleSettingProvider.select((state) => state.type),
-  );
-  return ProxiesActionsState(
-    pageLabel: pageLabel,
-    hasProviders: hasProviders,
-    type: type,
-  );
 }
 
 @riverpod
@@ -416,7 +426,7 @@ List<Proxy> sortProxies(
   int? Function(String proxyName)? delayOf,
 }) {
   final order = switch (sortType) {
-    ProxiesSortType.none => null,
+    ProxiesSortType.none || ProxiesSortType.stability => null,
     ProxiesSortType.name => sortOrderByName(_nameSortKeys(proxies)),
     ProxiesSortType.delay => sortOrderByDelay(
       _delaySortValues(proxies, delayOf),
@@ -424,6 +434,83 @@ List<Proxy> sortProxies(
   };
   if (order == null) return proxies;
   return [for (final index in order) proxies[index]];
+}
+
+List<Proxy> sortProxiesByRanking(
+  List<Proxy> proxies,
+  List<DelayRankItem> ranking,
+) {
+  final names = [
+    for (final item in ranking)
+      if (item.stats.score >= 0) item.name,
+  ];
+  if (names.isEmpty) return proxies;
+  final rank = {for (final (index, name) in names.indexed) name: index};
+  final order = List.generate(proxies.length, (index) => index)
+    ..sort((a, b) {
+      final ra = rank[proxies[a].name] ?? names.length;
+      final rb = rank[proxies[b].name] ?? names.length;
+      return ra != rb ? ra.compareTo(rb) : a.compareTo(b);
+    });
+  return [for (final index in order) proxies[index]];
+}
+
+List<DelayRankTarget> buildDelayRankTargets({
+  required List<Group> groups,
+  required SelectedMap selectedMap,
+  required Group group,
+  required String defaultTestUrl,
+  required bool overrideTestUrl,
+}) {
+  final targets = <DelayRankTarget>[];
+  for (final proxy in group.all) {
+    final state = resolveProxyCardState(
+      groups,
+      selectedMap,
+      ProxyCardState(proxyName: proxy.name),
+    );
+    if (state.proxyName.isEmpty) continue;
+    final url = state.testUrl.getSafeValue(group.testUrl ?? '');
+    targets.add(
+      DelayRankTarget(
+        name: proxy.name,
+        proxy: state.proxyName,
+        url: overrideTestUrl || url.isEmpty ? defaultTestUrl : url,
+      ),
+    );
+  }
+  return targets;
+}
+
+@riverpod
+List<DelayRankTarget> delayRankTargets(Ref ref, String groupName) {
+  final groups = ref.watch(groupsProvider);
+  final group = groups.getGroup(groupName);
+  if (group == null) return const [];
+  return buildDelayRankTargets(
+    groups: groups,
+    selectedMap: ref.watch(selectedMapProvider),
+    group: group,
+    defaultTestUrl: ref.watch(
+      appSettingProvider.select((state) => state.testUrl),
+    ),
+    overrideTestUrl: ref.watch(
+      appSettingProvider.select((state) => state.overrideTestUrl),
+    ),
+  );
+}
+
+@riverpod
+Future<List<DelayRankItem>> delayRanking(Ref ref, String groupName) {
+  ref.watch(sortNumProvider);
+  ref.watch(
+    proxiesStyleSettingProvider.select((state) => state.delayStability),
+  );
+  ref.watch(currentProfileIdProvider);
+  ref.watch(patchClashConfigProvider.select((state) => state.unifiedDelay));
+  return clashCore.getDelayRanking(
+    ref.watch(delayRankTargetsProvider(groupName)),
+  );
 }
 
 int _delaySortValue(int? delay) =>
@@ -458,6 +545,7 @@ List<Group> hideTimeoutProxies({
   required SelectedMap selectedMap,
   required DelayMap delayMap,
   required String defaultTestUrl,
+  required bool overrideTestUrl,
 }) {
   final proxyTypes = {
     for (final group in allGroups)
@@ -484,7 +572,7 @@ List<Group> hideTimeoutProxies({
         return false;
       }
       final testUrl = state.testUrl.getSafeValue(group.testUrl ?? '');
-      final url = testUrl.isEmpty ? defaultTestUrl : testUrl;
+      final url = overrideTestUrl || testUrl.isEmpty ? defaultTestUrl : testUrl;
       final delay = delayMap[url]?[state.proxyName];
       return delay != null && delay < 0;
     }
@@ -519,6 +607,9 @@ GroupsState _hideTimeoutGroups(Ref ref, List<Group> groups) {
       delayMap: ref.watch(delaySortSnapshotProvider),
       defaultTestUrl: ref.watch(
         appSettingProvider.select((state) => state.testUrl),
+      ),
+      overrideTestUrl: ref.watch(
+        appSettingProvider.select((state) => state.overrideTestUrl),
       ),
     ),
   );
@@ -605,6 +696,9 @@ class SortedGroupProxies extends _$SortedGroupProxies {
       proxiesStyleSettingProvider.select((state) => state.sortType),
     );
     if (sortType == ProxiesSortType.none) return _lastSorted = proxies;
+    if (sortType == ProxiesSortType.stability) {
+      return _sortByStability(groupName, proxies);
+    }
 
     int? Function(String proxyName)? delayOf;
     if (sortType == ProxiesSortType.delay) {
@@ -614,6 +708,9 @@ class SortedGroupProxies extends _$SortedGroupProxies {
         delayMap: ref.watch(delaySortSnapshotProvider),
         defaultTestUrl: ref.watch(
           appSettingProvider.select((state) => state.testUrl),
+        ),
+        overrideTestUrl: ref.watch(
+          appSettingProvider.select((state) => state.overrideTestUrl),
         ),
       );
       delayOf = (proxyName) => lookup(proxyName, group.testUrl);
@@ -645,6 +742,19 @@ class SortedGroupProxies extends _$SortedGroupProxies {
       },
     );
     return _lastSorted = pending;
+  }
+
+  List<Proxy> _sortByStability(String groupName, List<Proxy> proxies) {
+    final ranking = ref.watch(delayRankingProvider(groupName)).value;
+    if (ranking == null) {
+      return _lastSorted =
+          _reuseOrder(
+            _lastSorted ?? (query.isEmpty ? _orderCache[groupName] : null),
+            proxies,
+          ) ??
+          proxies;
+    }
+    return _remember(sortProxiesByRanking(proxies, ranking));
   }
 }
 
@@ -726,37 +836,6 @@ ProxiesTabState proxiesTabState(Ref ref) {
 }
 
 @riverpod
-ProxyGroupSelectorState proxyGroupSelectorState(
-  Ref ref,
-  String groupName,
-  String query,
-) {
-  final proxiesStyle = ref.watch(proxiesStyleSettingProvider);
-  final group = ref.watch(
-    currentGroupsStateProvider.select(
-      (state) => state.value.getGroup(groupName),
-    ),
-  );
-  final sortNum = ref.watch(sortNumProvider);
-  final columns = ref.watch(getProxiesColumnsProvider);
-  final lowQuery = query.toLowerCase();
-  final proxies =
-      group?.all.where((item) {
-        return item.name.toLowerCase().contains(lowQuery);
-      }).toList() ??
-      [];
-  return ProxyGroupSelectorState(
-    testUrl: group?.testUrl,
-    proxiesSortType: proxiesStyle.sortType,
-    proxyCardType: proxiesStyle.cardType,
-    sortNum: sortNum,
-    groupType: group?.type ?? GroupType.Selector,
-    proxies: proxies,
-    columns: columns,
-  );
-}
-
-@riverpod
 PackageListSelectorState packageListSelectorState(Ref ref) {
   final packages = ref.watch(packagesProvider);
   final accessControl = ref.watch(
@@ -794,27 +873,14 @@ MoreToolsSelectorState moreToolsSelectorState(Ref ref) {
 }
 
 @riverpod
-bool isCurrentPage(
-  Ref ref,
-  PageLabel pageLabel, {
-  bool Function(PageLabel pageLabel, ViewMode viewMode)? handler,
-}) {
-  final currentPageLabel = ref.watch(currentPageLabelProvider);
-  if (pageLabel == currentPageLabel) {
-    return true;
-  }
-  if (handler != null) {
-    final viewMode = ref.watch(viewModeProvider);
-    return handler(currentPageLabel, viewMode);
-  }
-  return false;
-}
-
-@riverpod
 String getRealTestUrl(Ref ref, [String? testUrl]) {
-  final currentTestUrl = ref.watch(appSettingProvider).testUrl;
+  final (currentTestUrl, overrideTestUrl) = ref.watch(
+    appSettingProvider.select(
+      (state) => (state.testUrl, state.overrideTestUrl),
+    ),
+  );
 
-  if (testUrl == null || testUrl.isEmpty) {
+  if (overrideTestUrl || testUrl == null || testUrl.isEmpty) {
     return currentTestUrl;
   }
 
@@ -839,7 +905,7 @@ int? getDelay(Ref ref, {required String proxyName, String? testUrl}) {
 @riverpod
 SelectedMap selectedMap(Ref ref) {
   final selectedMap = ref.watch(
-    currentProfileProvider.select((state) => state?.selectedMap ?? {}),
+    currentProfileProvider.select((state) => state?.selectedMap ?? const {}),
   );
   return selectedMap;
 }
@@ -847,7 +913,7 @@ SelectedMap selectedMap(Ref ref) {
 @riverpod
 Set<String> unfoldSet(Ref ref) {
   final unfoldSet = ref.watch(
-    currentProfileProvider.select((state) => state?.unfoldSet ?? {}),
+    currentProfileProvider.select((state) => state?.unfoldSet ?? const {}),
   );
   return unfoldSet;
 }
@@ -919,6 +985,7 @@ int? Function(String proxyName, String? testUrl) createDelayLookup({
   required SelectedMap selectedMap,
   required DelayMap delayMap,
   required String defaultTestUrl,
+  required bool overrideTestUrl,
 }) {
   final cache = <(String, String?), int?>{};
   return (proxyName, testUrl) => cache.putIfAbsent((proxyName, testUrl), () {
@@ -928,7 +995,9 @@ int? Function(String proxyName, String? testUrl) createDelayLookup({
       ProxyCardState(proxyName: proxyName),
     );
     final realTestUrl = state.testUrl.getSafeValue(testUrl ?? '');
-    final url = realTestUrl.isEmpty ? defaultTestUrl : realTestUrl;
+    final url = overrideTestUrl || realTestUrl.isEmpty
+        ? defaultTestUrl
+        : realTestUrl;
     return delayMap[url]?[state.proxyName];
   });
 }
@@ -953,26 +1022,19 @@ String? getProxyName(Ref ref, String groupName) {
 }
 
 @riverpod
-String? getSelectedProxyName(Ref ref, String groupName) {
-  final proxyName = ref.watch(getProxyNameProvider(groupName));
-  final group = ref.watch(
-    groupsProvider.select((state) => state.getGroup(groupName)),
-  );
-  return group?.getCurrentSelectedName(proxyName ?? '');
+Map<String, Group> groupMap(Ref ref) {
+  final groups = ref.watch(groupsProvider);
+  return {for (final group in groups) group.name: group};
 }
 
 @riverpod
-String getProxyDesc(Ref ref, Proxy proxy) {
-  final groupTypeNamesList = GroupType.values.map((e) => e.name).toList();
-  if (!groupTypeNamesList.contains(proxy.type)) {
-    return proxy.type;
-  } else {
-    final groups = ref.watch(groupsProvider);
-    final index = groups.indexWhere((element) => element.name == proxy.name);
-    if (index == -1) return proxy.type;
-    final state = ref.watch(getProxyCardStateProvider(proxy.name));
-    return "${proxy.type}(${state.proxyName.isNotEmpty ? state.proxyName : '*'})";
-  }
+String? getSelectedProxyName(Ref ref, String groupName) {
+  final proxyName = ref.watch(getProxyNameProvider(groupName));
+  return ref.watch(
+    groupMapProvider.select(
+      (map) => map[groupName]?.getCurrentSelectedName(proxyName ?? ''),
+    ),
+  );
 }
 
 @riverpod
@@ -1102,12 +1164,12 @@ bool currentProfileScriptActive(Ref ref) {
 ({
   String? a,
   String? b,
-  String? c,
-  bool d,
+  bool c,
+  String d,
   String e,
   String f,
   String g,
-  String h,
+  bool h,
 })
 needSetup(Ref ref) {
   final profileId = ref.watch(currentProfileIdProvider);
@@ -1138,21 +1200,27 @@ needSetup(Ref ref) {
   final sharedRules = managed
       ? ref.watch(managedSettingProvider.select((state) => state.rules))
       : const <Rule>[];
-  final loopbackPorts =
-      ref.watch(vpnSettingProvider.select((state) => state.loopbackProtection))
-      ? ref.watch(patchClashConfigProvider.select((state) => state.listenPorts))
-      : null;
   final ipv6 = ref.watch(
     patchClashConfigProvider.select((state) => state.ipv6),
   );
   final interfaceName = ref.watch(
     patchClashConfigProvider.select((state) => state.interfaceName),
   );
+  final allowLan = ref.watch(
+    patchClashConfigProvider.select((state) => state.allowLan),
+  );
+  final scripted =
+      script != null &&
+      ref.watch(
+        currentProfileProvider.select((profile) => profile?.bundle == null),
+      );
   final nodes = profileId == null
       ? ''
       : ref.watch(
           nodesProvider.select(
-            (state) => jsonEncode(state.patchOf(profileId, managed: managed)),
+            (state) => jsonEncode(
+              state.patchOf(profileId, managed: managed, scripted: scripted),
+            ),
           ),
         );
   final hosts = jsonEncode(
@@ -1174,12 +1242,12 @@ needSetup(Ref ref) {
     b: sharedRules.isEmpty
         ? scriptDigest
         : '$scriptDigest:${[for (final rule in sharedRules) rule.value]}',
-    c: loopbackPorts,
-    d: ipv6,
-    e: interfaceName,
-    f: nodes,
-    g: hosts,
-    h: dns,
+    c: ipv6,
+    d: interfaceName,
+    e: nodes,
+    f: hosts,
+    g: dns,
+    h: allowLan,
   );
 }
 
@@ -1348,4 +1416,20 @@ HomeWidgetSnapshot homeWidgetSnapshot(Ref ref) {
     light: light,
     dark: dark,
   );
+}
+
+@riverpod
+Future<int> profileProxyCount(
+  Ref ref,
+  String profileId,
+  DateTime? updatedAt,
+) async {
+  final link = ref.keepAlive();
+  try {
+    return await globalState.getProfileProxyCount(profileId);
+  } catch (e) {
+    commonPrint.warn('Count proxies failed: $e');
+    link.close();
+    return 0;
+  }
 }
