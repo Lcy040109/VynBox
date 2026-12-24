@@ -14,18 +14,25 @@ if [[ "$1" == macOS ]]; then
   ditto "$src" "$stage/VynBox.app"
   app="$stage/VynBox.app"
   # Optional cores ship inside the bundle as unmodified, hash-pinned upstream files.
-  python3 tools/stage_macos_cores.py "$app" "$CPU"
+  echo "[package_apple] staging macOS cores..."
+  python3 -u tools/stage_macos_cores.py "$app" "$CPU"
+  echo "[package_apple] ad-hoc signing..."
   codesign --force --sign - "$app/Contents/MacOS/VynBoxCore"
   codesign --force --sign - --entitlements macos/Runner/Release.entitlements "$app"
   codesign --verify --deep --strict --verbose=2 "$app"
   codesign -dv --verbose=4 "$app" 2>&1 | grep -i adhoc
   ln -s /Applications "$stage/Applications"
-  hdiutil create -volname VynBox -srcfolder "$stage" -format UDZO "$out/$name"
-  hdiutil verify "$out/$name"
-  hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$out/$name"
-  trap 'hdiutil detach "$mount"' EXIT
+  echo "[package_apple] creating DMG $name..."
+  hdiutil create -volname VynBox -srcfolder "$stage" -format UDZO "$out/$name" </dev/null
+  echo "[package_apple] verifying DMG..."
+  hdiutil verify "$out/$name" </dev/null
+  echo "[package_apple] attaching DMG..."
+  hdiutil attach -readonly -nobrowse -noautoopen -mountpoint "$mount" "$out/$name" </dev/null
+  trap 'hdiutil detach "$mount" -quiet || hdiutil detach "$mount" -force -quiet || true' EXIT
   app="$RUNNER_TEMP/installed/VynBox.app"
+  echo "[package_apple] copying app from mounted DMG..."
   ditto "$mount/VynBox.app" "$app"
+  echo "[package_apple] verifying copied signature and cores..."
   codesign --verify --deep --strict --verbose=2 "$app"
   for core in mihomo-smart sing-box xray; do
     test -x "$app/Contents/Resources/cores/$core"
@@ -47,23 +54,40 @@ for path in pathlib.Path(app).rglob('*'):
         subprocess.run(['lipo',str(path),'-verify_arch',arch],check=True)
         count += 1
 assert count >= 4
-print('Mach-O files verified',count,arch)
+print('Mach-O files verified',count,arch,flush=True)
 PY
   # Smoke check the copied release on a clean, disposable runner with no profiles.
+  echo "[package_apple] running 12s startup smoke check..."
   python3 - "$app/Contents/MacOS/VynBox" <<'PY'
-import subprocess, sys, time
-with subprocess.Popen([sys.argv[1]],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL) as proc:
-    try:
-        time.sleep(12)
-        if proc.poll() is not None:
-            raise SystemExit('Application quit during startup')
-        print('Copied app remained running for 12s')
-    finally:
-        if proc.poll() is None:
-            proc.terminate()
-            try: proc.wait(timeout=8)
-            except subprocess.TimeoutExpired: proc.kill()
+import os, signal, subprocess, sys, time
+proc = subprocess.Popen(
+    [sys.argv[1]],
+    stdin=subprocess.DEVNULL,
+    stdout=subprocess.DEVNULL,
+    stderr=subprocess.DEVNULL,
+    start_new_session=True,
+)
+try:
+    time.sleep(12)
+    if proc.poll() is not None:
+        raise SystemExit('Application quit during startup')
+    print('Copied app remained running for 12s', flush=True)
+finally:
+    if proc.poll() is None:
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+        try:
+            proc.wait(timeout=8)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait(timeout=8)
 PY
+  echo "[package_apple] done smoke check, detaching..."
 else
   name=VynBox-iOS-iPadOS-v$VERSION-unsigned.ipa
   app="$RUNNER_TEMP/VynBoxDerived/Build/Products/Release-iphoneos/Runner.app"

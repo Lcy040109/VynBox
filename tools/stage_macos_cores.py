@@ -56,28 +56,46 @@ def fetch(repo, tag, asset, folder):
     dest = folder / asset
     url = f"https://github.com/{repo}/releases/download/{tag}/{asset}"
     limit = MAX_DMG if asset.endswith(".dmg") else MAX_ARCHIVE
+    print(f"Downloading {asset} from {repo}@{tag}...", flush=True)
     subprocess.run([
         "curl", "-q", "--proto", "=https", "--proto-redir", "=https",
         "--silent", "--show-error", "--fail", "--location", "--max-redirs", "4",
         "--connect-timeout", "10", "--max-time", "240", "--retry", "2",
         "--max-filesize", str(limit), "--output", str(dest), url,
-    ], check=True, timeout=300)
+    ], stdin=subprocess.DEVNULL, check=True, timeout=300)
+    print(f"Downloaded {asset} ({dest.stat().st_size} bytes)", flush=True)
     return dest
 
 
 def extract(asset, archive_path, name):
     if asset.endswith(".dmg"):
         with tempfile.TemporaryDirectory() as mp:
+            print(f"Attaching {asset} to {mp}...", flush=True)
             subprocess.run([
                 "hdiutil", "attach", "-nobrowse", "-readonly", "-noautoopen",
-                "-mountpoint", mp, str(archive_path),
-            ], check=True, timeout=120)
+                "-noverify", "-mountpoint", mp, str(archive_path),
+            ], stdin=subprocess.DEVNULL, check=True, timeout=120)
             try:
-                return (Path(mp) / "VynBox.app/Contents/Resources/cores" / name).read_bytes()
+                src = Path(mp) / "VynBox.app/Contents/Resources/cores" / name
+                print(f"Reading {src}...", flush=True)
+                return src.read_bytes()
             finally:
-                res = subprocess.run(["hdiutil", "detach", mp, "-quiet"], timeout=60)
-                if res.returncode != 0:
-                    subprocess.run(["hdiutil", "detach", mp, "-force", "-quiet"], timeout=60)
+                print(f"Detaching {mp}...", flush=True)
+                try:
+                    res = subprocess.run(
+                        ["hdiutil", "detach", mp, "-quiet"],
+                        stdin=subprocess.DEVNULL, timeout=60,
+                    )
+                    if res.returncode != 0:
+                        subprocess.run(
+                            ["hdiutil", "detach", mp, "-force", "-quiet"],
+                            stdin=subprocess.DEVNULL, timeout=60,
+                        )
+                except subprocess.TimeoutExpired:
+                    subprocess.run(
+                        ["hdiutil", "detach", mp, "-force", "-quiet"],
+                        stdin=subprocess.DEVNULL, timeout=60,
+                    )
     raw = archive_path.read_bytes()
     if asset.endswith(".tar.gz"):
         with tarfile.open(fileobj=io.BytesIO(raw)) as t:
@@ -110,6 +128,7 @@ def main(app, arch):
             archive_path = fetch(repo, tag, asset, Path(tmp))
             if sha256_file(archive_path) != archive_sha:
                 raise SystemExit(f"archive SHA-256 mismatch: {asset}")
+            print(f"Verified archive SHA-256 for {asset}", flush=True)
             data = extract(asset, archive_path, name)
             digest = hashlib.sha256(data).hexdigest()
             if digest != binary_sha or digest not in pins:
@@ -120,7 +139,7 @@ def main(app, arch):
             target = dest / name
             target.write_bytes(data)
             target.chmod(0o755)
-            print(name, arch, digest)
+            print(name, arch, digest, flush=True)
 
 
 if __name__ == "__main__":
