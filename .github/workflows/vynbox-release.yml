@@ -194,8 +194,8 @@ jobs:
 
   sign:
     needs: [version, android]
-    # v1.1.5 uses offline Android signing and a combined, verified release draft.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5'
+    # v1.1.5/v1.1.6 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -281,12 +281,12 @@ jobs:
         shell: bash
         run: |
           cd core
-          SING_TUN_VERSION=$(grep -E 'github\.com/metacubex/sing-tun\s+v[^[:space:]]+' go.mod | awk '{print $2}')
-          go mod download "github.com/metacubex/sing-tun@${SING_TUN_VERSION}"
-          MOD_CACHE=$(go env GOMODCACHE | tr '\\' '/')
-          FILE="${MOD_CACHE}/github.com/metacubex/sing-tun@${SING_TUN_VERSION}/tun_windows.go"
+          go mod download
+          FILE="$(go list -m -f '{{.Dir}}' github.com/metacubex/sing-tun | tr '\\' '/')/tun_windows.go"
+          test -f "${FILE}"
           chmod +w "${FILE}"
           perl -pi -e 's/inetIf\.ForwardingEnabled = true/inetIf.ForwardingEnabled = false/g' "${FILE}"
+          grep -q 'inetIf\.ForwardingEnabled = false' "${FILE}"
 
       - name: Test & Build Windows Core + Helper
         shell: pwsh
@@ -389,8 +389,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    # v1.1.5 uses offline Android signing and a combined, verified release draft.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5'
+    # v1.1.5/v1.1.6 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6'
     needs: [version, sign, windows, openwrt]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -448,7 +448,7 @@ jobs:
           if local != {a['name']:a['digest'] for a in remote if a['state']=='uploaded'}:
               raise SystemExit("Draft differs from local assets")
           PY
-          if [[ "$tag" == "v1.1.4" || "$tag" == "v1.1.5" ]]; then
+          if [[ "$tag" == "v1.1.4" || "$tag" == "v1.1.5" || "$tag" == "v1.1.6" ]]; then
             echo "Keep $tag private until Apple assets and combined checksums are verified." >> "$GITHUB_STEP_SUMMARY"
           else
             gh release edit "$tag" --draft=false --prerelease
