@@ -812,6 +812,7 @@ func (h quicLoopbackHandler) NewConnectionEx(_ context.Context, conn net.Conn, _
 		return
 	}
 	_, _ = io.WriteString(conn, h.reply)
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	_, _ = io.Copy(io.Discard, conn)
 }
 
