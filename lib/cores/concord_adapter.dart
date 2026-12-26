@@ -1,0 +1,492 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:yaml/yaml.dart';
+
+import 'config_adapter.dart';
+import 'core_registry.dart';
+import 'core_types.dart';
+import 'yaml_serializer.dart';
+
+/// Official verified release metadata for Concord (Rust proxy core).
+class ConcordReleaseInfo {
+  static const String repo = 'concord-net/concord';
+  static const String pinnedTag = 'v0.1.1+3';
+  static const String pinnedCommit = 'fcd534e14290150415c52bff02509ad330499105';
+  static const String license = 'GPL-3.0-or-later';
+
+  static const Map<String, String> pinnedAssets = {
+    'windows-x64': 'concord-v0.1.1.3-x86_64-pc-windows-msvc.exe',
+    'windows-arm64': 'concord-v0.1.1.3-aarch64-pc-windows-msvc.exe',
+    'macos-arm64': 'concord-v0.1.1.3-aarch64-apple-darwin',
+    'macos-x64': 'concord-v0.1.1.3-x86_64-apple-darwin',
+    'linux-arm64-musl': 'concord-v0.1.1.3-aarch64-unknown-linux-musl',
+    'linux-x64-musl': 'concord-v0.1.1.3-x86_64-unknown-linux-musl',
+  };
+
+  static const Map<String, String> pinnedSha256 = {
+    'concord-v0.1.1.3-x86_64-pc-windows-msvc.exe':
+        'f1f4bdc92fa0b06cf4cd639998fe8493a400c2288c431529c981d642d58d674b',
+    'concord-v0.1.1.3-aarch64-pc-windows-msvc.exe':
+        '2f728d214400885da74f040e6cc7a5c3ba019fb9d0cea5b4b2c5351d14a7951a',
+    'concord-v0.1.1.3-aarch64-apple-darwin':
+        '63ce5f73edd5478e2ff8ca7e78c97e0e240a9b616a718733059dbdf00830b794',
+    'concord-v0.1.1.3-x86_64-apple-darwin':
+        'c5d2b139020c708194d396a6fe09dbe576999c4ad122b89bb4a5cdf856fd9fb8',
+    'concord-v0.1.1.3-aarch64-unknown-linux-musl':
+        '05bb3193f2be25218bdc68857bb457c1333444fcf826c213e30964d8f2698a12',
+    'concord-v0.1.1.3-x86_64-unknown-linux-musl':
+        'fe3855ab200091af5bee9807839037959765fdaa38fd67553a9657b7375ccabc',
+  };
+}
+
+/// Real VynBox adapter for the Concord Rust proxy core (`v0.1.1+3`).
+///
+/// Concord natively reads Clash YAML profiles (including `type: smart` without
+/// ML models, `dialer-proxy`, `rule-providers`, `proxy-providers`, DNS/Fake-IP,
+/// TUN, and NaiveProxy) and exposes both JSON-RPC 2.0 (host mode) and Clash
+/// REST API (standalone `concord run -c <file> -d <dir>` mode).
+class ConcordAdapter extends CoreAdapter {
+  static const CoreCapability _capability = CoreCapability(
+    kind: CoreKind.concord,
+    status: CoreIntegrationStatus.optionalReady,
+    isVariantOfMihomo: false,
+    upstreamRepo: ConcordReleaseInfo.repo,
+    license: ConcordReleaseInfo.license,
+    verifiedUpstreamVersion: ConcordReleaseInfo.pinnedTag,
+    supportsSmartGroup: true,
+    supportsRuleProviders: true,
+    supportsDialerProxy: true,
+    supportsLegacyRelayGroup: false,
+    supportsTun: true,
+    supportsNativeIpc: false,
+    protocols: [
+      'SOCKS4/SOCKS5',
+      'HTTP/HTTPS',
+      'Shadowsocks',
+      'Shadowsocks-2022',
+      'ShadowsocksR',
+      'VMess',
+      'VLESS',
+      'Trojan',
+      'Hysteria',
+      'Hysteria2',
+      'TUIC',
+      'AnyTLS',
+      'Snell',
+      'WireGuard',
+      'OpenVPN',
+      'NaiveProxy',
+      'MASQUE',
+      'SSH',
+    ],
+  );
+
+  static final RegExp _unquotedShortId = RegExp(
+    r'((?:^|[\s,{])short-id\s*:\s*)([0-9a-fA-F]+)([,\s}\r\n]|$)',
+    multiLine: true,
+  );
+
+  static final RegExp _escapedSlashInDoubleQuote = RegExp(r'"(?:\\.|[^"\\])*\\/(?:\\.|[^"\\])*"');
+
+  static const Set<String> _droppedDesktopKeys = {
+    'external-controller-tls',
+    'external-controller-unix',
+    'external-controller-pipe',
+    'external-doh-server',
+    'iptables',
+  };
+
+  @override
+  CoreKind get kind => CoreKind.concord;
+
+  @override
+  CoreCapability get capability => _capability;
+
+  @override
+  bool isBinarySwapSupportedOn({required bool isAndroid}) => !isAndroid;
+
+  @override
+  String? activationBlocker({required bool isAndroid}) => isAndroid
+      ? 'Android 需通过随安装包编译的 libconcord.so（C ABI/JNI）启用 Concord，当前 APK 尚未内置该原生库。'
+      : null;
+
+  /// Normalizes unquoted hexadecimal `short-id` scalars before YAML parsing so
+  /// values like `01234567` are preserved as strings instead of octal/int numbers.
+  static String normalizeYamlForParse(String rawYaml) {
+    return rawYaml.replaceAllMapped(
+      _unquotedShortId,
+      (m) => '${m[1]}"${m[2]}"${m[3]}',
+    );
+  }
+
+  /// Checks whether [rawYaml] contains double-quoted `\/` escapes that trigger
+  /// `yaml: found unknown escape character` in strict Go YAML parsers.
+  static bool containsEscapedSlash(String rawYaml) =>
+      _escapedSlashInDoubleQuote.hasMatch(rawYaml);
+
+  @override
+  CoreCompatibilityReport checkConfigCompatibility(
+    String configContent, {
+    CoreConfigMode configMode = CoreConfigMode.unified,
+  }) {
+    final trimmed = configContent.trim();
+    if (trimmed.isEmpty) {
+      return const CoreCompatibilityReport(
+        targetCore: CoreKind.concord,
+        compatible: false,
+        errors: ['配置内容为空，无法使用 Concord。'],
+      );
+    }
+
+    final normalized = normalizeYamlForParse(trimmed);
+    Object? parsed;
+    try {
+      parsed = loadYaml(normalized);
+    } catch (e) {
+      return CoreCompatibilityReport(
+        targetCore: CoreKind.concord,
+        compatible: false,
+        errors: [
+          YamlSafeSerializer.formatYamlError(e, sourceLabel: 'Concord Clash YAML'),
+        ],
+      );
+    }
+
+    if (parsed is! YamlMap) {
+      return const CoreCompatibilityReport(
+        targetCore: CoreKind.concord,
+        compatible: false,
+        errors: ['Concord 顶层配置必须为 YAML 映射对象。'],
+      );
+    }
+
+    final errors = <String>[];
+    final warnings = <String>[];
+    final smartGroups = <String>[];
+    final relayGroups = <String>[];
+    final groupDialerProxies = <String>[];
+
+    if (containsEscapedSlash(trimmed)) {
+      warnings.add(
+        '检测到双引号中包含 \\/ 转义字符；Concord 适配层将通过 YamlSafeSerializer 重序列化为标准 YAML 1.2 以避免 yaml: found unknown escape character。',
+      );
+    }
+
+    for (final key in _droppedDesktopKeys) {
+      if (parsed.containsKey(key)) {
+        warnings.add('Concord 独立模式不启用 $key，生成运行配置时将明确移除并记录告警。');
+      }
+    }
+
+    final knownNames = <String>{'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE'};
+    final dialerRefs = <(String nodeName, String dialerTarget)>[];
+
+    final rawProxies = parsed['proxies'];
+    if (rawProxies is YamlList) {
+      for (final entry in rawProxies) {
+        if (entry is! YamlMap) continue;
+        final name = entry['name']?.toString().trim() ?? '';
+        final type = entry['type']?.toString().trim().toLowerCase() ?? '';
+        if (name.isNotEmpty) knownNames.add(name);
+        if (type == 'tailscale') {
+          warnings.add(
+            '节点 "$name" 使用 type: tailscale；Concord 要求通过顶层 mesh.tailscale 配置（原节点会被置旁路告警）。',
+          );
+        }
+        final dp = entry['dialer-proxy']?.toString().trim();
+        if (dp != null && dp.isNotEmpty) {
+          dialerRefs.add((name, dp));
+        }
+      }
+    }
+
+    final rawGroups = parsed['proxy-groups'];
+    final groupMembers = <String, List<String>>{};
+    if (rawGroups is YamlList) {
+      for (final entry in rawGroups) {
+        if (entry is! YamlMap) continue;
+        final name = entry['name']?.toString().trim() ?? '(unnamed)';
+        final type = entry['type']?.toString().trim().toLowerCase() ?? '';
+        knownNames.add(name);
+        final members = <String>[];
+        if (entry['proxies'] is YamlList) {
+          for (final m in entry['proxies'] as YamlList) {
+            final ms = m?.toString().trim() ?? '';
+            if (ms.isNotEmpty) members.add(ms);
+          }
+        }
+        groupMembers[name] = members;
+        if (type == 'smart') {
+          smartGroups.add(name);
+          if (entry['uselightgbm'] == true) {
+            warnings.add(
+              '策略组 "$name" 启用了 uselightgbm；Concord 原生支持 smart 评分逻辑，不使用 LightGBM 模型文件。',
+            );
+          }
+        } else if (type == 'relay') {
+          relayGroups.add(name);
+          errors.add(
+            '策略组 "$name" 使用已移除的 type: relay；请在单个节点上配置 dialer-proxy 实现链式代理。',
+          );
+        }
+        if (entry.containsKey('dialer-proxy')) {
+          groupDialerProxies.add(name);
+          warnings.add(
+            '策略组 "$name" 在组级别设置了 dialer-proxy；请在具体落地节点上设置 dialer-proxy。',
+          );
+        }
+      }
+    }
+
+    // Validate dialer-proxy references against inline nodes/groups (skipping
+    // provider-backed configs where targets may come from proxy-providers).
+    final hasProviders = parsed['proxy-providers'] is YamlMap &&
+        (parsed['proxy-providers'] as YamlMap).isNotEmpty;
+    if (!hasProviders) {
+      final directEdge = <String, String>{};
+      for (final (nodeName, target) in dialerRefs) {
+        if (!knownNames.contains(target)) {
+          errors.add(
+            '节点 "$nodeName" 的 dialer-proxy "$target" 不存在，已阻止静默降级为直连。',
+          );
+        } else if (nodeName == target) {
+          errors.add('节点 "$nodeName" 的 dialer-proxy 指向自身，存在环路。');
+        } else {
+          directEdge[nodeName] = target;
+        }
+      }
+      // Simple cycle detection for node-to-node dialer-proxy chains.
+      for (final start in directEdge.keys) {
+        final seen = <String>{start};
+        var cur = directEdge[start];
+        while (cur != null && directEdge.containsKey(cur)) {
+          if (!seen.add(cur)) {
+            errors.add('检测到 dialer-proxy 链式代理环路：$start -> $cur。');
+            break;
+          }
+          cur = directEdge[cur];
+        }
+      }
+    }
+
+    // Reject rules check: never allow silently dropping REJECT rules.
+    if (parsed['rules'] is YamlList && (parsed['rules'] as YamlList).isNotEmpty) {
+      // Concord supports Clash rules natively; we only warn on unsupported ext.
+      for (final r in parsed['rules'] as YamlList) {
+        final line = r?.toString().trim() ?? '';
+        if (line.isEmpty) continue;
+        final upper = line.toUpperCase();
+        if (upper.startsWith('GEOSITE,')) {
+          // Concord supports GeoSite.dat when present in home dir.
+          continue;
+        }
+        if (upper.startsWith('IP-ASN,') || upper.startsWith('SRC-IP-ASN,')) {
+          warnings.add('规则包含 $line；Concord 需要 home 目录中存在 ASN.mmdb 才能匹配。');
+          break;
+        }
+      }
+    }
+
+    return CoreCompatibilityReport(
+      targetCore: CoreKind.concord,
+      compatible: errors.isEmpty,
+      errors: List.unmodifiable(errors),
+      warnings: List.unmodifiable(warnings),
+      detectedSmartGroups: List.unmodifiable(smartGroups),
+      detectedLegacyRelayGroups: List.unmodifiable(relayGroups),
+      detectedGroupDialerProxy: List.unmodifiable(groupDialerProxies),
+    );
+  }
+
+  /// Structurally parses [rawYaml] and serializes a Concord-safe Clash YAML
+  /// document using [YamlSafeSerializer] (preserving all rules, `REJECT`,
+  /// `dialer-proxy`, `type: smart`, DNS, and providers while eliminating `\/`
+  /// escape bugs and stripping unsupported standalone controller/iptables keys).
+  static ConfigTranslationResult prepareRuntimeYaml(
+    String rawYaml, {
+    int? overrideMixedPort,
+    String? controllerAddress,
+    String? controllerSecret,
+    bool allowLan = false,
+    bool disableTun = true,
+  }) {
+    final adapter = ConcordAdapter();
+    final compat = adapter.checkConfigCompatibility(rawYaml);
+    if (!compat.compatible) {
+      return ConfigTranslationResult(
+        targetCore: CoreKind.concord,
+        configMode: CoreConfigMode.unified,
+        success: false,
+        errors: compat.errors,
+        warnings: compat.warnings,
+      );
+    }
+
+    final normalized = normalizeYamlForParse(rawYaml.trim());
+    final parsed = loadYaml(normalized);
+    if (parsed is! YamlMap) {
+      return const ConfigTranslationResult(
+        targetCore: CoreKind.concord,
+        configMode: CoreConfigMode.unified,
+        success: false,
+        errors: ['Concord 顶层配置必须为 YAML 映射对象。'],
+      );
+    }
+
+    final plain = (YamlSafeSerializer.toPlainObject(parsed) as Map)
+        .cast<String, Object?>();
+    final doc = Map<String, Object?>.from(plain);
+    final warnings = List<String>.from(compat.warnings);
+
+    // Strip keys that Concord standalone refuses or ignores with divergent behavior.
+    for (final key in _droppedDesktopKeys) {
+      doc.remove(key);
+    }
+
+    if (overrideMixedPort != null && overrideMixedPort > 0) {
+      doc['mixed-port'] = overrideMixedPort;
+      doc.remove('port');
+      doc.remove('socks-port');
+    } else if (doc['mixed-port'] == null &&
+        doc['port'] == null &&
+        doc['socks-port'] == null) {
+      doc['mixed-port'] = UnifiedConfigAdapter.defaultMixedPort;
+    }
+
+    doc['allow-lan'] = allowLan;
+
+    if (disableTun) {
+      doc.remove('tun');
+    }
+
+    if (controllerAddress != null && controllerAddress.trim().isNotEmpty) {
+      doc['external-controller'] = controllerAddress.trim();
+      doc['secret'] = controllerSecret ?? '';
+    }
+
+    // Never allow `uselightgbm: true` to mislead users on Concord; Concord runs
+    // its native Smart scoring algorithm without LightGBM model files.
+    final rawGroups = doc['proxy-groups'];
+    if (rawGroups is List) {
+      doc['proxy-groups'] = [
+        for (final g in rawGroups)
+          if (g is Map &&
+              g['type']?.toString().trim().toLowerCase() == 'smart' &&
+              g.containsKey('uselightgbm'))
+            (Map<String, Object?>.from(g.cast<String, Object?>())
+              ..remove('uselightgbm'))
+          else
+            g,
+      ];
+    }
+
+    final translatedNodes = <String>[];
+    if (doc['proxies'] is List) {
+      for (final item in doc['proxies'] as List) {
+        if (item is Map) {
+          final n = item['name']?.toString().trim() ?? '';
+          if (n.isNotEmpty) translatedNodes.add(n);
+        }
+      }
+    }
+
+    final encoded = YamlSafeSerializer.encode(doc);
+    return ConfigTranslationResult(
+      targetCore: CoreKind.concord,
+      configMode: CoreConfigMode.unified,
+      success: true,
+      outputContent: encoded,
+      warnings: List.unmodifiable(warnings),
+      translatedNodes: List.unmodifiable(translatedNodes),
+    );
+  }
+}
+
+/// Checks Concord official GitHub Releases and verifies downloaded updates
+/// against the release's `SHA256SUMS` file.
+class ConcordUpdateChecker {
+  static Future<({String tag, String assetName, String downloadUrl, String? sha256})?>
+  checkLatestRelease({
+    required String assetKey,
+    Duration timeout = const Duration(seconds: 12),
+  }) async {
+    final assetTemplate = ConcordReleaseInfo.pinnedAssets[assetKey];
+    if (assetTemplate == null) return null;
+
+    final client = HttpClient()..connectionTimeout = timeout;
+    try {
+      final uri = Uri.https(
+        'api.github.com',
+        '/repos/${ConcordReleaseInfo.repo}/releases/latest',
+      );
+      final req = await client.getUrl(uri).timeout(timeout);
+      req.headers.set(HttpHeaders.userAgentHeader, 'VynBox-CoreManager');
+      req.headers.set(HttpHeaders.acceptHeader, 'application/vnd.github+json');
+      final res = await req.close().timeout(timeout);
+      if (res.statusCode != 200) return null;
+      final body = await res
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .join()
+          .timeout(timeout);
+      final decoded = jsonDecode(body);
+      if (decoded is! Map) return null;
+      final tag = decoded['tag_name']?.toString().trim() ?? '';
+      if (tag.isEmpty) return null;
+      // Concord release asset filenames replace `+` with `.`.
+      final fileTag = tag.replaceAll('+', '.');
+      final expectedSuffix = assetTemplate.replaceFirst(
+        RegExp(r'^concord-v[^-]+-'),
+        'concord-$fileTag-',
+      );
+      String? downloadUrl;
+      String? sumsUrl;
+      String? assetDigest;
+      final assets = decoded['assets'];
+      if (assets is List) {
+        for (final a in assets) {
+          if (a is! Map) continue;
+          final name = a['name']?.toString() ?? '';
+          if (name == expectedSuffix) {
+            downloadUrl = a['browser_download_url']?.toString();
+            final d = a['digest']?.toString() ?? '';
+            if (d.startsWith('sha256:')) assetDigest = d.substring(7).toLowerCase();
+          } else if (name == 'SHA256SUMS') {
+            sumsUrl = a['browser_download_url']?.toString();
+          }
+        }
+      }
+      if (downloadUrl == null) return null;
+
+      if (assetDigest == null && sumsUrl != null) {
+        final sReq = await client.getUrl(Uri.parse(sumsUrl)).timeout(timeout);
+        sReq.headers.set(HttpHeaders.userAgentHeader, 'VynBox-CoreManager');
+        final sRes = await sReq.close().timeout(timeout);
+        if (sRes.statusCode == 200) {
+          final sumsText = await sRes
+              .transform(const Utf8Decoder(allowMalformed: true))
+              .join()
+              .timeout(timeout);
+          for (final line in sumsText.split('\n')) {
+            final parts = line.trim().split(RegExp(r'\s+'));
+            if (parts.length >= 2 &&
+                parts[1].replaceFirst('*', '') == expectedSuffix &&
+                RegExp(r'^[0-9a-fA-F]{64}$').hasMatch(parts[0])) {
+              assetDigest = parts[0].toLowerCase();
+              break;
+            }
+          }
+        }
+      }
+
+      return (
+        tag: tag,
+        assetName: expectedSuffix,
+        downloadUrl: downloadUrl,
+        sha256: assetDigest,
+      );
+    } finally {
+      client.close(force: true);
+    }
+  }
+}

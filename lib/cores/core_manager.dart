@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import 'bundled_cores.dart';
+import 'concord_adapter.dart';
+import 'concord_controller.dart';
 import 'config_adapter.dart';
 import 'core_registry.dart';
 import 'core_types.dart';
@@ -42,6 +45,7 @@ class CoreManager {
   CoreManagerState _state;
   bool _initialized = false;
   final ExternalCoreRunner externalRunner = ExternalCoreRunner();
+  ConcordControllerClient? concordController;
 
   CoreManager({
     required this.storageRootDir,
@@ -447,6 +451,62 @@ class CoreManager {
       clearLastError: true,
     );
     await _persist();
+  }
+
+  /// Prepares a Concord-safe Clash YAML runtime configuration with an optional
+  /// loopback-only authenticated Clash REST controller.
+  Future<({ConfigTranslationResult translation, String? runtimeConfigPath, String? workDir, int listenPort, String? controllerAddress, String? controllerSecret})>
+  prepareConcordRuntimeConfig({
+    required String activeProfileYaml,
+    int? overridePort,
+    bool enableController = true,
+    bool writeToDisk = true,
+  }) async {
+    final parsed = UnifiedConfigAdapter.parseClashYaml(activeProfileYaml);
+    final listenPort = overridePort ?? parsed.config?.mixedPort ?? UnifiedConfigAdapter.defaultMixedPort;
+    String? ctlAddr;
+    String? ctlSecret;
+    if (enableController) {
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final ctlPort = probe.port;
+      await probe.close();
+      ctlAddr = '127.0.0.1:$ctlPort';
+      final rng = Random.secure();
+      final bytes = List<int>.generate(24, (_) => rng.nextInt(256));
+      ctlSecret = sha256.convert(bytes).toString().substring(0, 32);
+    }
+    final translation = ConcordAdapter.prepareRuntimeYaml(
+      activeProfileYaml,
+      overrideMixedPort: listenPort,
+      controllerAddress: ctlAddr,
+      controllerSecret: ctlSecret,
+    );
+    if (!translation.success || translation.outputContent == null) {
+      return (
+        translation: translation,
+        runtimeConfigPath: null,
+        workDir: null,
+        listenPort: listenPort,
+        controllerAddress: null,
+        controllerSecret: null,
+      );
+    }
+    final workDir = p.join(storageRootDir, 'concord');
+    final outPath = p.join(workDir, 'profile.yaml');
+    if (writeToDisk) {
+      await Directory(workDir).create(recursive: true);
+      final tmp = File('$outPath.tmp');
+      await tmp.writeAsString(translation.outputContent!, flush: true);
+      await tmp.rename(outPath);
+    }
+    return (
+      translation: translation,
+      runtimeConfigPath: outPath,
+      workDir: workDir,
+      listenPort: listenPort,
+      controllerAddress: ctlAddr,
+      controllerSecret: ctlSecret,
+    );
   }
 
   /// Prepares and writes an executable runtime JSON config for external CLI

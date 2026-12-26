@@ -11,7 +11,8 @@ const CORE_CANDIDATES = {
   'mihomo':       ['/usr/bin/mihomo', '/usr/share/clashoo/bin/mihomo-stable', '/usr/libexec/clashoo/mihomo-stable'],
   'mihomo-smart': ['/usr/bin/mihomo-smart', '/usr/bin/smart'],
   'sing-box':     ['/usr/bin/sing-box', '/usr/share/clashoo/bin/sing-box-stable'],
-  'xray':         ['/usr/bin/xray']
+  'xray':         ['/usr/bin/xray'],
+  'concord':      ['/usr/bin/concord']
 };
 
 function resolve_core_bin(id) {
@@ -28,7 +29,7 @@ const CORE_META = [
   { id: 'mihomo-smart', name: 'Mihomo Smart', license: 'GPL-3.0',          selectable: true  },
   { id: 'sing-box',     name: 'sing-box',     license: 'GPL-3.0-or-later', selectable: true  },
   { id: 'xray',         name: 'Xray-core',    license: 'MPL-2.0',          selectable: true  },
-  { id: 'concord',      name: 'Concord',      license: 'GPL-3.0-or-later', selectable: false }
+  { id: 'concord',      name: 'Concord',      license: 'GPL-3.0-or-later', selectable: true  }
 ];
 
 function uci_get(opt, fallback) {

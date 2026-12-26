@@ -115,10 +115,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Multi-Core Capability Matrix'), findsOneWidget);
 
-      // Scroll further to verify Concord appears honestly in experimental read-only section
+      // Scroll back up to verify Concord appears as a selectable desktop core
       await tester.scrollUntilVisible(
         find.textContaining('Concord'),
-        150,
+        -150,
         scrollable: scrollable,
       );
       await tester.pumpAndSettle();

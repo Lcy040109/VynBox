@@ -1,0 +1,18 @@
+{
+	"luci-app-vynbox": {
+		"description": "Grant access for luci-app-vynbox",
+		"read": {
+			"uci": [ "vynbox" ]
+		},
+		"write": {
+			"cgi-io": [ "download" ],
+			"file": {
+				"/tmp/vynbox-backup/export.*": [ "read" ]
+			},
+			"uci": [ "vynbox" ],
+			"ubus": {
+				"luci.vynbox": [ "*" ]
+			}
+		}
+	}
+}

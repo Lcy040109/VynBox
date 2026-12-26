@@ -1,0 +1,269 @@
+#!/bin/sh
+
+SUB_DIR="${VYNBOX_SUB_DIR:-/usr/share/vynbox/config/sub}"
+SINGBOX_DIR="${VYNBOX_SINGBOX_DIR:-/usr/share/vynbox/config/singbox}"
+BACKUP_DIR="${VYNBOX_BACKUP_DIR:-/usr/share/vynboxbackup}"
+TEMPLATE_DIR="${VYNBOX_TEMPLATE_DIR:-/usr/share/vynbox/config/custom}"
+LIST_FILE="${VYNBOX_LIST_FILE:-$BACKUP_DIR/confit_list.conf}"
+BIND_FILE="${VYNBOX_BIND_FILE:-$BACKUP_DIR/template_bindings.conf}"
+STATUS_FILE="${VYNBOX_STATUS_FILE:-$BACKUP_DIR/subscription_update.status}"
+LOCK_DIR="${VYNBOX_LOCK_DIR:-/tmp/vynbox_subscription_update.lock}"
+UPDATE_LOG="${VYNBOX_UPDATE_LOG:-/tmp/vynbox_update.txt}"
+SERVICE_CMD="${VYNBOX_SERVICE_CMD:-/etc/init.d/vynbox}"
+TMP_DIR="${VYNBOX_TMP_DIR:-/tmp}"
+
+cron_due() {
+	local interval last
+	[ "$(uci -q get vynbox.config.auto_subscription_update 2>/dev/null)" = "1" ] || return 1
+	"$SERVICE_CMD" status >/dev/null 2>&1 || return 1
+	interval="$(uci -q get vynbox.config.subscription_update_interval 2>/dev/null)"
+	echo "$interval" | grep -Eq '^[0-9]+$' && [ "$interval" -gt 0 ] || interval=72
+	last="$(sed -n 's/^last_run=//p' "$STATUS_FILE" 2>/dev/null | head -1)"
+	echo "$last" | grep -Eq '^[0-9]+$' || last=0
+	[ $(($(date +%s) - last)) -ge $((interval * 3600)) ]
+}
+
+if [ "$1" = "--cron" ]; then
+	cron_due || exit 0
+	set -- --all
+fi
+
+. /usr/share/vynbox/update/sub_download.sh
+
+updated=0
+unchanged=0
+failed=0
+skipped=0
+restart_needed=0
+started_at="$(date +%s)"
+message=""
+record_status=0
+[ "$1" = "--all" ] && record_status=1
+
+log_update() {
+	printf '  %s - %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" >>"$UPDATE_LOG"
+}
+
+write_status() {
+	local tmp
+	mkdir -p "$(dirname "$STATUS_FILE")" >/dev/null 2>&1
+	tmp="${STATUS_FILE}.tmp.$$"
+	cat >"$tmp" <<EOF
+running=$1
+last_run=$started_at
+finished_at=$2
+updated=$updated
+unchanged=$unchanged
+failed=$failed
+skipped=$skipped
+message=$message
+EOF
+	mv "$tmp" "$STATUS_FILE"
+}
+
+cleanup() {
+	rm -rf "$LOCK_DIR" >/dev/null 2>&1
+}
+
+if ! mkdir "$LOCK_DIR" >/dev/null 2>&1; then
+	exit 75
+fi
+trap cleanup EXIT INT TERM
+[ "$record_status" = "1" ] && write_status 1 0
+
+safe_name() {
+	case "$1" in
+		''|*/*|*..*) return 1 ;;
+	esac
+	return 0
+}
+
+subscription_ua() {
+	local target ua
+	target="$1"
+	ua=""
+	[ -r "${target}.ua" ] && ua="$(sed -n '1p' "${target}.ua" 2>/dev/null)"
+	[ -n "$ua" ] || ua="$(uci -q get vynbox.config.sub_ua 2>/dev/null)"
+	[ -n "$ua" ] || ua="$DEFAULT_SUB_UA"
+	printf '%s' "$ua"
+}
+
+save_subscription_ua() {
+	printf '%s\n' "$2" >"${1}.ua"
+}
+
+service_running() {
+	[ "$("$SERVICE_CMD" status 2>/dev/null)" = "running" ]
+}
+
+template_output_name() {
+	local sub tpl
+	sub="$(printf '%s' "$1" | sed -e 's/\.[Yy][Aa][Mm][Ll]$//' -e 's/\.[Yy][Mm][Ll]$//' -e 's/[^A-Za-z0-9._-]/-/g')"
+	tpl="$(printf '%s' "$2" | sed -e 's/\.[Yy][Aa][Mm][Ll]$//' -e 's/\.[Yy][Mm][Ll]$//' -e 's/[^A-Za-z0-9._-]/-/g')"
+	printf '_merged_%s__%s.yaml' "${sub:-sub}" "${tpl:-template}"
+}
+
+apply_template() {
+	local name target template merged merged_path use_config
+	name="$1"
+	target="$2"
+	[ -r "$BIND_FILE" ] || return 0
+	[ -x /usr/share/vynbox/update/template_merge.sh ] || return 0
+	template="$(awk -F '#' -v n="$name" '$1==n && ($3=="1" || $3=="true") {print $2; exit}' "$BIND_FILE")"
+	[ -n "$template" ] && [ -r "$TEMPLATE_DIR/$template" ] || return 0
+	merged="$(template_output_name "$name" "$template")"
+	merged_path="$TEMPLATE_DIR/$merged"
+	if sh /usr/share/vynbox/update/template_merge.sh "$target" "$TEMPLATE_DIR/$template" "$merged_path" >/dev/null 2>&1; then
+		use_config="$(uci -q get vynbox.config.use_config 2>/dev/null)"
+		if [ "$use_config" = "$target" ] || [ "$use_config" = "$merged_path" ]; then
+			uci -q set vynbox.config.use_config="$merged_path"
+			uci -q set vynbox.config.config_type='3'
+			uci -q commit vynbox >/dev/null 2>&1
+			restart_needed=1
+		fi
+	else
+		log_update "模板生成失败：${name} <- ${template}"
+	fi
+}
+
+update_mihomo() {
+	local name url typ target tmp hdr ua use_config config_type
+	name="$1"
+	url="$2"
+	typ="$3"
+	safe_name "$name" || return 1
+	case "$typ" in clash|meta) ;; *) skipped=$((skipped + 1)); return 0 ;; esac
+	target="$SUB_DIR/$name"
+	[ -f "$target" ] || { skipped=$((skipped + 1)); return 0; }
+	tmp="$TMP_DIR/vynbox_sub_$$.yaml"
+	hdr="$TMP_DIR/vynbox_sub_$$.hdr"
+	ua="$(subscription_ua "$target")"
+	if ! download_to "$url" "$tmp" "$hdr" "$ua"; then
+		failed=$((failed + 1))
+		log_update "更新失败（${DOWNLOAD_ERROR:-下载失败}）：$name"
+		rm -f "$tmp" "$hdr"
+		return 1
+	fi
+	if ! grep -Eq '^(proxies|proxy-providers):' "$tmp" 2>/dev/null; then
+		failed=$((failed + 1))
+		log_update "更新失败（无效 Mihomo 配置）：$name"
+		rm -f "$tmp" "$hdr"
+		return 1
+	fi
+	if cmp -s "$tmp" "$target"; then
+		update_info "$hdr" "$target"
+		save_subscription_ua "$target" "$ua"
+		unchanged=$((unchanged + 1))
+		rm -f "$tmp" "$hdr"
+		return 0
+	fi
+	if ! mv "$tmp" "$target"; then
+		failed=$((failed + 1))
+		rm -f "$hdr"
+		return 1
+	fi
+	update_info "$hdr" "$target"
+	save_subscription_ua "$target" "$ua"
+	rm -f "$hdr"
+	updated=$((updated + 1))
+	use_config="$(uci -q get vynbox.config.use_config 2>/dev/null)"
+	config_type="$(uci -q get vynbox.config.config_type 2>/dev/null)"
+	[ "$config_type" = "1" ] && [ "$use_config" = "$target" ] && restart_needed=1
+	apply_template "$name" "$target"
+	log_update "更新完成：$name"
+}
+
+valid_singbox() {
+	ucode -e 'import { readfile } from "fs"; let c = json(readfile(ARGV[0])); exit(type(c) == "object" && type(c.outbounds) == "array" && length(c.outbounds) > 0 ? 0 : 1);' "$1" >/dev/null 2>&1
+}
+
+update_singbox() {
+	local name target url tmp hdr ua active
+	name="$1"
+	safe_name "$name" || return 1
+	target="$SINGBOX_DIR/$name"
+	[ -f "$target" ] && [ -r "$target.url" ] || { skipped=$((skipped + 1)); return 0; }
+	url="$(sed -n '1p' "$target.url")"
+	[ -n "$url" ] || { skipped=$((skipped + 1)); return 0; }
+	tmp="$TMP_DIR/vynbox_sb_$$.json"
+	hdr="$TMP_DIR/vynbox_sb_$$.hdr"
+	ua="$(subscription_ua "$target")"
+	if ! download_to "$url" "$tmp" "$hdr" "$ua"; then
+		failed=$((failed + 1))
+		log_update "更新失败（${DOWNLOAD_ERROR:-下载失败}）：$name"
+		rm -f "$tmp" "$hdr"
+		return 1
+	fi
+	if ! valid_singbox "$tmp"; then
+		failed=$((failed + 1))
+		log_update "更新失败（无效 sing-box 配置）：$name"
+		rm -f "$tmp" "$hdr"
+		return 1
+	fi
+	if cmp -s "$tmp" "$target"; then
+		update_info "$hdr" "$target"
+		save_subscription_ua "$target" "$ua"
+		unchanged=$((unchanged + 1))
+		rm -f "$tmp" "$hdr"
+		return 0
+	fi
+	if ! mv "$tmp" "$target"; then
+		failed=$((failed + 1))
+		rm -f "$hdr"
+		return 1
+	fi
+	update_info "$hdr" "$target"
+	save_subscription_ua "$target" "$ua"
+	rm -f "$hdr"
+	updated=$((updated + 1))
+	active="$(uci -q get vynbox.config.singbox_active 2>/dev/null)"
+	[ "$active" = "$name" ] && restart_needed=1
+	log_update "更新完成：$name"
+}
+
+update_all() {
+	local name url typ url_file
+	if [ -r "$LIST_FILE" ]; then
+		while IFS='#' read -r name url typ _rest; do
+			[ -n "$name" ] && [ -n "$url" ] || continue
+			update_mihomo "$name" "$url" "$typ" || true
+		done <"$LIST_FILE"
+	fi
+	for url_file in "$SINGBOX_DIR"/*.url; do
+		[ -f "$url_file" ] || continue
+		name="$(basename "$url_file" .url)"
+		update_singbox "$name" || true
+	done
+}
+
+case "$1" in
+	--all)
+		update_all
+		;;
+	--mihomo)
+		line="$(awk -F '#' -v n="$2" '$1==n {print; exit}' "$LIST_FILE" 2>/dev/null)"
+		[ -n "$line" ] || { failed=1; message="subscription not found"; }
+		if [ -n "$line" ]; then
+			name="$(printf '%s' "$line" | awk -F '#' '{print $1}')"
+			url="$(printf '%s' "$line" | awk -F '#' '{print $2}')"
+			typ="$(printf '%s' "$line" | awk -F '#' '{print $3}')"
+			update_mihomo "$name" "$url" "$typ" || true
+		fi
+		;;
+	--singbox)
+		update_singbox "$2" || true
+		;;
+	*)
+		failed=1
+		message="invalid arguments"
+		;;
+esac
+
+if [ "$restart_needed" = "1" ] && service_running; then
+	"$SERVICE_CMD" restart >/dev/null 2>&1
+fi
+
+finished_at="$(date +%s)"
+[ -n "$message" ] || message="updated=$updated unchanged=$unchanged failed=$failed skipped=$skipped"
+[ "$record_status" = "1" ] && write_status 0 "$finished_at"
+[ "$failed" -eq 0 ]

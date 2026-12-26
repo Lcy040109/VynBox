@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:path/path.dart' as p;
 
+import 'concord_controller.dart';
 import 'core_types.dart';
 
 /// Result of running a core binary's built-in config pre-flight test command.
@@ -76,9 +77,7 @@ class ExternalCoreRunner {
       case CoreKind.mihomoSmart:
         return ['-d', workDir, '-t', '-f', configPath];
       case CoreKind.concord:
-        throw UnsupportedError(
-          'Concord is experimental and not integrated in Phase 4.',
-        );
+        return ['-t', '-c', configPath];
     }
   }
 
@@ -97,9 +96,7 @@ class ExternalCoreRunner {
       case CoreKind.mihomoSmart:
         return ['-d', workDir, '-f', configPath];
       case CoreKind.concord:
-        throw UnsupportedError(
-          'Concord is experimental and not integrated in Phase 4.',
-        );
+        return ['run', '-c', configPath, '-d', workDir];
     }
   }
 
@@ -217,6 +214,16 @@ class ExternalCoreRunner {
   /// Extracts the real error/fatal line from core precheck output while ignoring
   /// trailing bare `configuration file ... test failed` summary lines.
   static String extractDiagnosticSummary(String output) {
+    final concord = ConcordPreflightReport.tryParse(output);
+    if (concord != null) {
+      if (!concord.valid && concord.error != null) return concord.error!;
+      if (concord.warnings.isNotEmpty) {
+        return concord.warnings.take(3).map((e) => e.format()).join(' | ');
+      }
+      if (concord.infos.isNotEmpty) {
+        return concord.infos.take(2).map((e) => e.format()).join(' | ');
+      }
+    }
     final lines = output
         .split('\n')
         .map((l) => l.trim())

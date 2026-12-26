@@ -97,7 +97,7 @@ class CoreProxyCompatibility {
   /// cannot run [protocolType] in Unified Auto-Translation mode.
   static String? unifiedUnsupportedReason(CoreKind core, String? protocolType) {
     if (protocolType == null || protocolType.trim().isEmpty) return null;
-    if (core.isMihomoFamily) return null;
+    if (core.isMihomoFamily || core == CoreKind.concord) return null;
     final norm = protocolType
         .trim()
         .toLowerCase()

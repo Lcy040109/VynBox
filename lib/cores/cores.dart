@@ -1,3 +1,5 @@
+export 'concord_adapter.dart';
+export 'concord_controller.dart';
 export 'config_adapter.dart';
 export 'core_capability_matrix.dart';
 export 'core_manager.dart';

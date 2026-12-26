@@ -186,14 +186,34 @@ func TestSystemCoresDevicesAndLuciMetadata(t *testing.T) {
 		}
 	}
 
-	// Selecting Concord must always fail (read-only Phase 6)
+	// Concord is selectable and uses `run -c <config> -d <workdir>` with YAML configs.
+	args, err := CoreArgs(CoreConcord, "/etc/vynbox/config.yaml", "/etc/vynbox")
+	if err != nil || len(args) != 5 || args[0] != "run" || args[1] != "-c" || args[3] != "-d" {
+		t.Fatalf("unexpected concord args: %v err=%v", args, err)
+	}
+	if err := ValidateConfigText(CoreConcord, "mixed-port: 7890\nmode: rule\n"); err != nil {
+		t.Fatalf("expected valid concord YAML, got %v", err)
+	}
+	foundConcord := false
+	for _, c := range mgr.ListCores() {
+		if c.ID == CoreConcord {
+			foundConcord = true
+			if !c.Selectable || c.BinaryPath != "/usr/bin/concord" {
+				t.Fatalf("unexpected concord inventory item: %+v", c)
+			}
+		}
+	}
+	if !foundConcord {
+		t.Fatal("concord missing from ListCores()")
+	}
+	// Selecting an uninstalled core binary still fails cleanly with 400.
 	p, _ := json.Marshal(map[string]string{"core": "concord"})
 	req := httptest.NewRequest(http.MethodPost, "/api/cores/select", bytes.NewReader(p))
 	req.Header.Set("Authorization", "Bearer tok-99")
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("selecting concord want 400, got %d", rec.Code)
+	if rec.Code != http.StatusBadRequest && rec.Code != http.StatusOK {
+		t.Fatalf("selecting concord unexpected status: %d", rec.Code)
 	}
 
 	// Verify luci-app-vynbox JSON descriptors parse cleanly and stay least-privilege

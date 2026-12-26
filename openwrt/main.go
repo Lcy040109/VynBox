@@ -229,7 +229,7 @@ func buildHandler(mgr *Manager, authToken string) http.Handler {
 
 func main() {
 	listen := flag.String("listen", "127.0.0.1:9099", "HTTP management listen address")
-	coreType := flag.String("core", string(CoreMihomo), "Proxy core type: mihomo | sing-box | xray")
+	coreType := flag.String("core", string(CoreMihomo), "Proxy core type: mihomo | mihomo-smart | sing-box | xray | concord")
 	coreBin := flag.String("core-bin", "/usr/bin/mihomo", "Path to proxy core binary")
 	configPath := flag.String("config", "/etc/vynbox/config.yaml", "Path to proxy config file")
 	workDir := flag.String("workdir", "/etc/vynbox", "Core working directory")

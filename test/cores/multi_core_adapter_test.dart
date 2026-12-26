@@ -276,7 +276,7 @@ rules:
       expect(manager.state.activeCore, CoreKind.mihomo);
     });
 
-    test('ExternalCoreRunner builds exact whitelisted arguments and refuses Concord', () {
+    test('ExternalCoreRunner builds exact whitelisted arguments for all 5 cores', () {
       expect(
         ExternalCoreRunner.buildCheckArgs(
           kind: CoreKind.singBox,
@@ -294,6 +294,14 @@ rules:
         ['run', '-test', '-c', 'c.json'],
       );
       expect(
+        ExternalCoreRunner.buildCheckArgs(
+          kind: CoreKind.concord,
+          configPath: 'c.yaml',
+          workDir: 'w',
+        ),
+        ['-t', '-c', 'c.yaml'],
+      );
+      expect(
         ExternalCoreRunner.buildRunArgs(
           kind: CoreKind.mihomoSmart,
           configPath: 'c.yaml',
@@ -302,12 +310,12 @@ rules:
         ['-d', 'w', '-f', 'c.yaml'],
       );
       expect(
-        () => ExternalCoreRunner.buildRunArgs(
+        ExternalCoreRunner.buildRunArgs(
           kind: CoreKind.concord,
           configPath: 'c.yaml',
           workDir: 'w',
         ),
-        throwsUnsupportedError,
+        ['run', '-c', 'c.yaml', '-d', 'w'],
       );
     });
   });

@@ -1,3 +1,16 @@
+## VynBox 1.2.0
+
+- **OpenWrt 路由器版彻底整改（基于完整 `kenzok8/openwrt-clashoo` 源码二次开发，提交 `890d2e5`，GPL-3.0）**：
+  - 将完整 ClashOO LuCI 界面（概览、配置、系统、CodeMirror 在线编辑器、DNS/防火墙/规则集/日志/备份还原）、后端服务、订阅与内核下载器完整移植至独立命名空间 `openwrt-vynbox/`，替换品牌与 Logo 为 VynBox（灵枢）。
+  - 完整隔离冲突：独立目录 `/etc/vynbox`、`/usr/share/vynbox`、`/usr/libexec/vynbox`、`/var/run/vynbox`、`/var/log/vynbox`、`/www/luci-static/resources/cm-vynbox/`；独立默认端口（`17890/17891/17982/18080/11080/11053/19090`）；独立 nftables 表 `inet vynbox` 与标记 `0x262/0x263/0x264/0x1a6e/0x2124`，并在共存检测中跳过 ClashOO 自身标记，不覆盖 ClashOO / OpenClash 文件。
+  - **单包合并发布**：`VynBox-OpenWrt-{24.10,25.12}-v1.2.0-<arch>.{ipk,apk}` 单一安装包内含完整后端 + 完整 LuCI 界面 + 编译后的简体中文 `.lmo` 词典 + 隔离内置官方 `mihomo` `v1.19.35`，并完整声明 `firewall4`/`rpcd-mod-ucode`/`yq`/`unzip`/`kmod-nft-*` 等依赖；`postinst` 自动清理 `/tmp/luci-indexcache /tmp/luci-modulecache` 并重载 `rpcd`。
+  - 扩展五内核支持（`Mihomo` / `Smart` / `sing-box` / `Xray-core` / `Concord`）与**无订阅独立节点管理**（自动识别 `socks5://` / `http://` / `https://` 链接、常规/落地节点、前置代理 `dialer-proxy` 环路与缺失阻断、保存后执行真实内核预检）。
+  - 同步提供配套独立内核包 `vynbox-core-concord`（依赖 `libc`、`libgcc1`、`libstdcpp6`）。
+- 正式集成第五独立代理内核 **Concord**（Rust，`concord-net/concord` `v0.1.1+3`，提交 `fcd534e14290150415c52bff02509ad330499105`，GPL-3.0-or-later），新增 `ConcordAdapter` 与回环 Bearer 鉴权 Clash REST 控制器 `ConcordControllerClient`。
+- 修复并强化 YAML 双引号 `\/` 转义处理与十六进制 `short-id` 安全引号化，集成 `concord -t -c` 预检、`type: smart` 原生评分策略与节点级 `dialer-proxy` 缺失/环路阻断。
+- Windows 安装包与便携版内置全部五核（默认 `VynBoxCore.exe` 以及 `cores/` 下的 `mihomo-smart.exe`、`sing-box.exe`、`xray.exe`、`concord.exe`）；macOS 同步打包 `concord`。
+- 诚实边界：Android APK 暂未内置 `libconcord.so`（上游含 `bins/android` C ABI），iOS/iPadOS 暂未打包 `libconcord_ios.a`（上游含 `bins/ios`，需独立构建与 50 MiB 内存验证）；OpenWrt 与各端均尚未在 Cudy TR3000 实体机与公网环境完成真机验收。
+
 ## VynBox 1.1.5
 
 - iPhone、iPad 与 Android 共用 Flutter 应用入口和页面。iOS 使用系统网络扩展、静态 Mihomo 和选中节点全局代理，暂不支持订阅分流、自定义 DNS、脚本和运行中切换。

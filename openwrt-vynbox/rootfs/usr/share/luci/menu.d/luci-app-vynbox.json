@@ -1,0 +1,45 @@
+{
+  "admin/services/vynbox": {
+    "title": "VynBox",
+    "order": 60,
+    "action": {
+      "type": "firstchild"
+    },
+    "depends": {
+      "acl": ["luci-app-vynbox"]
+    }
+  },
+  "admin/services/vynbox/overview": {
+    "title": "Overview",
+    "order": 10,
+    "action": {
+      "type": "view",
+      "path": "vynbox/overview"
+    },
+    "depends": {
+      "acl": ["luci-app-vynbox"]
+    }
+  },
+  "admin/services/vynbox/config": {
+    "title": "Configuration",
+    "order": 20,
+    "action": {
+      "type": "view",
+      "path": "vynbox/config"
+    },
+    "depends": {
+      "acl": ["luci-app-vynbox"]
+    }
+  },
+  "admin/services/vynbox/system": {
+    "title": "System",
+    "order": 30,
+    "action": {
+      "type": "view",
+      "path": "vynbox/system"
+    },
+    "depends": {
+      "acl": ["luci-app-vynbox"]
+    }
+  }
+}

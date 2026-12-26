@@ -55,7 +55,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
       CoreKind.mihomoSmart => 'alpha-smart-1348c4d',
       CoreKind.singBox => 'v1.14.9',
       CoreKind.xray => 'v26.11.9',
-      CoreKind.concord => 'v0.1.0+3',
+      CoreKind.concord => 'v0.1.1+3',
     };
   }
 
@@ -580,11 +580,12 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
                 ListItem(
                   leading: AppIcon(Icons.extension_outlined),
                   title: Text('Concord'),
-                  subtitle: Text('实验研究阶段，未开放'),
+                  subtitle: Text('iOS / iPadOS 暂未打包静态库（官方源码含 bins/ios，需独立构建与 50MB 内存验证）'),
                 ),
               ],
             ),
-          if (!system.isIOS) _buildUpcomingMatrixSection(context),
+          if (!system.isIOS && CoreRegistry.upcomingCapabilities.isNotEmpty)
+            _buildUpcomingMatrixSection(context),
         ],
       ),
     );

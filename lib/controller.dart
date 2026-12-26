@@ -382,6 +382,7 @@ class AppController {
     }
     if (coreMgr != null && coreMgr.externalRunner.isRunning) {
       await coreMgr.externalRunner.stop();
+      coreMgr.concordController = null;
     }
     final currentProfile = _ref.read(currentProfileProvider);
     if (currentProfile == null) {

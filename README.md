@@ -7,12 +7,12 @@
 ### **One Box. Multiple Cores.** · 一软多核，自由连接
 
 **现代化跨平台统一多内核网络代理平台**  
-一套极简一致的原生界面，统一驾驭 **Mihomo · Mihomo Smart · sing-box · Xray-core** 四大开源代理内核。
+一套极简一致的原生界面，统一驾驭 **Mihomo · Mihomo Smart · sing-box · Xray-core · Concord** 五大开源代理内核。
 
 [![Release](https://img.shields.io/github/v/release/Lcy040109/VynBox?style=flat-square&color=111111&label=Release)](https://github.com/Lcy040109/VynBox/releases)
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-222222?style=flat-square)](./LICENSE)
 [![Platforms](https://img.shields.io/badge/Platforms-Android%20%7C%20Windows%20%7C%20macOS%20%7C%20iOS%20%7C%20OpenWrt-333333?style=flat-square)](https://github.com/Lcy040109/VynBox/releases)
-[![Cores](https://img.shields.io/badge/Cores-Mihomo%20%7C%20Smart%20%7C%20sing--box%20%7C%20Xray-000000?style=flat-square)](#核心架构与内核矩阵)
+[![Cores](https://img.shields.io/badge/Cores-Mihomo%20%7C%20Smart%20%7C%20sing--box%20%7C%20Xray%20%7C%20Concord-000000?style=flat-square)](#核心架构与内核矩阵)
 
 [立即下载 Releases](https://github.com/Lcy040109/VynBox/releases) · [完整能力矩阵](./docs/CORE_COMPATIBILITY_MATRIX.md) · [全格式通用订阅](#全格式通用订阅导入) · [OpenWrt 路由组件](#openwrt-轻量路由组件) · [安全边界与合规](#安全设计与诚实边界)
 
@@ -24,7 +24,7 @@
 
 VynBox 将内核选择、节点管理和规则配置放在同一个客户端里。用户可以按设备和协议选择适合的内核。
 
-- **一软四核，自由切换**：默认内置稳定版 **Mihomo** 开箱即用；一键切换 **Mihomo Smart**、**sing-box**、**Xray-core**，Android 端单 VPN 统一接管无端口/TUN 争抢，桌面端支持独立内核校验、版本锁定、历史回滚与异常自动恢复。
+- **一软五核，自由切换**：默认内置稳定版 **Mihomo** 开箱即用；一键切换 **Mihomo Smart**、**sing-box**、**Xray-core** 与 **Concord**（Rust），Android 端单 VPN 统一接管无端口/TUN 争抢，桌面端支持独立内核校验、版本锁定、历史回滚与异常自动恢复。
 - **全格式通用订阅，来者不拒**：自动识别 **Clash / Mihomo YAML**、**Base64 / V2Ray 分享链接订阅**（`vless://` `vmess://` `trojan://` `ss://` `hysteria2://` `hy2://` `tuic://` `socks5://`）、**sing-box JSON** 与 **Xray JSON**，支持 URL 订阅、本地文件、剪贴板与扫码直导；同时保留「统一配置自动转换」与「内核原生 JSON」双模式。
 - **工程级安全门禁，拒绝静默泄漏**：内核二进制 SHA-256 完整性校验、切换失败自动回滚、切换期门控暂停转发与 DNS 中继、策略组隐藏 `REJECT` 防直连泄漏拦截、无 `no-resolve` IP 拒绝规则保护、禁止 TLS 明文降级与服务端证书固定校验误译、强制本机回环监听。
 - **真正跨端延伸至路由器**：除 **Android ARM64**（专属 RSA-4096 正式发布签名）与 **Windows AMD64**（安装版 + 免安装便携版）外，独立构建零外部依赖的 **OpenWrt 轻量路由守护进程**（`linux/arm64` & `linux/amd64`）与内嵌 Web 管理面板。
@@ -40,7 +40,7 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 | **Mihomo Smart** | `vernesong/mihomo` | `alpha-smart-1348c4d` | GPL-3.0 | 随 APK 原生集成 | 独立按需导入/管理 | Mihomo 衍生变体，原生支持 Smart 策略组与完整 Clash 规则 |
 | **sing-box** | `SagerNet/sing-box` | `v1.14.9` | GPL-3.0-or-later | 随 APK 集成（限 4 KB 页设备） | 独立按需导入/管理 | 现代化多协议与高级路由内核，支持 Hysteria2 / TUIC / REALITY |
 | **Xray-core** | `XTLS/Xray-core` | `v26.11.9` | MPL-2.0 | 随 APK 原生集成 | 独立按需导入/管理 | 专业协议引擎，支持 VLESS / REALITY / XHTTP / gRPC / WS / Trojan |
-| **Concord** | `concord-net/concord` | `v0.1.0+3` | GPL-3.0-or-later | 阶段六实验规划 | 阶段六实验规划 | Rust 架构实验内核，当前在管理页以只读方式诚实标注，不干扰主程序 |
+| **Concord** | `concord-net/concord` | `v0.1.1+3` | GPL-3.0-or-later | 暂未内置 `libconcord.so`（上游含 `bins/android`） | 内置 `cores/concord.exe`（macOS 含 `concord`） | Rust 第五独立内核，原生 Clash YAML / `type: smart` / `dialer-proxy` / XHTTP / REST API；OpenWrt 提供独立 `vynbox-core-concord` 包 |
 
 > **完整分层对比**：查看协议、安全层、传输层、策略组、防泄漏门禁与跨平台实测边界的逐项明细，请阅读 [**多内核能力与兼容矩阵（CORE_COMPATIBILITY_MATRIX.md）**](./docs/CORE_COMPATIBILITY_MATRIX.md)（App 内「更多 → 内核管理中心 → 多内核能力矩阵」亦可随时离线查阅）。
 >
@@ -64,23 +64,23 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 
 前往 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择正式版，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-| 平台 | v1.1.5 安装包 | 使用范围 |
+| 平台 | v1.2.0 安装包 | 使用范围 |
 | --- | --- | --- |
-| Android ARM64 | `VynBox-Android-v1.1.5-arm64-v8a.apk` | 仅手机或平板，四内核按机型限制启用 |
-| Windows x64 | `VynBox-Windows-v1.1.5-x64.exe` | 另提供 Portable.zip 和 Optional-Cores.zip |
-| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.1.5-架构.ipk` | opkg，另装 LuCI-all.ipk |
-| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.1.5-架构.apk` | apk-tools，另装 LuCI-all.apk。不可用于 Android |
-| macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)，Mac 临时签名，通用 IPA 需自行签名 |
+| Android ARM64 | `VynBox-Android-v1.2.0-arm64-v8a.apk` | 仅手机或平板，内置四核按机型限制启用（Concord 暂未内置） |
+| Windows x64 | `VynBox-Windows-v1.2.0-x64.exe` | 安装版与 Portable.zip 均已内置全部五核（默认 `VynBoxCore.exe` + `cores/` 下四核），另提供独立 Optional-Cores.zip |
+| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.2.0-架构.ipk` | 单包合并（含完整 ClashOO 基础 LuCI 界面、中文词典、后端与内置 `mihomo`）；可选 `vynbox-core-concord` |
+| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.2.0-架构.apk` | 单包合并（apk-tools，含完整界面、中文词典、后端与内置 `mihomo`）；可选 `vynbox-core-concord`。不可用于 Android |
+| macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)，Mac 临时签名（内置五核），通用 IPA 需自行签名 |
 
 ### 本地节点
 
 在配置页的节点管理里，从剪贴板、手动输入、文件或 Android 手机扫码添加节点。未配置订阅时，保存首个启用并应用到托管配置的普通代理节点后，会自动生成「本地节点」。在代理页展开「手动选择」，选中节点后启动。节点独立保存，配置模板不包含密码。
 
-要经前置代理连接，请先把前置节点设为常规节点，再编辑落地节点，选择前置和代理组。统一模式下，Mihomo 和 Smart 使用 `dialer-proxy`，sing-box 使用 `detour`，Xray 使用 `streamSettings.sockopt.dialerProxy`。外部内核只支持能转换的节点与策略组，原生 JSON 模式独立管理。Concord 未开放。
+要经前置代理连接，请先把前置节点设为常规节点，再编辑落地节点，选择前置和代理组。统一模式下，Mihomo、Smart 与 Concord 使用 `dialer-proxy`，sing-box 使用 `detour`，Xray 使用 `streamSettings.sockopt.dialerProxy`。外部内核只支持能转换的节点与策略组，原生 JSON 模式独立管理。Concord 会校验缺失目标与环路，禁止静默降级为直连。
 
 ## OpenWrt 轻量路由组件
 
-[Go 服务与 Web 管理页](openwrt/) 以及 LuCI 源码由 IPK 和 APK 共用。选择 `aarch64_cortex-a53`（含 Cudy TR3000 对应固件）、`aarch64_generic` 或 `x86_64`，实际以路由器包管理器输出为准。两种格式的后端均叫 vynbox，LuCI 组件均叫 luci-app-vynbox。请先备份配置与密钥。升级时不要把通用压缩包直接覆盖到根目录。
+`openwrt-vynbox/` 直接基于 [kenzok8/openwrt-clashoo](https://github.com/kenzok8/openwrt-clashoo)（GPL-3.0）完整开源源码二次开发，已整合为**单一安装包**（无需再分别安装 `LuCI-all`），内置完整概览/配置/系统界面、简体中文 `.lmo` 词典、规则集、独立节点管理与官方 `mihomo`（安装于隔离路径 `/usr/libexec/vynbox/mihomo-stable`，不覆盖 `/usr/bin/mihomo`）。默认端口与防火墙标记与 ClashOO / OpenClash 完整隔离（`17890/17891/17982/18080/11080/11053/19090`，表 `inet vynbox`，标记 `0x262/0x263/0x264/0x1a6e/0x2124`）。选择 `aarch64_cortex-a53`（含 Cudy TR3000 对应固件）、`aarch64_generic` 或 `x86_64`。
 
 ### 构建和发布
 

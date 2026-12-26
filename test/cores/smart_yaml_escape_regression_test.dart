@@ -188,13 +188,17 @@ rules:
       expect(ok.errors, isEmpty);
     });
 
-    test('4) Concord regression: stays experimental Phase 6 and refuses unsafe activation', () {
+    test('4) Concord regression: supports Smart YAML safely without \\/ escapes while staying blocked on Android', () {
       final concord = CoreRegistry.adapterFor(CoreKind.concord);
-      expect(concord.capability.status, CoreIntegrationStatus.experimentalPhase6);
+      expect(concord.capability.status, CoreIntegrationStatus.optionalReady);
       expect(concord.activationBlocker(isAndroid: true), isNotNull);
-      expect(concord.activationBlocker(isAndroid: false), isNotNull);
+      expect(concord.activationBlocker(isAndroid: false), isNull);
       final rep = concord.checkConfigCompatibility(realisticSmartYaml);
-      expect(rep.compatible, isFalse);
+      expect(rep.compatible, isTrue);
+      expect(rep.detectedSmartGroups, isNotEmpty);
+      final prepared = ConcordAdapter.prepareRuntimeYaml(realisticSmartYaml);
+      expect(prepared.success, isTrue);
+      expect(prepared.outputContent, isNot(contains(r'\/')));
     });
 
     test('5) sing-box & Xray-core regression: unified translation + real binary prechecks pass without \\/ corruption', () async {

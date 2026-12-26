@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:yaml/yaml.dart';
 
+import 'concord_adapter.dart';
 import 'config_adapter.dart';
 import 'core_types.dart';
 import 'yaml_serializer.dart';
@@ -385,25 +386,7 @@ class CoreRegistry {
     CoreKind.mihomoSmart: MihomoSmartAdapter(),
     CoreKind.singBox: SingBoxAdapter(),
     CoreKind.xray: XrayCoreAdapter(),
-    CoreKind.concord: PlannedCoreAdapter(
-      capability: const CoreCapability(
-        kind: CoreKind.concord,
-        status: CoreIntegrationStatus.experimentalPhase6,
-        isVariantOfMihomo: false,
-        upstreamRepo: 'concord-net/concord',
-        license: 'GPL-3.0-or-later',
-        verifiedUpstreamVersion: 'v0.1.0+3 (Experimental)',
-        supportsSmartGroup: false,
-        supportsRuleProviders: false,
-        supportsDialerProxy: false,
-        supportsLegacyRelayGroup: false,
-        supportsTun: true,
-        supportsNativeIpc: false,
-        protocols: ['Experimental Rust core — see CORE_COMPATIBILITY.md'],
-      ),
-      reason:
-          'Concord is an experimental Rust core scheduled for Phase 6 verification.',
-    ),
+    CoreKind.concord: ConcordAdapter(),
   };
 
   static CoreAdapter adapterFor(CoreKind kind) => _adapters[kind]!;

@@ -40,12 +40,15 @@ void main() {
       }
 
       final concord = CoreRegistry.adapterFor(CoreKind.concord);
-      expect(concord.capability.status, CoreIntegrationStatus.experimentalPhase6);
-      expect(concord.capability.isSelectable, isFalse);
-      expect(concord.activationBlocker(isAndroid: false), isNotNull);
+      expect(concord.capability.status, CoreIntegrationStatus.optionalReady);
+      expect(concord.capability.isSelectable, isTrue);
+      expect(concord.capability.supportsSmartGroup, isTrue);
+      expect(concord.capability.supportsDialerProxy, isTrue);
+      expect(concord.activationBlocker(isAndroid: false), isNull);
+      expect(concord.activationBlocker(isAndroid: true), isNotNull);
       expect(
         concord.checkConfigCompatibility('mixed-port: 7890').compatible,
-        isFalse,
+        isTrue,
       );
     });
 

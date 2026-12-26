@@ -89,6 +89,7 @@ extension AppControllerStartup on AppController {
       }
       await clashCore.shutdown();
       await CoreManager.maybeInstance?.externalRunner.stop();
+      CoreManager.maybeInstance?.concordController = null;
       if (clashService != null) {
         await clashService!.destroy();
       }

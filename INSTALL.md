@@ -6,9 +6,9 @@ Apple 版本请先阅读 [Mac 安装和 iPhone、iPad 重签说明](docs/APPLE.m
 
 ## Android 和 Windows
 
-- Android ARM64 手机只安装 `VynBox-Android-v1.1.5-arm64-v8a.apk`。覆盖升级需保留原应用并使用同签名发行包。请先备份。sing-box 当前仅适用于 4 KB 内存页设备。
-- Windows x64 安装 `VynBox-Windows-v1.1.5-x64.exe`。本版未签署 Windows 代码签名。便携用户解压对应 Portable ZIP 至新目录，保留原有数据备份。
-- 可选内核压缩包为 `VynBox-Windows-v1.1.5-x64-Optional-Cores.zip`。仅在需要时下载并解压至独立目录，不覆盖应用随附的 VynBoxCore.exe。
+- Android ARM64 手机只安装 `VynBox-Android-v1.2.0-arm64-v8a.apk`。覆盖升级需保留原应用并使用同签名发行包。请先备份。sing-box 当前仅适用于 4 KB 内存页设备；Android 暂未内置 Concord 原生库 `libconcord.so`。
+- Windows x64 安装 `VynBox-Windows-v1.2.0-x64.exe`。安装包与便携版均已直接内置全部五核（默认 `VynBoxCore.exe`，以及 `cores/` 下的 `mihomo-smart.exe`、`sing-box.exe`、`xray.exe`、`concord.exe`），无需另行下载内核。本版未签署 Windows 代码签名。便携用户解压对应 Portable ZIP 至新目录，保留原有数据备份。
+- `VynBox-Windows-v1.2.0-x64-Optional-Cores.zip` 仅作为独立备用内核归档提供（已校验 SHA-256），普通安装用户无需手动解压。
 
 ### 1.1.3 升级注意事项
 
@@ -18,12 +18,12 @@ Apple 版本请先阅读 [Mac 安装和 iPhone、iPad 重签说明](docs/APPLE.m
 
 先在路由器执行 `cat /etc/openwrt_release`，确认固件版本、包管理器与架构。若厂商定制系统不同，请以设备实际输出为准。勿把路由器 APK 安装到手机上。
 
-| 目标 | 架构检查 | 后端和 LuCI 组件 |
+| 目标 | 架构检查 | 推荐安装包 |
 | --- | --- | --- |
-| 24.10 系列，opkg | `opkg print-architecture` | 同版本 IPK 两个 |
-| 25.12 系列，apk | `apk --print-arch` | 同版本 APK 两个 |
+| 24.10 系列，opkg | `opkg print-architecture` | 单个 `VynBox-OpenWrt-24.10-v1.2.0-<架构>.ipk` |
+| 25.12 系列，apk | `apk --print-arch` | 单个 `VynBox-OpenWrt-25.12-v1.2.0-<架构>.apk` |
 
-按设备架构选择 `aarch64_cortex-a53`、`aarch64_generic` 或 `x86_64`。Cudy TR3000 v1 的 [OpenWrt 25.12.0 filogic 构建信息](https://downloads.openwrt.org/releases/25.12.0/targets/mediatek/filogic/profiles.json) 对应 `aarch64_cortex-a53`。LuCI 插件统一选同系列的 `LuCI-all`。所需系统组件包括 luci-base、ucode 和 rpcd-mod-ucode。内核需自行安装，默认路径为 /usr/bin/mihomo。
+v1.2.0 起已基于完整 ClashOO 开源源码整合为**单一安装包**（内含完整 LuCI 界面、中文词典、规则集、防火墙/DNS 脚本与隔离内置 `mihomo`，安装后在 **服务 → VynBox** 直接进入完整管理界面，无需再额外装 `LuCI-all` 或寻找独立面板地址）。默认端口（`17890/17891/17982/18080/11080/11053/19090`）与防火墙标记均与 ClashOO / OpenClash 隔离。如需使用 **Concord**，可额外安装配套独立内核包 `vynbox-core-concord`（依赖 `libc`、`libgcc1`、`libstdcpp6`）。
 
 ### 升级前
 

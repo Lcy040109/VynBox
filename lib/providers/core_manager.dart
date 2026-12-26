@@ -253,7 +253,41 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       late final int listenPort;
       late final String newContent;
 
-      if (active == CoreKind.mihomoSmart) {
+      if (active == CoreKind.concord) {
+        final yaml = await _readActiveProfileYaml();
+        if (yaml == null || yaml.trim().isEmpty) {
+          globalState.showNotifier('当前无有效订阅配置，无法同步节点。');
+          return false;
+        }
+        final ctl = mgr.concordController;
+        if (mgr.externalRunner.isRunning &&
+            mgr.externalRunner.runningCore == CoreKind.concord &&
+            ctl != null) {
+          await ctl.selectProxy(groupName, proxyName);
+          globalState.showNotifier(
+            '已通过 Concord 控制器切换节点：$proxyName',
+          );
+          return true;
+        }
+        final prepared = await mgr.prepareConcordRuntimeConfig(
+          activeProfileYaml: yaml,
+          writeToDisk: false,
+        );
+        if (!prepared.translation.success ||
+            prepared.runtimeConfigPath == null ||
+            prepared.workDir == null ||
+            prepared.translation.outputContent == null) {
+          final reason = prepared.translation.errors.isNotEmpty
+              ? prepared.translation.errors.first
+              : '无法为 Concord 生成有效运行配置。';
+          globalState.showNotifier('节点同步失败并已保留原配置：$reason');
+          return false;
+        }
+        configPath = prepared.runtimeConfigPath!;
+        workDir = prepared.workDir!;
+        listenPort = prepared.listenPort;
+        newContent = prepared.translation.outputContent!;
+      } else if (active == CoreKind.mihomoSmart) {
         final yaml = await _readActiveProfileYaml();
         if (yaml == null || yaml.trim().isEmpty) {
           globalState.showNotifier('当前无有效订阅配置，无法同步节点。');
@@ -589,6 +623,43 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         }
       }
 
+      if (target == CoreKind.concord) {
+        final yaml = await _readActiveProfileYaml();
+        if (yaml == null || yaml.trim().isEmpty) {
+          throw const FormatException('当前无有效订阅配置，无法启动 Concord。');
+        }
+        final prepared = await mgr.prepareConcordRuntimeConfig(
+          activeProfileYaml: yaml,
+        );
+        if (!prepared.translation.success ||
+            prepared.runtimeConfigPath == null ||
+            prepared.workDir == null) {
+          throw StateError(
+            prepared.translation.errors.isNotEmpty
+                ? prepared.translation.errors.first
+                : '无法为 Concord 生成有效运行配置。',
+          );
+        }
+        final ctl = (prepared.controllerAddress != null &&
+                prepared.controllerSecret != null)
+            ? ConcordControllerClient.fromAddress(
+                prepared.controllerAddress!,
+                secret: prepared.controllerSecret!,
+              )
+            : null;
+        mgr.concordController = null;
+        await mgr.externalRunner.start(
+          kind: CoreKind.concord,
+          binaryPath: executablePath,
+          configPath: prepared.runtimeConfigPath!,
+          workDir: prepared.workDir!,
+          expectedListenPort: prepared.listenPort,
+          beforeStop: release,
+        );
+        mgr.concordController = ctl;
+        return;
+      }
+      mgr.concordController = null;
       if (mgr.usesStandaloneSmart) {
         final yaml = await _readActiveProfileYaml();
         if (yaml == null || yaml.trim().isEmpty) {

@@ -49,6 +49,14 @@ CORES = {
                    "488963e676e06f5e48547f9dd38116aaca8de4234959b4272ae8f284e658dfd0",
                    "e0421c5877c4819f672b5bc56e553502a4e14efcc17ec88691240a5d7f52cc31"),
     }),
+    "concord": ("concord-net/concord", "v0.1.1+3", {
+        "arm64": ("concord-v0.1.1.3-aarch64-apple-darwin",
+                  "63ce5f73edd5478e2ff8ca7e78c97e0e240a9b616a718733059dbdf00830b794",
+                  "63ce5f73edd5478e2ff8ca7e78c97e0e240a9b616a718733059dbdf00830b794"),
+        "x86_64": ("concord-v0.1.1.3-x86_64-apple-darwin",
+                   "c5d2b139020c708194d396a6fe09dbe576999c4ad122b89bb4a5cdf856fd9fb8",
+                   "c5d2b139020c708194d396a6fe09dbe576999c4ad122b89bb4a5cdf856fd9fb8"),
+    }),
 }
 
 
@@ -104,7 +112,9 @@ def extract(asset, archive_path, name):
     if asset.endswith(".zip"):
         with zipfile.ZipFile(io.BytesIO(raw)) as z:
             return z.read("xray")
-    return gzip.decompress(raw)
+    if asset.endswith(".gz"):
+        return gzip.decompress(raw)
+    return raw
 
 
 def sha256_file(path):

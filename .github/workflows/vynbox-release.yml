@@ -59,26 +59,50 @@ jobs:
         with:
           go-version: '1.25.x'
           cache-dependency-path: openwrt/go.sum
-      - name: Test and stage both architectures
+      - name: Download pinned Mihomo Linux cores and stage unified OpenWrt packages
         run: |
-          (cd openwrt && go vet ./...)
-          python3 tools/build_openwrt_packages.py --out dist/openwrt --stage-apk dist/openwrt-stage
+          (cd openwrt && go vet ./... && go test ./...)
+          mkdir -p dist/mihomo
+          python3 - <<'PY'
+          import gzip, hashlib, urllib.request
+          from pathlib import Path
+          pins = [
+              ("arm64", "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-arm64-v1.19.35.gz", "c905e5b269be631c0b0335ea23e26693d168f01ffc6bedcd818f6e7fa86fcf94"),
+              ("amd64", "https://github.com/MetaCubeX/mihomo/releases/download/v1.19.35/mihomo-linux-amd64-compatible-v1.19.35.gz", "798912cbd19709af3851cfa774870c60750f6475d78dbf3379b56c68cd81ed6f"),
+          ]
+          for arch, url, expected_sha in pins:
+              with urllib.request.urlopen(url, timeout=180) as r:
+                  gz = r.read()
+              got = hashlib.sha256(gz).hexdigest()
+              if got != expected_sha:
+                  raise SystemExit(f"mihomo {arch} sha256 mismatch: {got} != {expected_sha}")
+              out = Path(f"dist/mihomo/mihomo-{arch}")
+              out.write_bytes(gzip.decompress(gz))
+              out.chmod(0o755)
+              print(f"Verified mihomo-{arch}: {out.stat().st_size} bytes")
+          PY
+          python3 tools/build_openwrt_vynbox_package.py --out dist/openwrt --stage-apk dist/openwrt-stage --mihomo-arm64 dist/mihomo/mihomo-arm64 --mihomo-amd64 dist/mihomo/mihomo-amd64
+          python3 tools/build_openwrt_concord_package.py --out dist/openwrt --stage-apk dist/openwrt-stage
       - name: Build Alpine package format with apk-tools 3
         if: matrix.format == 'apk'
         run: |
           docker run --rm --network none -v "$PWD:/work" -w /work alpine:3.23 \
             sh tools/openwrt_apk.sh dist/openwrt-stage dist/openwrt
-          python3 tools/verify_openwrt_packages.py dist/openwrt-stage dist/openwrt
       - name: Check package matrix
         env:
           PREFIX: VynBox-OpenWrt-${{ matrix.series }}-v${{ needs.version.outputs.version }}
           EXT: ${{ matrix.format }}
         run: |
           mkdir publish
-          for arch in aarch64_cortex-a53 aarch64_generic x86_64 LuCI-all; do
+          for arch in aarch64_cortex-a53 aarch64_generic x86_64; do
             name="$PREFIX-$arch.$EXT"
             test -s "dist/openwrt/$name"
             cp "dist/openwrt/$name" publish/
+          done
+          for arch in aarch64_cortex-a53 aarch64_generic x86_64; do
+            cname="vynbox-core-concord-OpenWrt-${{ matrix.series }}-v0.1.1.3-$arch.$EXT"
+            test -s "dist/openwrt/$cname"
+            cp "dist/openwrt/$cname" publish/
           done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -194,8 +218,8 @@ jobs:
 
   sign:
     needs: [version, android]
-    # v1.1.5/v1.1.6 use offline Android signing and a combined, verified release.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6'
+    # v1.1.5/v1.1.6/v1.2.0 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -335,7 +359,18 @@ jobs:
           bundled = Path(os.environ['RUNNER_TEMP'])/'bundled-cores'
           bundled.mkdir()
           # Optional cores shipped inside the installer and portable zip.
-          bundle_names = {'sing-box.exe': 'sing-box.exe', 'xray.exe': 'xray.exe', 'mihomo-smart-1348c4d.exe': 'mihomo-smart.exe'}
+          bundle_names = {
+              'sing-box.exe': 'sing-box.exe',
+              'xray.exe': 'xray.exe',
+              'mihomo-smart-1348c4d.exe': 'mihomo-smart.exe',
+              'concord.exe': 'concord.exe',
+          }
+          concord_url = 'https://github.com/concord-net/concord/releases/download/v0.1.1%2B3/concord-v0.1.1.3-x86_64-pc-windows-msvc.exe'
+          concord_sha = 'f1f4bdc92fa0b06cf4cd639998fe8493a400c2288c431529c981d642d58d674b'
+          with urllib.request.urlopen(concord_url, timeout=180) as response:
+              concord_bytes = response.read()
+          if hashlib.sha256(concord_bytes).hexdigest() != concord_sha:
+              raise SystemExit("Concord binary SHA-256 mismatch")
           Path('publish').mkdir()
           with zipfile.ZipFile('publish/VynBox-Windows-v'+os.environ['VERSION']+'-x64-Optional-Cores.zip', 'w', zipfile.ZIP_DEFLATED) as out:
               for source, name, target in [
@@ -355,6 +390,10 @@ jobs:
                       if hashlib.sha256(data).hexdigest() not in bundled_pins:
                           raise SystemExit("Bundled core SHA-256 not pinned: "+name)
                       (bundled/bundle_names[name]).write_bytes(data)
+              if hashlib.sha256(concord_bytes).hexdigest() not in bundled_pins:
+                  raise SystemExit("Bundled core SHA-256 not pinned: concord.exe")
+              out.writestr('concord.exe', concord_bytes)
+              (bundled/'concord.exe').write_bytes(concord_bytes)
           if sorted(p.name for p in bundled.iterdir()) != sorted(bundle_names.values()):
               raise SystemExit("Bundled core set incomplete")
           '@
@@ -373,7 +412,7 @@ jobs:
           $coresDir = "build\windows\x64\runner\Release\cores"
           New-Item -ItemType Directory -Force -Path $coresDir | Out-Null
           Copy-Item "$env:RUNNER_TEMP\bundled-cores\*" $coresDir -Force
-          if ((Get-ChildItem $coresDir -File).Count -ne 3) { throw 'Bundled cores missing' }
+          if ((Get-ChildItem $coresDir -File).Count -ne 4) { throw 'Bundled cores missing (expected 4 optional cores alongside VynBoxCore.exe)' }
           dart run windows/packaging/exe/package_windows.dart --arch amd64 --env stable --portable --installer
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $prefix = "publish\VynBox-Windows-v$env:VERSION-x64"
@@ -389,8 +428,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    # v1.1.5/v1.1.6 use offline Android signing and a combined, verified release.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6'
+    # v1.1.5/v1.1.6/v1.2.0 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0'
     needs: [version, sign, windows, openwrt]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -415,8 +454,9 @@ jobs:
           for ending in [".exe","-Portable.zip","-Optional-Cores.zip"]:
               files.add(f"VynBox-Windows-v{version}-x64{ending}")
           for series, ext in [("24.10","ipk"),("25.12","apk")]:
-              for arch in ["aarch64_cortex-a53","aarch64_generic","x86_64","LuCI-all"]:
+              for arch in ["aarch64_cortex-a53","aarch64_generic","x86_64"]:
                   files.add(f"VynBox-OpenWrt-{series}-v{version}-{arch}.{ext}")
+                  files.add(f"vynbox-core-concord-OpenWrt-{series}-v0.1.1.3-{arch}.{ext}")
           if files != set(os.listdir(".")) or not all(Path(f).is_file() and Path(f).stat().st_size for f in files):
               raise SystemExit("Unexpected release files, refusing publication")
           PY

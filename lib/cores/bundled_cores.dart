@@ -57,6 +57,14 @@ class BundledCores {
         '1ca7a2cf61ba2c5d20b21a80d405b57933939751081cb289f07bd8ddf7cc3185',
       },
     ),
+    BundledCorePin(
+      kind: CoreKind.concord,
+      fileName: 'concord.exe',
+      version: 'v0.1.1+3',
+      sha256: {
+        'f1f4bdc92fa0b06cf4cd639998fe8493a400c2288c431529c981d642d58d674b',
+      },
+    ),
   ];
 
   /// macOS official release binaries (arm64 and x86_64 per-architecture DMGs).
@@ -86,6 +94,15 @@ class BundledCores {
       sha256: {
         '1b2d5ebe3a4c332203db24b81a052c6d6688a7f80705090f031b7416013ee1b2',
         'e0421c5877c4819f672b5bc56e553502a4e14efcc17ec88691240a5d7f52cc31',
+      },
+    ),
+    BundledCorePin(
+      kind: CoreKind.concord,
+      fileName: 'concord',
+      version: 'v0.1.1+3',
+      sha256: {
+        '63ce5f73edd5478e2ff8ca7e78c97e0e240a9b616a718733059dbdf00830b794',
+        'c5d2b139020c708194d396a6fe09dbe576999c4ad122b89bb4a5cdf856fd9fb8',
       },
     ),
   ];

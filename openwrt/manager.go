@@ -81,6 +81,8 @@ func CoreArgs(coreType CoreType, configPath, workDir string) ([]string, error) {
 		return []string{"run", "-c", configPath}, nil
 	case CoreXray:
 		return []string{"run", "-c", configPath}, nil
+	case CoreConcord:
+		return []string{"run", "-c", configPath, "-d", workDir}, nil
 	default:
 		return nil, fmt.Errorf("unsupported core type: %s", coreType)
 	}
@@ -96,6 +98,8 @@ func DefaultBinaryPath(coreType CoreType) string {
 		return "/usr/bin/sing-box"
 	case CoreXray:
 		return "/usr/bin/xray"
+	case CoreConcord:
+		return "/usr/bin/concord"
 	default:
 		return ""
 	}
@@ -117,7 +121,7 @@ func (m *Manager) ListCores() []CoreInventoryItem {
 		{CoreMihomoSmart, "Mihomo Smart", "GPL-3.0", true},
 		{CoreSingBox, "sing-box", "GPL-3.0-or-later", true},
 		{CoreXray, "Xray-core", "MPL-2.0", true},
-		{CoreConcord, "Concord", "GPL-3.0-or-later", false},
+		{CoreConcord, "Concord", "GPL-3.0-or-later", true},
 	}
 
 	out := make([]CoreInventoryItem, 0, len(defs))
@@ -148,9 +152,6 @@ func (m *Manager) ListCores() []CoreInventoryItem {
 }
 
 func (m *Manager) SelectCore(target CoreType) error {
-	if target == CoreConcord {
-		return errors.New("concord is experimental and read-only until phase 6")
-	}
 	bin := DefaultBinaryPath(target)
 	if bin == "" {
 		return fmt.Errorf("unsupported core type: %s", target)
@@ -251,9 +252,9 @@ func ValidateConfigText(coreType CoreType, content string) error {
 		if !strings.HasPrefix(trimmed, "{") || !strings.HasSuffix(trimmed, "}") {
 			return fmt.Errorf("%s requires valid JSON object config", coreType)
 		}
-	case CoreMihomo, CoreMihomoSmart:
+	case CoreMihomo, CoreMihomoSmart, CoreConcord:
 		if !strings.Contains(trimmed, ":") {
-			return errors.New("mihomo requires valid YAML key-value config")
+			return fmt.Errorf("%s requires valid YAML key-value config", coreType)
 		}
 	default:
 		return fmt.Errorf("unsupported core type: %s", coreType)
