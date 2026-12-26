@@ -117,11 +117,13 @@ void main() {
       CoreKind.mihomoSmart,
       CoreKind.singBox,
       CoreKind.xray,
+      CoreKind.concord,
     });
     expect(BundledCores.macos.map((e) => e.kind).toSet(), {
       CoreKind.mihomoSmart,
       CoreKind.singBox,
       CoreKind.xray,
+      CoreKind.concord,
     });
     expect(
       BundledCores.standaloneSmartDigests,

@@ -6,10 +6,15 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
-  test('Mac exposes only the three pinned standalone backends', () {
+  test('Mac exposes the four pinned standalone backends (Smart, sing-box, Xray, Concord)', () {
     expect(
       MacSessionGuard.pins.keys,
-      unorderedEquals([CoreKind.mihomoSmart, CoreKind.singBox, CoreKind.xray]),
+      unorderedEquals([
+        CoreKind.mihomoSmart,
+        CoreKind.singBox,
+        CoreKind.xray,
+        CoreKind.concord,
+      ]),
     );
     final exe = p.join('VynBox.app', 'Contents', 'MacOS', 'VynBox');
     for (final entry in MacSessionGuard.pins.entries) {
