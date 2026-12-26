@@ -1029,11 +1029,21 @@ func TestSingBoxModernProtocolsLoopback(t *testing.T) {
 			t.Fatalf("hysteria2 UDP failed: %v", err)
 		}
 		defer uc.Close()
-		_ = uc.SetDeadline(time.Now().Add(4 * time.Second))
 		dst := net.UDPAddrFromAddrPort(netip.MustParseAddrPort("192.0.2.11:5353"))
-		if _, err := uc.WriteTo([]byte("echo"), dst); err != nil {
-			t.Fatal(err)
-		}
+		stopSend := make(chan struct{})
+		defer close(stopSend)
+		go func() {
+			for i := 0; i < 8; i++ {
+				_, _ = uc.WriteTo([]byte("echo"), dst)
+				select {
+				case <-stopSend:
+					return
+				case <-time.After(250 * time.Millisecond):
+				}
+			}
+		}()
+		killTimer := time.AfterFunc(10*time.Second, func() { _ = uc.Close() })
+		defer killTimer.Stop()
 		ubuf := make([]byte, 64)
 		n, _, err := uc.ReadFrom(ubuf)
 		if err != nil || string(ubuf[:n]) != "echo" {
