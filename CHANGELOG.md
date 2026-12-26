@@ -1,3 +1,8 @@
+## VynBox 1.2.1
+
+- 完整聚合全平台发布包：包含 Android ARM64（正式签名 16 KB 对齐）、Windows x64（内置五核）、macOS ARM64 & Intel（内置五核）、iOS / iPadOS 通用未签名 IPA，以及 OpenWrt 24.10/25.12 ClashOO 单包统一版与 `vynbox-core-concord` 独立内核包。
+- 补齐 `mac_session_guard_test.dart` 与 `bundled_cores_test.dart` 的五核校验覆盖。
+
 ## VynBox 1.2.0
 
 - **OpenWrt 路由器版彻底整改（基于完整 `kenzok8/openwrt-clashoo` 源码二次开发，提交 `890d2e5`，GPL-3.0）**：

@@ -64,12 +64,12 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 
 前往 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择正式版，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-| 平台 | v1.2.0 安装包 | 使用范围 |
+| 平台 | v1.2.1 安装包 | 使用范围 |
 | --- | --- | --- |
-| Android ARM64 | `VynBox-Android-v1.2.0-arm64-v8a.apk` | 仅手机或平板，内置四核按机型限制启用（Concord 暂未内置） |
-| Windows x64 | `VynBox-Windows-v1.2.0-x64.exe` | 安装版与 Portable.zip 均已内置全部五核（默认 `VynBoxCore.exe` + `cores/` 下四核），另提供独立 Optional-Cores.zip |
-| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.2.0-架构.ipk` | 单包合并（含完整 ClashOO 基础 LuCI 界面、中文词典、后端与内置 `mihomo`）；可选 `vynbox-core-concord` |
-| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.2.0-架构.apk` | 单包合并（apk-tools，含完整界面、中文词典、后端与内置 `mihomo`）；可选 `vynbox-core-concord`。不可用于 Android |
+| Android ARM64 | `VynBox-Android-v1.2.1-arm64-v8a.apk` | 仅手机或平板，内置四核按机型限制启用（Concord 暂未内置） |
+| Windows x64 | `VynBox-Windows-v1.2.1-x64.exe` | 安装版与 Portable.zip 均已内置全部五核（默认 `VynBoxCore.exe` + `cores/` 下四核），另提供独立 Optional-Cores.zip |
+| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.2.1-架构.ipk` | 单包合并（含完整 ClashOO 基础 LuCI 界面、中文词典、后端与内置 `mihomo`）；可选 `vynbox-core-concord` |
+| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.2.1-架构.apk` | 单包合并（apk-tools，含完整界面、中文词典、后端与内置 `mihomo`）；可选 `vynbox-core-concord`。不可用于 Android |
 | macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)，Mac 临时签名（内置五核），通用 IPA 需自行签名 |
 
 ### 本地节点
