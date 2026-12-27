@@ -108,7 +108,7 @@ class ConcordAdapter extends CoreAdapter {
 
   @override
   String? activationBlocker({required bool isAndroid}) => isAndroid
-      ? 'Android 需通过随安装包编译的 libconcord.so（C ABI/JNI）启用 Concord，当前 APK 尚未内置该原生库。'
+      ? 'Android 平台受系统 W^X 安全策略限制，Concord 通过随 APK 内置的 libconcord.so（进程内 C ABI/JNI）运行，不支持外部动态导入二进制。'
       : null;
 
   /// Normalizes unquoted hexadecimal `short-id` scalars before YAML parsing so

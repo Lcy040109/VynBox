@@ -386,14 +386,22 @@ data object VpnPlugin {
 
     fun onUpdateNetwork() = synchronized(networkUpdateLock) {
         val dns = getCurrentDns()
-        if (dns != lastDns) {
+        val dnsChanged = dns != lastDns
+        if (dnsChanged) {
             lastDns = dns
             Core.setDns(dns)
         }
         val key = getNetworkKey()
-        if (key != lastNetworkKey) {
+        val keyChanged = key != lastNetworkKey
+        if (keyChanged) {
             lastNetworkKey = key
             Core.setNetworkKey(key)
+        }
+        if ((dnsChanged || keyChanged) && PackagedBackend.selected == "concord" && ConcordNativeBackend.isRunning) {
+            val dnsList = dns.split(",").map { it.trim() }.filter { it.isNotEmpty() }
+            scope.launch {
+                ConcordNativeBackend.updateNetwork(dnsList, interfaceChanged = keyChanged)
+            }
         }
     }
 
@@ -955,7 +963,7 @@ data object VpnPlugin {
         }
     }
 
-    private fun protect(fd: Int): Boolean {
+    internal fun protect(fd: Int): Boolean {
         var retries = 0
         while (retries < 5) {
             val success = runCatching {
@@ -972,6 +980,29 @@ data object VpnPlugin {
         android.util.Log.e("VpnPlugin", "protect failed for fd $fd after retries")
         return false
     }
+
+    internal fun resolveUidForConcord(
+        protocol: Int,
+        source: String,
+        target: String,
+    ): Int = runCatching {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return@runCatching -1
+        fun parseAddr(raw: String): InetSocketAddress {
+            val uri = java.net.URI("tcp://$raw")
+            val host = requireNotNull(uri.host)
+            require(uri.port >= 0)
+            return InetSocketAddress(java.net.InetAddress.getByName(host), uri.port)
+        }
+        connectivity?.getConnectionOwnerUid(protocol, parseAddr(source), parseAddr(target)) ?: -1
+    }.getOrDefault(-1)
+
+    internal fun resolvePackageForConcord(uid: Int): String = runCatching {
+        if (uid < 0) return@runCatching ""
+        uidPageNameMap.getOrPut(uid) {
+            BettboxApplication.getAppContext().packageManager?.getPackagesForUid(uid)
+                ?.firstOrNull() ?: ""
+        }
+    }.getOrDefault("")
 
     private fun resolverProcess(
         protocol: Int,

@@ -4,12 +4,12 @@ VynBox 保留仓库中的 [GNU GPL v3 许可证正文](LICENSE) 和上游源码�
 
 | 项目 | 用途与来源 |
 | --- | --- |
-| [Bettbox](https://github.com/appshubcc/Bettbox) 与 [FlClash](https://github.com/chen08209/FlClash) | Flutter 客户端、桌面集成与界面基础，GPL v3 |
+| [Bettbox](https://github.com/appshubcc/Bettbox) 与 [FlClash](https://github.com/chen08209/FlClash) | Flutter 客户端、桌面集成、界面基础与 Android Concord C ABI/JSON-RPC 集成参考（FlClash `v0.9.7`），GPL v3 |
 | [Mihomo](https://github.com/MetaCubeX/mihomo/tree/v1.19.35) | 主内核及 Windows 试用组合的独立 CLI，GPL v3。嵌入版依赖及本地调整另见 [core/go.mod](core/go.mod) 和 core 源码 |
 | [Mihomo Smart](https://github.com/vernesong/mihomo/tree/1348c4d) | 可选 Smart CLI，GPL v3 |
 | [sing-box](https://github.com/SagerNet/sing-box/tree/v1.14.9) | 可选协议内核，参见 [上游许可](https://github.com/SagerNet/sing-box/blob/v1.14.9/LICENSE) |
 | [Xray-core](https://github.com/XTLS/Xray-core/tree/v26.11.9) | 可选协议内核，MPL 2.0 |
-| [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) | 第五独立 Rust 代理内核（固定版本 `v0.1.1+3`，提交 `fcd534e14290150415c52bff02509ad330499105`），GPL-3.0-or-later；随 Windows/macOS 安装包及 OpenWrt 独立包 `vynbox-core-concord` 分发未修改官方二进制，保留原作者版权与对应源码获取链接 |
+| [Concord](https://github.com/concord-net/concord/tree/fcd534e14290150415c52bff02509ad330499105) | 第五独立 Rust 代理内核（固定版本 `v0.1.1+3`，提交 `fcd534e14290150415c52bff02509ad330499105`），GPL-3.0-or-later；随 Android APK 分发由该固定提交构建的 `libconcord.so`，随 Windows/macOS 安装包及 OpenWrt 独立包 `vynbox-core-concord` 分发未修改官方二进制，保留原作者版权与对应源码获取链接 |
 | [openwrt-clashoo](https://github.com/kenzok8/openwrt-clashoo/tree/890d2e5) | VynBox OpenWrt 路由器版完整二次开发基础（`openwrt-vynbox/`，包含完整 LuCI 界面、后端服务、DNS/fw4/nftables 脚本、规则集与简体中文翻译），GPL-3.0；保留原作者版权与完整许可证 |
 | [OpenWrt](https://github.com/openwrt/openwrt)、[LuCI](https://github.com/openwrt/luci)、[apk-tools](https://gitlab.alpinelinux.org/alpine/apk-tools) | 平台、管理界面与软件包格式和工具 |
 | ClashOO | 路由器桥接与设备策略兼容目标。包内不含 ClashOO 固件或私有配置，已有上游版权标识继续保留 |

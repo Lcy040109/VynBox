@@ -187,9 +187,113 @@ class PackagedCore {
     return YamlSafeSerializer.encode(sanitized);
   }
 
+  /// Isolated Concord configuration sanitizer for Android's in-process
+  /// `libconcord.so` (C ABI/JNI) backend. Preserves all Clash routing rules,
+  /// `REJECT`, `dialer-proxy`, `type: smart` groups, `rule-providers`, and
+  /// `proxy-providers` while rejecting removed `type: relay` or broken
+  /// `dialer-proxy` chains and stripping conflicting listener/TUN/controller keys.
+  static Map<String, Object?> prepareConcordMap(String content) {
+    final normalizedContent = ConcordAdapter.normalizeYamlForParse(content);
+    final report = CoreRegistry.adapterFor(CoreKind.concord)
+        .checkConfigCompatibility(
+          normalizedContent,
+          configMode: CoreConfigMode.unified,
+        );
+    if (!report.compatible) throw FormatException(report.errors.first);
+    final Object? loaded;
+    try {
+      loaded = loadYaml(normalizedContent);
+    } catch (e) {
+      throw FormatException(
+        YamlSafeSerializer.formatYamlError(
+          e,
+          sourceLabel: 'Concord 订阅 YAML',
+        ),
+      );
+    }
+    if (loaded is! YamlMap) {
+      throw const FormatException('Concord 配置必须是有效的 Clash YAML。');
+    }
+    final plain = (YamlSafeSerializer.toPlainObject(loaded) as Map)
+        .cast<String, Object?>();
+    final hasProxies =
+        (plain['proxies'] is List && (plain['proxies'] as List).isNotEmpty) ||
+        (plain['proxy-providers'] is Map &&
+            (plain['proxy-providers'] as Map).isNotEmpty);
+    if (!hasProxies) {
+      throw const FormatException('Concord 配置缺少有效节点或节点订阅提供器。');
+    }
+    const strippedKeys = {
+      'port',
+      'mixed-port',
+      'socks-port',
+      'redir-port',
+      'tproxy-port',
+      'listeners',
+      'tun',
+      'external-controller',
+      'external-controller-tls',
+      'external-controller-unix',
+      'external-controller-pipe',
+      'external-ui',
+      'external-ui-name',
+      'external-ui-url',
+      'external-doh-server',
+      'iptables',
+      'secret',
+      'authentication',
+      'bind-address',
+    };
+    final sanitized = <String, Object?>{};
+    for (final entry in plain.entries) {
+      if (strippedKeys.contains(entry.key)) continue;
+      if (entry.key == 'dns' && entry.value is Map) {
+        final dns = Map<String, Object?>.from(entry.value as Map);
+        dns.remove('listen');
+        if (dns['enhanced-mode']?.toString().toLowerCase() == 'fake-ip') {
+          dns.remove('enhanced-mode');
+          dns.remove('fake-ip-range');
+          dns.remove('fake-ip-filter');
+          dns.remove('fake-ip-filter-mode');
+        }
+        sanitized['dns'] = dns;
+        continue;
+      }
+      if (entry.key == 'proxy-groups' && entry.value is List) {
+        sanitized['proxy-groups'] = [
+          for (final g in entry.value as List)
+            if (g is Map &&
+                g['type']?.toString().trim().toLowerCase() == 'smart' &&
+                g.containsKey('uselightgbm'))
+              (Map<String, Object?>.from(g.cast<String, Object?>())
+                ..remove('uselightgbm'))
+            else
+              g,
+        ];
+        continue;
+      }
+      if (entry.key == 'rules' && entry.value is List) {
+        sanitized['rules'] = [
+          for (final r in entry.value as List)
+            r is String &&
+                    RegExp(r'^FINAL\s*,', caseSensitive: false).hasMatch(r.trim())
+                ? 'MATCH,${r.substring(r.indexOf(',') + 1).trim()}'
+                : r,
+        ];
+        continue;
+      }
+      sanitized[entry.key] = entry.value;
+    }
+    sanitized['allow-lan'] = false;
+    return sanitized;
+  }
+
   static String prepare(CoreKind kind, String content, CoreConfigMode mode) {
     if (kind == CoreKind.mihomoSmart) {
       return jsonEncode(prepareSmartMap(content));
+    }
+    if (kind == CoreKind.concord) {
+      return jsonEncode(prepareConcordMap(content));
     }
     final normalizedContent = kind.isMihomoFamily
         ? quoteShortIds(content)

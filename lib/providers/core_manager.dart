@@ -81,7 +81,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       final isRunning =
           globalState.isStart || ref.read(runTimeProvider.notifier).isStart;
       final native =
-          !target.isMihomoFamily &&
+          (target == CoreKind.singBox || target == CoreKind.xray) &&
           mgr.state.configMode == CoreConfigMode.native;
       final path = mgr.state.nativeConfigPaths[target];
       final hasNativeFile = path != null && await File(path).exists();
@@ -110,7 +110,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         }
         throw const FormatException('请先选择有效配置。');
       }
-      if (target == CoreKind.mihomoSmart) {
+      if (target == CoreKind.mihomoSmart || target == CoreKind.concord) {
         await ClashCore.initGeo();
       }
       final config = target == CoreKind.mihomo
@@ -158,7 +158,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         throw const FormatException('当前所选内核不可用，请在内核管理中心重新选择。');
       }
       final native =
-          !target.isMihomoFamily &&
+          (target == CoreKind.singBox || target == CoreKind.xray) &&
           mgr.state.configMode == CoreConfigMode.native;
       final path = mgr.state.nativeConfigPaths[target];
       if (native && (path == null || !await File(path).exists())) {
@@ -170,7 +170,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       if (source == null || source.isEmpty) {
         throw const FormatException('请先导入并选中有效配置后再启动代理。');
       }
-      if (target == CoreKind.mihomoSmart) {
+      if (target == CoreKind.mihomoSmart || target == CoreKind.concord) {
         await ClashCore.initGeo();
       }
       final config = PackagedCore.prepare(target, source, mgr.state.configMode);
@@ -213,7 +213,8 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       return false;
     }
     final mgr = await _ensureManager();
-    if (!active.isMihomoFamily && mgr.state.configMode == CoreConfigMode.native) {
+    if ((active == CoreKind.singBox || active == CoreKind.xray) &&
+        mgr.state.configMode == CoreConfigMode.native) {
       return true;
     }
     // Desktop IPC Mihomo Smart runs inside clashCore; changeProxy already

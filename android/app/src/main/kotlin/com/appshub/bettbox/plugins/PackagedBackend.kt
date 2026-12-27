@@ -57,17 +57,32 @@ object PackagedBackend {
 
     private fun alive(process: Process) = runCatching { process.exitValue() }.isFailure
     @Volatile private var recoveryFailed = false
-    @Synchronized fun healthy() = !recoveryFailed && (!external || (current?.kind == selected && child?.let(::alive) == true))
+    @Synchronized fun healthy(): Boolean {
+        if (recoveryFailed) return false
+        if (!external) return true
+        if (selected == "concord") return current?.kind == "concord" && ConcordNativeBackend.isRunning
+        return current?.kind == selected && child?.let(::alive) == true
+    }
 
-    fun inventory(): Map<String, Any> = mapOf(
-        "selected" to selected,
-        "available" to assets.keys.filter { runCatching { executable(it) }.isSuccess },
-        "hashes" to assets.mapValues { it.value.second },
-        "sizes" to assets.mapValues { File(app.applicationInfo.nativeLibraryDir, it.value.first).length() },
-        "installedAt" to File(app.applicationInfo.sourceDir).lastModified(),
-        "running" to (com.appshub.bettbox.GlobalState.currentRunState == com.appshub.bettbox.RunState.START),
-        "healthy" to VpnPlugin.ready
-    )
+    fun inventory(): Map<String, Any> {
+        val available = assets.keys.filter { runCatching { executable(it) }.isSuccess }.toMutableList()
+        val hashes = assets.mapValues { it.value.second }.toMutableMap()
+        val sizes = assets.mapValues { File(app.applicationInfo.nativeLibraryDir, it.value.first).length() }.toMutableMap()
+        if (ConcordNativeBackend.isAvailable()) {
+            available.add("concord")
+            hashes["concord"] = ConcordNativeBackend.sha256Hex()
+            sizes["concord"] = ConcordNativeBackend.nativeLibFile().length()
+        }
+        return mapOf(
+            "selected" to selected,
+            "available" to available,
+            "hashes" to hashes,
+            "sizes" to sizes,
+            "installedAt" to File(app.applicationInfo.sourceDir).lastModified(),
+            "running" to (com.appshub.bettbox.GlobalState.currentRunState == com.appshub.bettbox.RunState.START),
+            "healthy" to VpnPlugin.ready
+        )
+    }
 
     private fun sanitizeDiag(raw: String, maxLen: Int = 260): String {
         val cleaned = raw
@@ -381,7 +396,7 @@ object PackagedBackend {
     }
 
     private fun prepare(kind: String, source: String): Plan {
-        if (kind == "mihomo-smart") syncGeoAssets()
+        if (kind == "mihomo-smart" || kind == "concord") syncGeoAssets()
         val key = UUID.randomUUID().toString()
         val port = ServerSocket().use {
             it.bind(InetSocketAddress("127.0.0.1", 0))
@@ -445,19 +460,52 @@ object PackagedBackend {
                 config.put("socks-port",port).put("allow-lan",false)
                     .put("authentication",JSONArray().put("vyn:$key"))
             }
+            "concord" -> {
+                for (drop in listOf(
+                    "port", "mixed-port", "redir-port", "tproxy-port", "listeners", "tun",
+                    "external-controller", "external-controller-tls", "external-controller-unix",
+                    "external-controller-pipe", "external-ui", "external-ui-name", "external-ui-url",
+                    "external-doh-server", "iptables", "secret", "bind-address"
+                )) {
+                    config.remove(drop)
+                }
+                config.optJSONObject("dns")?.let { dns ->
+                    dns.remove("listen")
+                    if (dns.optString("enhanced-mode").equals("fake-ip", ignoreCase = true)) {
+                        dns.remove("enhanced-mode")
+                        dns.remove("fake-ip-range")
+                        dns.remove("fake-ip-filter")
+                        dns.remove("fake-ip-filter-mode")
+                    }
+                }
+                config.optJSONArray("proxy-groups")?.let { groups ->
+                    for (i in 0 until groups.length()) {
+                        val g = groups.optJSONObject(i) ?: continue
+                        if (g.optString("type").equals("smart", ignoreCase = true)) {
+                            g.remove("uselightgbm")
+                        }
+                    }
+                }
+                config.put("socks-port", port).put("allow-lan", false)
+                    .put("authentication", JSONArray().put("vyn:$key"))
+            }
             else -> error("Unknown core")
         }
-        val ext = if (kind == "mihomo-smart") "yaml" else "json"
+        val ext = if (kind == "mihomo-smart" || kind == "concord") "yaml" else "json"
         val altA = "a.$ext"
         val altB = "b.$ext"
         val file = File(dir, if (current?.file?.name == altA) altB else altA)
-        val rendered = if (kind == "mihomo-smart") {
+        val rendered = if (kind == "mihomo-smart" || kind == "concord") {
             renderYamlDocument(config)
         } else {
             renderJsonDocument(config)
         }
         file.writeText(rendered, Charsets.UTF_8)
         val plan = Plan(kind, file, port, key)
+        if (kind == "concord") {
+            ConcordNativeBackend.validateProfile(dir, file)
+            return plan
+        }
         val diag = StringBuilder()
         val (proc, reader) = spawn(plan, true, diag)
         try {
@@ -489,6 +537,30 @@ object PackagedBackend {
     }
 
     private fun launch(plan: Plan, retry: Boolean = true) {
+        if (plan.kind == "concord") {
+            val dnsList = VpnPlugin.getCurrentDns()
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+            ConcordNativeBackend.applyAndStart(
+                homeDir = dir,
+                yamlFile = plan.file,
+                protectFn = VpnPlugin::protect,
+                resolveUidFn = VpnPlugin::resolveUidForConcord,
+                resolvePackageFn = VpnPlugin::resolvePackageForConcord,
+                dnsServers = dnsList,
+            )
+            repeat(100) {
+                if (runCatching { authenticate(plan) }.isSuccess) {
+                    check(Core.setBackend(plan.port, plan.key))
+                    current = plan
+                    return
+                }
+                Thread.sleep(100)
+            }
+            ConcordNativeBackend.stop()
+            error("Concord 启动后本机 SOCKS 握手超时")
+        }
         val (proc, _) = spawn(plan, false)
         child = proc
         repeat(150) {
@@ -522,7 +594,10 @@ object PackagedBackend {
     }
 
     @Synchronized fun stop() {
-        if (external || child != null) check(Core.setBackend(-1,""))
+        if (external || child != null || ConcordNativeBackend.isRunning) check(Core.setBackend(-1,""))
+        if (ConcordNativeBackend.isRunning || current?.kind == "concord") {
+            ConcordNativeBackend.stop()
+        }
         child?.let(::terminate)
         child = null
         current = null
@@ -544,7 +619,11 @@ object PackagedBackend {
         check(running == (com.appshub.bettbox.GlobalState.currentRunState == com.appshub.bettbox.RunState.START))
         if (kind != DEFAULT && !running && source.isEmpty()) {
             // Allow pre-selecting a verified core while VPN is stopped and no profile is chosen yet.
-            executable(kind)
+            if (kind == "concord") {
+                check(ConcordNativeBackend.isAvailable()) { "Android APK 未内置 libconcord.so" }
+            } else {
+                executable(kind)
+            }
             check(Core.setBackend(-1, ""))
             stop()
             File(dir, "selected.json").delete()

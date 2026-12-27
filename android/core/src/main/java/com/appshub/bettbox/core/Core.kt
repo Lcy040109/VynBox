@@ -21,6 +21,12 @@ object Core {
     private external fun releaseCodePages()
     external fun setBackend(port: Int, token: String): Boolean
     external fun stopTun()
+    external fun concordLoad(path: String): Boolean
+    external fun concordStart(): Boolean
+    external fun concordSetHost(host: ConcordHost?): Boolean
+    external fun concordOpenSession(callback: ConcordSessionCallback): Long
+    external fun concordSend(session: Long, payload: ByteArray): Boolean
+    external fun concordCloseSession(session: Long)
 
     init {
         System.loadLibrary("core")

@@ -1,3 +1,14 @@
+## VynBox 1.2.2
+
+- **Android ARM64 正式内置第五内核 Concord（进程内 `libconcord.so`，16 KB 页对齐，C ABI / JNI）**：
+  - 完整研究并复用 `chen08209/FlClash`（`v0.9.7`）与 `concord-net/concord`（`v0.1.1+3`，提交 `fcd534e14290150415c52bff02509ad330499105`，GPL-3.0-or-later）的官方 Android 嵌入式集成方案。
+  - 在 Android CI 中直接以 NDK `28.2.13676358` + Rust `1.100.0` 编译 `concord-android` 动态库 `libconcord.so`（强制 `-Wl,-z,max-page-size=16384` 并校验 16 KB 对齐与导出的 C ABI 符号），随签名 APK 直接打包进 `lib/arm64-v8a/libconcord.so`。
+  - 在 `libcore.so` 新增 `concord_bridge.cpp`（POSIX 互斥锁 + `dlopen` 进程内加载 + `AttachCurrentThreadAsDaemon` 线程附着 + `VpnService.protect` / `resolveUid` / `resolvePackage` 宿主回调桥接）与 `ConcordNativeBackend.kt`（对齐 FlClash `CoreClient`/`Engine` 的 JSON-RPC 2.0 协议：`core.hello` → `core.init` → `config.validate` → `config.apply` → `engine.start`/`engine.stop` → `network.update`）。
+  - 无需 Root、无需 Termux、无需手动下载或导入内核文件，安装 APK 后可直接在「内核管理中心」切换至 Concord；配置校验或启动失败时透传脱敏错误原因并安全回滚。
+  - 修复 Android 端处于原生 JSON 模式时切至 Concord 误判需要绑定 JSON 的问题，并补齐 `PackagedCore.prepareConcordMap` 单元测试。
+  - 保留原应用包名（`com.vynbox.client`）、原发布签名证书（`55adf334...76d6a3`）及用户数据，其余四大内核（Mihomo、Mihomo Smart、sing-box、Xray-core）与 Windows / macOS / iOS / OpenWrt 平台保持完整同步发布。
+  - 诚实边界：Android 实机外网代理连通与 iOS `libconcord_ios.a` 移植仍待真机与后续验证。
+
 ## VynBox 1.2.1
 
 - 完整聚合全平台发布包：包含 Android ARM64（正式签名 16 KB 对齐）、Windows x64（内置五核）、macOS ARM64 & Intel（内置五核）、iOS / iPadOS 通用未签名 IPA，以及 OpenWrt 24.10/25.12 ClashOO 单包统一版与 `vynbox-core-concord` 独立内核包。

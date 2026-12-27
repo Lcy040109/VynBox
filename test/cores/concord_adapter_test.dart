@@ -4,6 +4,7 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bett_box/cores/cores.dart';
+import 'package:bett_box/cores/packaged_core.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -361,6 +362,85 @@ proxies:
       final ok = ConcordControllerClient.fromAddress('127.0.0.1:9090', secret: 'x');
       expect(ok.host, '127.0.0.1');
       expect(ok.port, 9090);
+    });
+
+    test('PackagedCore.prepare(CoreKind.concord) sanitizes Clash YAML for Android in-process libconcord.so', () {
+      const yaml = r'''
+mixed-port: 7890
+external-controller: 0.0.0.0:9090
+tun:
+  enable: true
+dns:
+  enable: true
+  listen: 0.0.0.0:1053
+  enhanced-mode: fake-ip
+  fake-ip-range: 198.18.0.1/16
+  nameserver: [223.5.5.5]
+proxies:
+  - name: "RelayHop"
+    type: socks5
+    server: 198.51.100.1
+    port: 1080
+  - name: "ExitNode"
+    type: vless
+    server: 198.51.100.2
+    port: 443
+    uuid: 11111111-1111-4111-8111-111111111111
+    dialer-proxy: "RelayHop"
+    reality-opts:
+      public-key: abcdef
+      short-id: 01234567
+    ws-opts:
+      path: "\/ws"
+proxy-groups:
+  - name: AutoSmart
+    type: smart
+    uselightgbm: true
+    proxies: ["ExitNode", "RelayHop"]
+rules:
+  - DOMAIN,ads.example,REJECT
+  - FINAL,AutoSmart
+''';
+      final encoded = PackagedCore.prepare(
+        CoreKind.concord,
+        yaml,
+        CoreConfigMode.native,
+      );
+      final map = jsonDecode(encoded) as Map<String, dynamic>;
+      expect(map.containsKey('mixed-port'), isFalse);
+      expect(map.containsKey('external-controller'), isFalse);
+      expect(map.containsKey('tun'), isFalse);
+      expect(map['allow-lan'], isFalse);
+
+      final dns = map['dns'] as Map<String, dynamic>;
+      expect(dns.containsKey('listen'), isFalse);
+      expect(dns.containsKey('enhanced-mode'), isFalse);
+      expect(dns.containsKey('fake-ip-range'), isFalse);
+      expect(dns['nameserver'], ['223.5.5.5']);
+
+      final proxies = map['proxies'] as List<dynamic>;
+      final exitNode = proxies[1] as Map<String, dynamic>;
+      expect(exitNode['dialer-proxy'], 'RelayHop');
+      expect((exitNode['reality-opts'] as Map)['short-id'], '01234567');
+      expect((exitNode['ws-opts'] as Map)['path'], '/ws');
+
+      final groups = map['proxy-groups'] as List<dynamic>;
+      final smart = groups.first as Map<String, dynamic>;
+      expect(smart['type'], 'smart');
+      expect(smart.containsKey('uselightgbm'), isFalse);
+
+      final rules = map['rules'] as List<dynamic>;
+      expect(rules, ['DOMAIN,ads.example,REJECT', 'MATCH,AutoSmart']);
+
+      // Rejects broken dialer-proxy chains and removed relay groups.
+      expect(
+        () => PackagedCore.prepare(
+          CoreKind.concord,
+          'proxies:\n  - {name: E, type: socks5, server: 127.0.0.1, port: 1080, dialer-proxy: Missing}\n',
+          CoreConfigMode.unified,
+        ),
+        throwsFormatException,
+      );
     });
   });
 

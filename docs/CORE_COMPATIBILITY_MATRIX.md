@@ -3,7 +3,7 @@
 
 | 目标 | Mihomo | Smart | sing-box | Xray | Concord |
 | --- | --- | --- | --- | --- | --- |
-| Android ARM64 | 内置 | 随包 | 随包，4 KB 页 | 随包 | 暂未内置 `libconcord.so`（上游含 `bins/android` C ABI） |
+| Android ARM64 | 内置 | 随包 | 随包，4 KB 页 | 随包 | 随包内置 `libconcord.so`（进程内 C ABI/JNI，16 KB 页对齐，待真机验证） |
 | Windows x64 | 内置 `VynBoxCore.exe` | 内置 `cores/mihomo-smart.exe` | 内置 `cores/sing-box.exe` | 内置 `cores/xray.exe` | 内置 `cores/concord.exe`（`v0.1.1+3`，本地回环已实测） |
 | OpenWrt、ImmortalWrt 24.10 / 25.12 | 外部安装 | 外部安装 | 外部安装 | 外部安装 | 独立包 `vynbox-core-concord`（需 `libc` / `libgcc1` / `libstdcpp6`） |
 | macOS ARM64 / Intel | 内置 CLI，待验真实代理 | 内置 `cores/mihomo-smart` | 内置 `cores/sing-box` | 内置 `cores/xray` | 内置 `cores/concord`（待真机验收） |
@@ -37,7 +37,7 @@
 | **核验版本** | `v1.19.35`（稳定版） | `alpha-smart-1348c4d`（Prerelease） | `v1.14.9`（稳定版） | `v26.11.9`（稳定版） | `v0.1.1+3`（提交 `fcd534e1`） |
 | **开源许可证** | GPL-3.0 | GPL-3.0 | GPL-3.0-or-later | MPL-2.0（进程/文件级边界隔离） | GPL-3.0-or-later |
 | **VynBox 定位** | **默认内置主内核**（开箱即用） | 可选 Mihomo 衍生变体 | 可选全协议高级路由内核 | 可选专业协议内核 | 第五独立 Rust 代理内核 |
-| **可切换状态** | 默认激活 | 支持切换 | 支持切换 | 支持切换 | **桌面端与 OpenWrt 支持切换**（Android/iOS 暂未内置） |
+| **可切换状态** | 默认激活 | 支持切换 | 支持切换 | 支持切换 | **Android / Windows / macOS / OpenWrt 均支持切换**（iOS 暂未内置） |
 
 ---
 
@@ -94,7 +94,7 @@
 
 | 维度 | Mihomo v1.19.35 | Mihomo Smart | sing-box v1.14.9 | Xray-core v26.11.9 | Concord（实验） |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Android ARM64 集成** | 内建 FFI/JNI + 唯一 `VpnService` TUN 持有者 | 随正式签名 APK 内置 `libsmart.so`（16 KB 对齐） | 随 APK 内置 `libsingbox.so`（**上游 4 KB 页对齐，16 KB 页设备自动隐藏**） | 随正式签名 APK 内置 `libxray.so`（16 KB 对齐） | 上游含 `bins/android` C ABI；当前 APK 暂未内置 `libconcord.so` |
+| **Android ARM64 集成** | 内建 FFI/JNI + 唯一 `VpnService` TUN 持有者 | 随正式签名 APK 内置 `libsmart.so`（16 KB 对齐） | 随 APK 内置 `libsingbox.so`（**上游 4 KB 页对齐，16 KB 页设备自动隐藏**） | 随正式签名 APK 内置 `libxray.so`（16 KB 对齐） | 随正式签名 APK 内置 `libconcord.so`（进程内 C ABI/JNI，16 KB 对齐，绑定 `VpnService.protect`；待真机验证） |
 | **Windows AMD64 集成** | 内置 `VynBoxCore.exe` + IPC + Helper 服务 | 内置 `cores/mihomo-smart.exe` + SHA-256 校验 | 内置 `cores/sing-box.exe` + 回环端口探测 | 内置 `cores/xray.exe` + 回环端口探测 | 内置 `cores/concord.exe` + Bearer REST API 控制器 |
 | **OpenWrt（ARM64 / AMD64）** | 已构建交付轻量守护进程与内嵌 Web 面板 | 按需替换 | 后续规划 | 后续规划 | 独立包 `vynbox-core-concord`（依赖 `libc` / `libgcc1` / `libstdcpp6`） |
 | **版本锁定 / SHA-256 / 历史回滚** | 支持（桌面独立回滚；Android 随签名 APK 更新） | 支持（桌面独立管理；Android 遵循 W^X 随 APK 更新） | 支持（桌面独立管理；Android 随 APK 更新并校验哈希） | 支持（同左） | 支持（桌面独立管理与回滚） |

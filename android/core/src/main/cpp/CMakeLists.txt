@@ -41,13 +41,17 @@ if (EXISTS ${LIB_META_PATH})
     link_directories(${CMAKE_SOURCE_DIR}/../jniLibs/${ANDROID_ABI})
     add_library(${CMAKE_PROJECT_NAME} SHARED
             jni_helper.cpp
-            core.cpp)
+            core.cpp
+            concord_bridge.cpp)
     target_link_libraries(${CMAKE_PROJECT_NAME}
-            meta)
+            meta
+            log)
 else ()
     message("Not found libmeta.so for ABI ${ANDROID_ABI}")
     add_library(${CMAKE_PROJECT_NAME} SHARED
             jni_helper.cpp
-            core.cpp)
-    target_link_libraries(${CMAKE_PROJECT_NAME})
+            core.cpp
+            concord_bridge.cpp)
+    target_link_libraries(${CMAKE_PROJECT_NAME}
+            log)
 endif ()
