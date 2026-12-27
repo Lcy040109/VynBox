@@ -264,15 +264,25 @@ jobs:
           mkdir staging
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk staging/input.apk
           python3 - <<'PY'
-          import zipfile
+          import os, subprocess, zipfile
           from pathlib import Path
+          ndk_bin = Path(os.environ['ANDROID_NDK_HOME']) / 'toolchains/llvm/prebuilt/linux-x86_64/bin'
           with zipfile.ZipFile('staging/input.apk') as apk:
               assert apk.testzip() is None
-              for name in ['libsmart.so','libsingbox.so','libxray.so','libconcord.so']:
+              for name in ['libsmart.so','libsingbox.so','libxray.so']:
                   assert apk.read('lib/arm64-v8a/'+name)==Path('libclash/android/arm64-v8a',name).read_bytes()
               for name in ['libmeta.so','libcore.so','libcode_forge.so','libapp.so','libconcord.so']:
                   assert apk.read('lib/arm64-v8a/'+name).startswith(b'\x7fELF')
               assert b'Java_com_appshub_bettbox_core_Core_concordLoad' in apk.read('lib/arm64-v8a/libcore.so')
+              extracted = Path('staging/libconcord.so')
+              extracted.write_bytes(apk.read('lib/arm64-v8a/libconcord.so'))
+              readelf_l = subprocess.check_output([str(ndk_bin / 'llvm-readelf'), '-l', str(extracted)], text=True)
+              load_aligns = [line.split()[-1] for line in readelf_l.splitlines() if line.strip().startswith('LOAD')]
+              assert load_aligns and all(a in ('0x4000', '0x10000') for a in load_aligns), load_aligns
+              nm_out = subprocess.check_output([str(ndk_bin / 'llvm-nm'), '-D', '--defined-only', str(extracted)], text=True)
+              for sym in ('concord_start', 'concord_set_platform_host', 'concord_open_callback', 'concord_send', 'concord_close'):
+                  assert f' {sym}\n' in nm_out, f'missing symbol {sym} in stripped libconcord.so'
+              extracted.unlink()
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
