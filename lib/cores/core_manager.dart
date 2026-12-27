@@ -27,6 +27,9 @@ class CoreManager {
       rec != null && BundledCores.standaloneSmartDigests.contains(rec.sha256);
   static const int maxHistoryPerCore = 5;
   static const String stateFileName = 'core_state.json';
+  static const int _v130ConcordDefaultVersion = 130;
+
+  int _defaultMigrationVersion = _v130ConcordDefaultVersion;
 
   final String storageRootDir;
   final String bundledMihomoPath;
@@ -160,12 +163,14 @@ class CoreManager {
     var channel = CoreChannel.stable;
     var configMode = CoreConfigMode.unified;
     var versionLocked = false;
+    var savedMigrationVersion = 0;
     final installed = <CoreKind, CoreBinaryRecord>{};
     final nativeConfigPaths = <CoreKind, String>{};
     final history = <CoreBinaryRecord>[];
 
     final stateFile = File(_stateFilePath);
-    if (await stateFile.exists()) {
+    final stateExisted = await stateFile.exists();
+    if (stateExisted) {
       try {
         final raw = json.decode(await stateFile.readAsString());
         if (raw is Map<String, dynamic>) {
@@ -174,6 +179,8 @@ class CoreManager {
           channel = CoreChannel.fromId(raw['channel'] as String?);
           configMode = CoreConfigMode.fromId(raw['configMode'] as String?);
           versionLocked = raw['versionLocked'] == true;
+          savedMigrationVersion =
+              (raw['defaultMigrationVersion'] as num?)?.toInt() ?? 0;
           final rawNative = raw['nativeConfigPaths'];
           if (rawNative is Map) {
             for (final entry in rawNative.entries) {
@@ -253,6 +260,13 @@ class CoreManager {
 
     if (!isAndroid) {
       await _registerBundledOptionalCores(installed);
+      if (installed.containsKey(CoreKind.concord) &&
+          (!stateExisted ||
+              (savedMigrationVersion < _v130ConcordDefaultVersion &&
+                  activeCore == CoreKind.mihomo))) {
+        activeCore = CoreKind.concord;
+      }
+      _defaultMigrationVersion = _v130ConcordDefaultVersion;
     }
 
     // Never leave activeCore pointing at a missing/uninstalled core.
@@ -260,12 +274,12 @@ class CoreManager {
       activeCore = CoreKind.mihomo;
     }
 
-    // Cold-start consistency: external CLI cores (sing-box / Xray-core) are NOT
-    // auto-spawned by ClashService during cold boot. Never show them as "Active"
-    // when externalRunner is not running; fall back cleanly to built-in Mihomo
-    // while preserving installed binaries, configMode, and nativeConfigPaths.
+    // Cold-start consistency: external CLI cores (sing-box / Xray-core / standalone
+    // Smart) are NOT auto-spawned during cold boot; Concord is the v1.3.0 default
+    // desktop core and launches directly from the main Connect button.
     String? coldStartExternalFallbackNote;
     if (!isAndroid &&
+        activeCore != CoreKind.concord &&
         (!activeCore.isMihomoFamily || (activeCore == CoreKind.mihomoSmart &&
           _isStandaloneSmart(installed[activeCore]))) &&
         !externalRunner.isRunning) {
@@ -1229,6 +1243,7 @@ class CoreManager {
       'channel': _state.channel.id,
       'configMode': _state.configMode.id,
       'versionLocked': _state.versionLocked,
+      'defaultMigrationVersion': _defaultMigrationVersion,
       'installed': {
         for (final entry in _state.installed.entries)
           entry.key.id: entry.value.toJson(),

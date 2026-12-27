@@ -362,6 +362,13 @@ class AppController {
       if (globalState.isStart) _scheduleUpdateCheck();
       unawaited(_autoDownloadAppUpdate());
     } else {
+      final coreMgr = CoreManager.maybeInstance;
+      if (system.isDesktop &&
+          coreMgr != null &&
+          coreMgr.externalRunner.isRunning) {
+        await coreMgr.externalRunner.stop();
+        coreMgr.concordController = null;
+      }
       await globalState.handleStop();
       commonPrint.log('Proxy stopped');
       clashCore.resetTraffic();
@@ -376,8 +383,28 @@ class AppController {
     // Stop any running external CLI core (sing-box / Xray-core) before starting
     // Mihomo so ports/TUN never contend between engines.
     final coreMgr = CoreManager.maybeInstance;
+    if (system.isDesktop &&
+        coreMgr != null &&
+        coreMgr.state.activeCore == CoreKind.concord) {
+      final currentProfile = _ref.read(currentProfileProvider);
+      if (currentProfile == null) {
+        globalState.showNotifier('请先导入订阅或添加节点后再启动 Concord 代理。');
+        return;
+      }
+      final patchConfig = _ref.read(patchClashConfigProvider);
+      await clashCore.stopListener();
+      final port = await _ref
+          .read(coreManagerProvider.notifier)
+          .startDesktopConcord(mixedPort: patchConfig.mixedPort);
+      if (port == null) return;
+      globalState.startTime ??= DateTime.now();
+      _ref.read(runTimeProvider.notifier).value = 0;
+      await globalState.startUpdateTasks([updateRunTime]);
+      _scheduleCheckIpRefresh();
+      return;
+    }
     if (system.isDesktop && coreMgr != null && (!coreMgr.state.activeCore.isMihomoFamily || coreMgr.usesStandaloneSmart)) {
-      globalState.showNotifier('请在内核管理中切回 Mihomo 后再启动系统代理。');
+      globalState.showNotifier('请在内核管理中切回 Mihomo 或 Concord 后再启动系统代理。');
       return;
     }
     if (coreMgr != null && coreMgr.externalRunner.isRunning) {

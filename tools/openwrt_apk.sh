@@ -71,6 +71,8 @@ build_concord_apk() (
     --info "description:Concord Rust proxy core for VynBox" \
     --info "license:$license" --info "url:https://github.com/concord-net/concord" \
     --info "maintainer:VynBox Project" --info "origin:$name" \
+    --script post-install:post-install \
+    --script post-upgrade:post-install \
     --files files --output "$package"
   apk verify --allow-untrusted "$package"
   mkdir extracted

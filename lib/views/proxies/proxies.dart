@@ -274,7 +274,8 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     required bool isBusy,
   }) {
     final isNative =
-        !activeCore.isMihomoFamily && configMode == CoreConfigMode.native;
+        (activeCore == CoreKind.singBox || activeCore == CoreKind.xray) &&
+        configMode == CoreConfigMode.native;
     final modeLabel = isNative ? '原生 JSON 模式' : '统一自动同步';
     final detail = isBusy
         ? '正在预检并安全重载 ${activeCore.displayName}…'
@@ -325,7 +326,8 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     final coreState = ref.watch(coreManagerProvider);
     final active = coreState.activeCore;
     final useNativeProxies =
-        !active.isMihomoFamily && coreState.configMode == CoreConfigMode.native;
+        (active == CoreKind.singBox || active == CoreKind.xray) &&
+        coreState.configMode == CoreConfigMode.native;
 
     if (useNativeProxies) {
       return CommonScaffold(

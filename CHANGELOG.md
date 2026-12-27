@@ -1,3 +1,12 @@
+## VynBox 1.3.0
+
+- **重大变更：默认首选代理内核正式切换为 Concord（Rust，`v0.1.1+3`）**：
+  - **Android ARM64**：新安装与从默认 Mihomo 升级至 `v1.3.0` 时自动默认启用内置进程内 `libconcord.so`（16 KB 对齐，C ABI / JNI / JSON-RPC 2.0 + `VpnService.protect`），无需手动切换；保留原包名（`com.vynbox.client`）、原发布签名证书及用户数据，升级后仍可随时在内核管理中心切回 Mihomo / Smart / sing-box / Xray-core。
+  - **Windows x64 & macOS（ARM64 / Intel）**：内置 `cores/concord` 就绪时默认启用 Concord，点击首页主开关即可直接启动 Concord 并自动接管系统代理与节点热切换，重启应用保持 Concord 默认状态（用户手动切回 Mihomo 后亦完整持久化）。
+  - **OpenWrt / ImmortalWrt（24.10 & 25.12）**：安装配套独立内核包 `vynbox-core-concord` 后自动将默认内核切换为 Concord（未安装该包时主包仍默认以内置 `mihomo` 开箱即用，避免空内核报错）。
+  - 修复原生 JSON 模式设置下代理页面错误拦截 Concord Clash 策略组视图的问题。
+  - **诚实边界**：iOS / iPadOS 仍默认 Mihomo（及实验性 sing-box），暂未内置 `libconcord_ios.a`；各端真机外网代理验收待实机测试确认。
+
 ## VynBox 1.2.2
 
 - **Android ARM64 正式内置第五内核 Concord（进程内 `libconcord.so`，16 KB 页对齐，C ABI / JNI）**：

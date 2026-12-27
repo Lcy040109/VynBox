@@ -111,7 +111,7 @@ object ConcordNativeBackend {
                     "core.hello",
                     JSONObject()
                         .put("protocol", JSONObject().put("min", 1).put("max", 1))
-                        .put("client", JSONObject().put("name", "VynBox").put("version", "1.2.2")),
+                        .put("client", JSONObject().put("name", "VynBox").put("version", "1.3.0")),
                 )
             } catch (e: Exception) {
                 runCatching { Core.concordCloseSession(sid) }

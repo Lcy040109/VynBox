@@ -134,4 +134,31 @@ void main() {
       p.normalize('/Applications/VynBox.app/Contents/Resources/cores'),
     );
   });
+
+  test('defaults activeCore to bundled Concord in v1.3.0, preserves it on cold restart, and honors explicit switch back to Mihomo', () async {
+    final concord = _pe('concord-v0.1.1+3');
+    File(p.join(cores.path, 'concord.exe')).writeAsBytesSync(concord);
+    final pins = [pin(CoreKind.concord, 'concord.exe', concord)];
+
+    // Fresh install defaults directly to Concord.
+    final first = manager(pins);
+    await first.initialize();
+    expect(first.state.activeCore, CoreKind.concord);
+    expect(first.state.lastError, isNull);
+
+    // Cold restart keeps Concord active without falling back to Mihomo.
+    final restarted = manager(pins);
+    await restarted.initialize();
+    expect(restarted.state.activeCore, CoreKind.concord);
+    expect(restarted.state.lastError, isNull);
+
+    // Explicit switch back to Mihomo persists across restart (does not re-migrate).
+    final switched = await restarted.switchCore(CoreKind.mihomo);
+    expect(switched.success, isTrue);
+    expect(restarted.state.activeCore, CoreKind.mihomo);
+
+    final afterExplicit = manager(pins);
+    await afterExplicit.initialize();
+    expect(afterExplicit.state.activeCore, CoreKind.mihomo);
+  });
 }

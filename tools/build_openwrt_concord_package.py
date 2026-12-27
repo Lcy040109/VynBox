@@ -25,6 +25,20 @@ CONCORD_COMMIT = "fcd534e14290150415c52bff02509ad330499105"
 CONCORD_DEPENDS_IPK = "libc, libgcc1, libstdcpp6"
 CONCORD_DEPENDS_APK = "libc libgcc1 libstdcpp6"
 
+CONCORD_POSTINST = """#!/bin/sh
+if [ -z "${IPKG_INSTROOT:-}" ] && [ -x /usr/bin/concord ] && command -v uci >/dev/null 2>&1; then
+    if [ -f /etc/config/vynbox ]; then
+        cur="$(uci -q get vynbox.config.core_type 2>/dev/null || true)"
+        if [ -z "$cur" ] || [ "$cur" = "mihomo" ]; then
+            uci set vynbox.config.core_type='concord' >/dev/null 2>&1 || true
+            uci set vynbox.config.dcore='7' >/dev/null 2>&1 || true
+            uci commit vynbox >/dev/null 2>&1 || true
+        fi
+    fi
+fi
+exit 0
+"""
+
 ASSETS = {
     "arm64": (
         183,
@@ -82,6 +96,7 @@ def _stage_apk(stage: Path, label: str, binary: bytes) -> None:
         ("NAME", b"vynbox-core-concord\n", 0o644),
         ("DEPENDS", (CONCORD_DEPENDS_APK + "\n").encode(), 0o644),
         ("LICENSE", b"GPL-3.0-or-later\n", 0o644),
+        ("post-install", CONCORD_POSTINST.encode(), 0o755),
     ]
     archive = _make_tar_gz(entries, include_dirs=True)
     (stage / f"concord-{label}.tar.gz").write_bytes(archive)
@@ -108,6 +123,7 @@ def build_concord_packages(out_dir: Path, stage_apk: Path | None = None) -> list
                         f"({CONCORD_TAG}, commit {CONCORD_COMMIT[:12]}, GPL-3.0-or-later)"
                     ),
                     data_files=payload,
+                    postinst=CONCORD_POSTINST,
                 )
                 with tarfile.open(ipk, "r:gz") as tf:
                     assert tf.getmembers()[0].name == "./debian-binary"

@@ -3,10 +3,10 @@
 
 | 目标 | Mihomo | Smart | sing-box | Xray | Concord |
 | --- | --- | --- | --- | --- | --- |
-| Android ARM64 | 内置 | 随包 | 随包，4 KB 页 | 随包 | 随包内置 `libconcord.so`（进程内 C ABI/JNI，16 KB 页对齐，待真机验证） |
-| Windows x64 | 内置 `VynBoxCore.exe` | 内置 `cores/mihomo-smart.exe` | 内置 `cores/sing-box.exe` | 内置 `cores/xray.exe` | 内置 `cores/concord.exe`（`v0.1.1+3`，本地回环已实测） |
-| OpenWrt、ImmortalWrt 24.10 / 25.12 | 外部安装 | 外部安装 | 外部安装 | 外部安装 | 独立包 `vynbox-core-concord`（需 `libc` / `libgcc1` / `libstdcpp6`） |
-| macOS ARM64 / Intel | 内置 CLI，待验真实代理 | 内置 `cores/mihomo-smart` | 内置 `cores/sing-box` | 内置 `cores/xray` | 内置 `cores/concord`（待真机验收） |
+| Android ARM64 | 内置（可选切换） | 随包 | 随包，4 KB 页 | 随包 | **v1.3.0 默认首选**，随包内置 `libconcord.so`（进程内 C ABI/JNI，16 KB 页对齐，待真机验证） |
+| Windows x64 | 内置 `VynBoxCore.exe` | 内置 `cores/mihomo-smart.exe` | 内置 `cores/sing-box.exe` | 内置 `cores/xray.exe` | **v1.3.0 默认首选**，内置 `cores/concord.exe`（`v0.1.1+3`，本地回环已实测） |
+| OpenWrt、ImmortalWrt 24.10 / 25.12 | 随单包内置 | 按需下载 | 按需下载 | 按需下载 | 独立包 `vynbox-core-concord`（安装后自动切换默认内核为 Concord，需 `libc` / `libgcc1` / `libstdcpp6`） |
+| macOS ARM64 / Intel | 内置 CLI，待验真实代理 | 内置 `cores/mihomo-smart` | 内置 `cores/sing-box` | 内置 `cores/xray` | **v1.3.0 默认首选**，内置 `cores/concord`（待真机验收） |
 | iOS / iPadOS | 静态库 + Packet Tunnel，待真机验证 | 未集成 | 开发版实验性静态出站，支持 HTTP/HTTPS、SOCKS5、Shadowsocks/2022、Trojan、VMess、VLESS、Hysteria2、TUIC v5（含 WS/gRPC/HTTPUpgrade、uTLS/REALITY 与最多 8 跳前置链），均已通过本机回环测试；直连首跳需使用 IP 地址，断开 VPN 后切换，待真机验证 | 未集成 | 暂未打包 `libconcord_ios.a`（上游含 `bins/ios`，需独立构建与 50 MiB 内存验证） |
 
 表中“随包”和“外部安装”表示配置与分发方式，不代表已在实体设备上验证。Windows 仅在专家会话支持跨内核串联，限制见 [安装说明](../INSTALL.md)。Apple 移动端仅实验性接入内置 Mihomo，节点转换、协议、DNS 和前置链路均需设备验证。详情见 [Apple 测试记录](APPLE_TESTS.md)。下方为原有各协议转换记录。
@@ -37,7 +37,7 @@
 | **核验版本** | `v1.19.35`（稳定版） | `alpha-smart-1348c4d`（Prerelease） | `v1.14.9`（稳定版） | `v26.11.9`（稳定版） | `v0.1.1+3`（提交 `fcd534e1`） |
 | **开源许可证** | GPL-3.0 | GPL-3.0 | GPL-3.0-or-later | MPL-2.0（进程/文件级边界隔离） | GPL-3.0-or-later |
 | **VynBox 定位** | **默认内置主内核**（开箱即用） | 可选 Mihomo 衍生变体 | 可选全协议高级路由内核 | 可选专业协议内核 | 第五独立 Rust 代理内核 |
-| **可切换状态** | 默认激活 | 支持切换 | 支持切换 | 支持切换 | **Android / Windows / macOS / OpenWrt 均支持切换**（iOS 暂未内置） |
+| **可切换状态** | 可切换（iOS 默认） | 支持切换 | 支持切换 | 支持切换 | **v1.3.0 默认首选（Android / Windows / macOS / OpenWrt 装核后）**（iOS 暂未内置） |
 
 ---
 

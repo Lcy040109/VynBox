@@ -24,7 +24,7 @@
 
 VynBox 将内核选择、节点管理和规则配置放在同一个客户端里。用户可以按设备和协议选择适合的内核。
 
-- **一软五核，自由切换**：默认内置稳定版 **Mihomo** 开箱即用；一键切换 **Mihomo Smart**、**sing-box**、**Xray-core** 与 **Concord**（Rust），Android 端单 VPN 统一接管无端口/TUN 争抢，桌面端支持独立内核校验、版本锁定、历史回滚与异常自动恢复。
+- **一软五核，默认 Concord 驱动**：`v1.3.0` 起在 Android、Windows、macOS（及安装 `vynbox-core-concord` 后的 OpenWrt）默认首选 **Concord**（Rust）作为开箱内核；并可一键自由切换 **Mihomo**、**Mihomo Smart**、**sing-box** 与 **Xray-core**，Android 端单 VPN 统一接管无端口/TUN 争抢，桌面端支持独立内核校验、版本锁定、历史回滚与异常自动恢复。
 - **全格式通用订阅，来者不拒**：自动识别 **Clash / Mihomo YAML**、**Base64 / V2Ray 分享链接订阅**（`vless://` `vmess://` `trojan://` `ss://` `hysteria2://` `hy2://` `tuic://` `socks5://`）、**sing-box JSON** 与 **Xray JSON**，支持 URL 订阅、本地文件、剪贴板与扫码直导；同时保留「统一配置自动转换」与「内核原生 JSON」双模式。
 - **工程级安全门禁，拒绝静默泄漏**：内核二进制 SHA-256 完整性校验、切换失败自动回滚、切换期门控暂停转发与 DNS 中继、策略组隐藏 `REJECT` 防直连泄漏拦截、无 `no-resolve` IP 拒绝规则保护、禁止 TLS 明文降级与服务端证书固定校验误译、强制本机回环监听。
 - **真正跨端延伸至路由器**：除 **Android ARM64**（专属 RSA-4096 正式发布签名）与 **Windows AMD64**（安装版 + 免安装便携版）外，独立构建零外部依赖的 **OpenWrt 轻量路由守护进程**（`linux/arm64` & `linux/amd64`）与内嵌 Web 管理面板。
@@ -40,7 +40,7 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 | **Mihomo Smart** | `vernesong/mihomo` | `alpha-smart-1348c4d` | GPL-3.0 | 随 APK 原生集成 | 独立按需导入/管理 | Mihomo 衍生变体，原生支持 Smart 策略组与完整 Clash 规则 |
 | **sing-box** | `SagerNet/sing-box` | `v1.14.9` | GPL-3.0-or-later | 随 APK 集成（限 4 KB 页设备） | 独立按需导入/管理 | 现代化多协议与高级路由内核，支持 Hysteria2 / TUIC / REALITY |
 | **Xray-core** | `XTLS/Xray-core` | `v26.11.9` | MPL-2.0 | 随 APK 原生集成 | 独立按需导入/管理 | 专业协议引擎，支持 VLESS / REALITY / XHTTP / gRPC / WS / Trojan |
-| **Concord** | `concord-net/concord` | `v0.1.1+3` | GPL-3.0-or-later | 随 APK 内置 `libconcord.so`（进程内 C ABI/JNI，16 KB 对齐） | 内置 `cores/concord.exe`（macOS 含 `concord`） | Rust 第五独立内核，原生 Clash YAML / `type: smart` / `dialer-proxy` / XHTTP / JSON-RPC & REST API；OpenWrt 提供独立 `vynbox-core-concord` 包 |
+| **Concord（v1.3.0 默认首选）** | `concord-net/concord` | `v0.1.1+3` | GPL-3.0-or-later | 默认首选，随 APK 内置 `libconcord.so`（进程内 C ABI/JNI，16 KB 对齐） | 默认首选，内置 `cores/concord.exe`（macOS 含 `concord`） | Rust 第五独立内核，原生 Clash YAML / `type: smart` / `dialer-proxy` / XHTTP / JSON-RPC & REST API；OpenWrt 安装 `vynbox-core-concord` 后自动设为默认 |
 
 > **完整分层对比**：查看协议、安全层、传输层、策略组、防泄漏门禁与跨平台实测边界的逐项明细，请阅读 [**多内核能力与兼容矩阵（CORE_COMPATIBILITY_MATRIX.md）**](./docs/CORE_COMPATIBILITY_MATRIX.md)（App 内「更多 → 内核管理中心 → 多内核能力矩阵」亦可随时离线查阅）。
 >
@@ -64,13 +64,13 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 
 前往 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择正式版，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-| 平台 | v1.2.2 安装包 | 使用范围 |
+| 平台 | v1.3.0 安装包 | 使用范围 |
 | --- | --- | --- |
-| Android ARM64 | `VynBox-Android-v1.2.2-arm64-v8a.apk` | 仅手机或平板，内置全部五核（Mihomo / Smart / sing-box(4 KB) / Xray / 进程内 Concord `libconcord.so`），无需手动导入 |
-| Windows x64 | `VynBox-Windows-v1.2.2-x64.exe` | 安装版与 Portable.zip 均已内置全部五核（默认 `VynBoxCore.exe` + `cores/` 下四核），另提供独立 Optional-Cores.zip |
-| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.2.2-架构.ipk` | 单包合并（含完整 ClashOO 基础 LuCI 界面、中文词典、后端与内置 `mihomo`）；可选 `vynbox-core-concord` |
-| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.2.2-架构.apk` | 单包合并（apk-tools，含完整界面、中文词典、后端与内置 `mihomo`）；可选 `vynbox-core-concord`。不可用于 Android |
-| macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)，Mac 临时签名（内置五核），通用 IPA 需自行签名 |
+| Android ARM64 | `VynBox-Android-v1.3.0-arm64-v8a.apk` | 仅手机或平板，内置全部五核且**默认启用进程内 Concord（`libconcord.so`）**，可随时切回 Mihomo 等其余四核 |
+| Windows x64 | `VynBox-Windows-v1.3.0-x64.exe` | 安装版与 Portable.zip 均已内置全部五核且**默认启用 Concord**，另提供独立 Optional-Cores.zip |
+| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.3.0-架构.ipk` | 单包合并（含完整 ClashOO 基础 LuCI 界面、中文词典、后端与内置 `mihomo`）；安装配套 `vynbox-core-concord` 后自动切换默认内核为 Concord |
+| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.3.0-架构.apk` | 单包合并（apk-tools）；安装 `vynbox-core-concord` 后自动设为默认 Concord。不可用于 Android |
+| macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)，Mac 临时签名（内置五核，默认 Concord），通用 IPA 需自行签名（默认 Mihomo） |
 
 ### 本地节点
 

@@ -29,7 +29,20 @@ object PackagedBackend {
     private data class Plan(val kind: String, val file: File, val port: Int, val key: String)
     private var child: Process? = null
     private var current: Plan? = null
-    @Volatile var selected = prefs.getString("kind", DEFAULT) ?: DEFAULT
+    private fun resolveInitialSelected(): String {
+        val saved = prefs.getString("kind", null)
+        val migratedV130 = prefs.getBoolean("v130_concord_default", false)
+        if (!migratedV130 && ConcordNativeBackend.isAvailable()) {
+            prefs.edit().putBoolean("v130_concord_default", true).apply()
+            if (saved == null || saved == DEFAULT) {
+                prefs.edit().putString("kind", "concord").apply()
+                return "concord"
+            }
+        }
+        return saved ?: if (ConcordNativeBackend.isAvailable()) "concord" else DEFAULT
+    }
+
+    @Volatile var selected = resolveInitialSelected()
         private set
     val external get() = selected != DEFAULT
 

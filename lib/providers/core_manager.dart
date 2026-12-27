@@ -144,6 +144,61 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     }
   }
 
+  /// Starts Desktop Concord (`concord.exe` / `concord`) directly when the user
+  /// presses the main Connect button while Concord is the active default core.
+  Future<int?> startDesktopConcord({required int mixedPort}) async {
+    if (!system.isDesktop) return null;
+    final mgr = await _ensureManager();
+    final rec = mgr.state.installed[CoreKind.concord];
+    if (rec == null || !await File(rec.filePath).exists()) {
+      globalState.showNotifier('未检测到内置 Concord 内核，请在内核管理中心检查或切回 Mihomo。');
+      return null;
+    }
+    try {
+      final yaml = await _readActiveProfileYaml();
+      if (yaml == null || yaml.trim().isEmpty) {
+        globalState.showNotifier('请先导入订阅或添加节点后再启动 Concord 代理。');
+        return null;
+      }
+      final prepared = await mgr.prepareConcordRuntimeConfig(
+        activeProfileYaml: yaml,
+        overridePort: mixedPort,
+      );
+      if (!prepared.translation.success ||
+          prepared.runtimeConfigPath == null ||
+          prepared.workDir == null) {
+        final err = prepared.translation.errors.isNotEmpty
+            ? prepared.translation.errors.first
+            : '无法为 Concord 生成有效运行配置。';
+        globalState.showNotifier('Concord 启动前预检失败：$err');
+        return null;
+      }
+      final ctl = (prepared.controllerAddress != null &&
+              prepared.controllerSecret != null)
+          ? ConcordControllerClient.fromAddress(
+              prepared.controllerAddress!,
+              secret: prepared.controllerSecret!,
+            )
+          : null;
+      mgr.concordController = null;
+      await mgr.externalRunner.start(
+        kind: CoreKind.concord,
+        binaryPath: rec.filePath,
+        configPath: prepared.runtimeConfigPath!,
+        workDir: prepared.workDir!,
+        expectedListenPort: prepared.listenPort,
+      );
+      mgr.concordController = ctl;
+      state = mgr.state.copyWith(clearLastError: true);
+      return prepared.listenPort;
+    } catch (e) {
+      final msg = e is FormatException ? e.message : e.toString();
+      globalState.showNotifier('Concord 启动失败：$msg');
+      state = mgr.state.copyWith(lastError: msg);
+      return null;
+    }
+  }
+
   /// Ensures Android's packaged non-default backend has an up-to-date, validated
   /// config snapshot right before starting VPN (supports pre-selecting a core
   /// before importing a profile, as well as switching/updating profiles later).
