@@ -527,6 +527,8 @@ return view.extend({
   _coreLabel: function (family, channel) {
     if (!family)
       return _("Not running");
+    if (family === 'xray') return 'Xray-core';
+    if (family === 'concord') return 'Concord';
     var f = family === 'singbox' ? 'sing-box' : 'mihomo';
     if (channel !== 'smart' && channel !== 'alpha')
       return _(family === 'singbox' ? "sing-box Stable" : "mihomo Stable");
@@ -576,23 +578,81 @@ return view.extend({
     }, ms || 3500);
   },
 
+  _promptDownloadCore: function (coreKey, compId, variant, label) {
+    var self = this;
+    self._missingCorePrompt = { coreKey: coreKey, compId: compId, variant: variant || '', label: label };
+    self._coreSwitchMsg = '';
+    self._refreshCoreSwitch();
+  },
+
+  _startInlineCoreDownload: function (prompt) {
+    var self = this;
+    if (!prompt || self._coreDownloadBusy) return;
+    self._coreDownloadBusy = true;
+    self._missingCorePrompt = null;
+    self._coreSwitchMsg = '正在自动下载 ' + prompt.label + '…（可在「系统 → 五内核管理」查看实时日志）';
+    self._refreshCoreSwitch();
+
+    vynbox.componentUpdate(prompt.compId, prompt.variant || '').then(function (res) {
+      if (!res || !res.success) {
+        self._coreDownloadBusy = false;
+        self._showCoreSwitchHint('启动下载失败：' + ((res && res.message) || '请前往系统页重试'), 6000);
+        return;
+      }
+      vynbox.toast('正在后台自动下载 ' + prompt.label + '，请稍候…', { kind: 'info' });
+      var polls = 0;
+      var pollDl = function () {
+        vynbox.componentStatus().then(function (st) {
+          st = st || {};
+          if (st.running && polls++ < 120) {
+            self._coreSwitchMsg = '正在下载 ' + prompt.label + '… ' + (st.last_log ? st.last_log.replace(/^\s*\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\d{2}\s*-\s*/, '') : '');
+            self._refreshCoreSwitch();
+            setTimeout(pollDl, 2000);
+            return;
+          }
+          self._coreDownloadBusy = false;
+          var comp = (st.components || []).filter(function (c) { return c.id === prompt.compId; })[0];
+          if (comp && comp.status === 'failed') {
+            self._showCoreSwitchHint(prompt.label + ' 下载失败：' + (comp.message || '请前往系统页查看日志'), 8000);
+          } else {
+            self._showCoreSwitchHint(prompt.label + ' 已下载完成，再次点击即可切换使用', 6000);
+            vynbox.toast(prompt.label + ' 下载完成！', { kind: 'ok' });
+          }
+          self._lastRenderSig = null;
+          L.resolveDefault(self._pollOverview(true));
+        }).catch(function () {
+          self._coreDownloadBusy = false;
+        });
+      };
+      setTimeout(pollDl, 1500);
+    }).catch(function () {
+      self._coreDownloadBusy = false;
+      self._showCoreSwitchHint('下载请求失败，请前往「系统 → 五内核管理」重试', 6000);
+    });
+  },
+
   _switchCore: function (targetCore) {
     var self = this;
-    if (self._coreSwitchBusy)
+    if (self._coreSwitchBusy || self._coreDownloadBusy)
       return Promise.resolve();
 
     if (targetCore === 'smart' && self._lastSt && self._lastSt.has_smart === false) {
-      self._showCoreSwitchHint(_("Smart core not detected; updating the model will not install the core. Download the Smart build from the System page."));
+      self._promptDownloadCore('smart', 'smart', '', 'Mihomo Smart');
+      return Promise.resolve();
+    }
+    if (targetCore === 'singbox' && self._lastSt && self._lastSt.has_singbox_stable === false && self._lastSt.has_singbox_alpha === false) {
+      self._promptDownloadCore('singbox', 'singbox', 'stable', 'sing-box 稳定版');
       return Promise.resolve();
     }
     if (targetCore === 'xray' && self._lastSt && self._lastSt.has_xray === false) {
-      self._showCoreSwitchHint("未检测到 Xray-core，请先在「系统 → 内核/数据组件」下载安装。");
+      self._promptDownloadCore('xray', 'xray', '', 'Xray-core');
       return Promise.resolve();
     }
     if (targetCore === 'concord' && self._lastSt && self._lastSt.has_concord === false) {
-      self._showCoreSwitchHint("未检测到 Concord，请安装 vynbox-core-concord 包或在系统页下载。");
+      self._promptDownloadCore('concord', 'concord', '', 'Concord (Rust)');
       return Promise.resolve();
     }
+    self._missingCorePrompt = null;
 
     var currentEffective = self._effectiveCore(self._lastSt || {});
     if (targetCore === currentEffective)
@@ -767,27 +827,26 @@ return view.extend({
     var mkBtn = function (core, label) {
       var active = core === effective;
       var missingSmart = core === 'smart' && st && st.has_smart === false;
+      var missingSingbox = core === 'singbox' && st && st.has_singbox_stable === false && st.has_singbox_alpha === false;
       var missingXray = core === 'xray' && st && st.has_xray === false;
       var missingConcord = core === 'concord' && st && st.has_concord === false;
-      var missingTitle = missingSmart ? _("Smart core not detected; updating the model will not install the core")
-        : missingXray ? "未检测到 Xray-core 内核，请先在系统页安装"
-        : missingConcord ? "未检测到 Concord 内核（需安装 vynbox-core-concord 或在系统页下载，依赖 libstdcpp6/libgcc1）"
-        : null;
+      var missing = missingSmart || missingSingbox || missingXray || missingConcord;
+      var missingTitle = missing ? ('未下载 ' + label + '，点击即可一键下载') : null;
       return E('button', {
         type: 'button',
         title: missingTitle,
-        'class': 'cl-core-btn' + (active ? ' active' : '') + ((missingSmart || missingXray || missingConcord) ? ' is-missing' : ''),
-        disabled: self._coreSwitchBusy ? '' : null,
+        'class': 'cl-core-btn' + (active ? ' active' : '') + (missing ? ' is-missing' : ''),
+        disabled: (self._coreSwitchBusy || self._coreDownloadBusy) ? '' : null,
         click: function (ev) {
           ev.preventDefault();
           self._switchCore(core);
         }
-      }, label);
+      }, missing ? (label + ' ↓') : label);
     };
 
     var children = [
       E('div', {
-        'class': 'cl-status-kernel' + (this._coreSwitchBusy ? ' is-busy' : ''),
+        'class': 'cl-status-kernel' + ((this._coreSwitchBusy || this._coreDownloadBusy) ? ' is-busy' : ''),
         title: note || null
       }, [
         mkBtn('mihomo', 'Mihomo'),
@@ -797,8 +856,30 @@ return view.extend({
         mkBtn('concord', 'Concord')
       ])
     ];
-    if (note)
+    if (this._missingCorePrompt) {
+      var mp = this._missingCorePrompt;
+      children.push(E('div', {
+        'class': 'cl-core-switch-hint',
+        style: 'display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px'
+      }, [
+        E('span', {}, mp.label + ' 尚未下载'),
+        E('button', {
+          type: 'button',
+          'class': 'btn cbi-button cbi-button-apply',
+          style: 'height:24px;line-height:22px;padding:0 10px;font-size:11.5px',
+          click: function (ev) {
+            ev.preventDefault();
+            self._startInlineCoreDownload(mp);
+          }
+        }, '立即下载'),
+        E('a', {
+          href: L.url('admin/services/vynbox/system') + '#kernel',
+          style: 'font-size:11.5px;text-decoration:underline'
+        }, '五内核管理')
+      ]));
+    } else if (note) {
       children.push(E('div', { 'class': 'cl-core-switch-hint' }, note));
+    }
 
     return E('div', { 'class': 'cl-core-switch-wrap' }, children);
   },
@@ -1843,6 +1924,7 @@ return view.extend({
     this._applyThemeClass();
     if (!force && this._op) return Promise.resolve();
     if (!force && this._coreSwitchBusy) return Promise.resolve();
+    if (!force && this._coreDownloadBusy) return Promise.resolve();
     if (!force && this._panelUpdateBusy) return Promise.resolve();
     if (!force && document.hidden) return Promise.resolve();
     var self = this;
@@ -1882,6 +1964,10 @@ return view.extend({
           core_type: st.core_type,
           panel_type: (st.panel_key || '').split('-')[0] || st.panel_type,
           dcore: st.dcore,
+          has_smart: !!st.has_smart,
+          has_sb: !!(st.has_singbox_stable || st.has_singbox_alpha),
+          has_xray: !!st.has_xray,
+          has_concord: !!st.has_concord,
           configs: cfgData.configs || [],
           current: cfgData.current,
           ac_updated: ac.updated_at,
@@ -1987,6 +2073,12 @@ return view.extend({
       'preflight:config_missing':         _("No configuration file found. Import a subscription or upload a configuration on the Configuration page first."),
       'preflight:missing_fw4_stack':      _("System is missing nftables runtime"),
       'preflight:core_validation_failed': _("Core verification failed. Check System → Core."),
+      'preflight:xray_binary_missing':    '未检测到 Xray-core 内核，请点击上方 Xray 一键下载',
+      'preflight:xray_config_missing':    '未找到 Xray JSON 配置（/etc/vynbox/xray.json），请先导入',
+      'preflight:xray_validation_failed': 'Xray 配置预检失败，请前往「系统 → 日志」查看内核日志',
+      'preflight:concord_binary_missing': '未检测到 Concord 内核，请点击上方 Concord 一键下载',
+      'preflight:concord_config_missing': '未找到 Clash YAML 配置，请先在配置页导入订阅或节点',
+      'preflight:concord_validation_failed': 'Concord 配置预检失败，请前往「系统 → 日志」查看内核日志',
       'start:core_not_running':           _("Core did not start within 15 seconds (procd is recovering)"),
       'start:singbox_service_failed':     _("sing-box service failed to start. Check System → Log."),
       'init':                             _("Initializing…")

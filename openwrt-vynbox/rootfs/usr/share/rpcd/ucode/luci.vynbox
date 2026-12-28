@@ -468,9 +468,13 @@ return ip;
 function get_core_version(binary) {
 if (!binary) return '';
 return cached_file_meta('ver:' + binary, binary, function() {
-	let cmd = match(binary, /sing-box(-[a-z]+)?$/)
-		? (shell_quote(binary) + ' version 2>&1 | head -1')
-		: (shell_quote(binary) + ' -v 2>&1 | head -1');
+	let cmd;
+	if (match(binary, /concord$/))
+		cmd = shell_quote(binary) + ' --version 2>&1 | head -1';
+	else if (match(binary, /(sing-box(-[a-z]+)?|xray)$/))
+		cmd = shell_quote(binary) + ' version 2>&1 | head -1';
+	else
+		cmd = shell_quote(binary) + ' -v 2>&1 | head -1';
 	let p = popen(cmd);
 	if (!p) return '';
 	let v = trim(p.read('all'));
@@ -491,7 +495,11 @@ let family = c.get('vynbox', 'config', 'core_type') || 'mihomo';
 let dcore = c.get('vynbox', 'config', 'dcore') || '2';
 let legacy = '2';
 
-if (family == 'singbox')
+if (family == 'xray')
+legacy = '6';
+else if (family == 'concord')
+legacy = '7';
+else if (family == 'singbox')
 legacy = dcore == '5' ? '5' : '4';
 else
 legacy = dcore == '1' ? '1' : dcore == '3' ? '3' : '2';
@@ -964,7 +972,17 @@ let m = match(full, /Meta[ \t]+([^ \t]+)/);
 if (m) return m[1];
 m = match(full, /version[ \t]+([^ \t]+)/);
 if (m) return m[1];
+m = match(full, /^Xray[ \t]+([^ \t]+)/i);
+if (m) return 'v' + replace(m[1], /^v/, '');
+m = match(full, /^concord[ \t]+([^ \t]+)/i);
+if (m) return 'v' + replace(m[1], /^v/, '');
 return full;
+}
+
+function file_size_bytes(path) {
+if (!path) return 0;
+let st = stat(path);
+return st ? int(st.size || 0) : 0;
 }
 
 selected_mihomo_stable = function() {
@@ -998,6 +1016,20 @@ return bin ? (core_short_version(bin) || '已安装') : '未安装';
 if (id == 'singbox') {
 let bin = find_binary_for_family('singbox');
 return bin ? (core_short_version(bin) || '已安装') : '未安装';
+}
+if (id == 'xray') {
+let bin = find_xray_binary();
+if (!bin) return '未安装';
+let v = core_short_version(bin);
+if (!v || match(v, /not found|error/i)) v = read_first_line('/usr/share/vynbox/xray_version');
+return v || '已安装';
+}
+if (id == 'concord') {
+let bin = find_concord_binary();
+if (!bin) return '未安装';
+let v = core_short_version(bin);
+if (!v || match(v, /not found|error|libstdc/i)) v = read_first_line('/usr/share/vynbox/concord_version');
+return v || '已安装';
 }
 if (id == 'lgbm')  return lgbm_local_ver() || '未安装';
 if (id == 'china') return file_mtime_label('/usr/share/vynbox/nftables/geoip_cn.nft') || '未更新';
@@ -1146,6 +1178,8 @@ let m;
 // 稳定版 tag —— releases/latest 302 重定向
 m = match(readfile(dir + '/ms') || '', /\/tag\/([^\/?#\s]+)/); if (m) latest.mihomo_stable  = m[1];
 m = match(readfile(dir + '/ss') || '', /\/tag\/([^\/?#\s]+)/); if (m) latest.singbox_stable = m[1];
+m = match(readfile(dir + '/xr') || '', /\/tag\/([^\/?#\s]+)/); if (m) latest.xray           = m[1];
+latest.concord = 'v0.1.1+3';
 // sing-box alpha —— atom feed 第一个 prerelease tag（带 -alpha/-beta/-rc）
 m = match(readfile(dir + '/sa') || '', /\/releases\/tag\/(v[^"?#\s]*-[^"?#\s]+)/); if (m) latest.singbox_alpha = m[1];
 // lgbm —— remote model sha256 from the release assets page
@@ -1240,6 +1274,7 @@ system('rm -rf ' + shell_quote(dir) + ' && mkdir -p ' + shell_quote(dir));
 let cmd = '#!/bin/sh\n';
 cmd += "curl -fsS --connect-timeout 3 -o /dev/null -w '%{redirect_url}' -m 6 " + shell_quote(GH + 'MetaCubeX/mihomo/releases/latest')  + ' >' + shell_quote(dir + '/ms') + ' 2>/dev/null &\n';
 cmd += "curl -fsS --connect-timeout 3 -o /dev/null -w '%{redirect_url}' -m 6 " + shell_quote(GH + 'SagerNet/sing-box/releases/latest') + ' >' + shell_quote(dir + '/ss') + ' 2>/dev/null &\n';
+cmd += "curl -fsS --connect-timeout 3 -o /dev/null -w '%{redirect_url}' -m 6 " + shell_quote(GH + 'XTLS/Xray-core/releases/latest')   + ' >' + shell_quote(dir + '/xr') + ' 2>/dev/null &\n';
 cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'MetaCubeX/mihomo/releases/expanded_assets/Prerelease-Alpha') + ' >' + shell_quote(dir + '/ma') + ' 2>/dev/null &\n';
 cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'vernesong/mihomo/releases/expanded_assets/Prerelease-Alpha') + ' >' + shell_quote(dir + '/sm') + ' 2>/dev/null &\n';
 cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'SagerNet/sing-box/releases.atom') + ' >' + shell_quote(dir + '/sa') + ' 2>/dev/null &\n';
@@ -1265,14 +1300,16 @@ return rc == 0;
 
 function component_defs() {
 return [
-{ id: 'vynbox', name: 'VynBox 核心', description: 'mihomo 运行时与脚本', kind: 'pkg' },
-{ id: 'luci',    name: '客户端',        description: 'LuCI 界面与中文语言包', kind: 'pkg' },
-{ id: 'mihomo',  name: 'mihomo 内核',   description: 'Clash Meta 核心', kind: 'core', variant: true },
-{ id: 'singbox', name: 'sing-box 内核', description: 'sing-box 核心', kind: 'core', variant: true },
-{ id: 'smart',   name: 'mihomo Smart',  description: 'vernesong Smart 核心', kind: 'core' },
-{ id: 'lgbm',    name: 'LightGBM 模型', description: 'Smart 策略模型文件', kind: 'data' },
-{ id: 'china',   name: '大陆白名单',    description: '大陆 IP 直连白名单', kind: 'data' },
-{ id: 'geoip',   name: 'GeoIP / GeoSite', description: 'GeoIP / GeoSite 数据', kind: 'data' }
+{ id: 'mihomo',  name: 'Mihomo',         description: 'Clash Meta 核心（默认内置稳定版，支持 Alpha 按需下载）', kind: 'core', variant: true },
+{ id: 'smart',   name: 'Mihomo Smart',   description: 'vernesong Smart 策略内核（按需一键下载）', kind: 'core' },
+{ id: 'singbox', name: 'sing-box',       description: 'SagerNet 通用多协议内核（稳定版 / Alpha 按需下载）', kind: 'core', variant: true },
+{ id: 'xray',    name: 'Xray-core',      description: 'XTLS 协议内核（VLESS / REALITY / XHTTP，按需下载）', kind: 'core' },
+{ id: 'concord', name: 'Concord (Rust)', description: '高性能 Rust 代理内核（兼容 Clash YAML 与 Smart，按需下载）', kind: 'core' },
+{ id: 'vynbox',  name: 'VynBox 核心',    description: 'OpenWrt 运行时与脚本', kind: 'pkg' },
+{ id: 'luci',    name: '客户端界面',      description: 'LuCI 管理界面与中文语言包', kind: 'pkg' },
+{ id: 'lgbm',    name: 'LightGBM 模型',  description: 'Smart 策略模型文件', kind: 'data' },
+{ id: 'china',   name: '大陆白名单',      description: '大陆 IP 直连白名单', kind: 'data' },
+{ id: 'geoip',   name: 'GeoIP / GeoSite', description: 'GeoIP / GeoSite 规则数据库', kind: 'data' }
 ];
 }
 
@@ -1902,7 +1939,8 @@ let c = cursor();
 c.load('vynbox');
 let configured_core = get_core_type();
 let running = is_running();
-let pid = running ? procd_instance_pid('vynbox', configured_core == 'singbox' ? 'singbox' : null) : 0;
+let inst_name = (configured_core == 'singbox' || configured_core == 'xray' || configured_core == 'concord') ? configured_core : null;
+let pid = running ? procd_instance_pid('vynbox', inst_name) : 0;
 let proxy_mode = c.get('vynbox', 'config', 'p_mode')         || 'rule';
 let conf_path  = c.get('vynbox', 'config', 'use_config')     || '';
 let panel_type = c.get('vynbox', 'config', 'dashboard_panel')|| 'zashboard';
@@ -1941,7 +1979,14 @@ return { running, pid, dash_port, dash_pass, proxy_mode, conf_path: conf_name, c
          health_status, health_detail, start_error, has_tun_device,
          core_type: configured_core, dcore, local_ip,
          core_is_ebpf: core_is_ebpf_build(find_binary()),
-         has_smart: !!find_smart_binary() };
+         has_mihomo_stable: has_mihomo_stable(),
+         has_mihomo_alpha: !!access('/usr/share/vynbox/bin/mihomo-alpha', 'x'),
+         has_singbox_stable: !!access(SINGBOX_BINARY_PATHS[0], 'x'),
+         has_singbox_alpha: !!access(SINGBOX_BINARY_PATHS[1], 'x'),
+         has_smart: !!find_smart_binary(),
+         has_xray: !!find_xray_binary(),
+         has_concord: !!find_concord_binary(),
+         concord_deps_ok: !!(access('/usr/lib/libstdc++.so.6', 'r') || access('/lib/libstdc++.so.6', 'r')) };
 } catch (e) {
 return { success: false, error: 'status_failed', message: '' + e };
 }
@@ -2279,6 +2324,11 @@ if (access(COMPONENT_UPDATE_RUN_FILE, 'r'))
 current = trim(readfile(COMPONENT_UPDATE_RUN_FILE) || '');
 if (!current) current = state.component || '';
 
+let active_core_type = get_core_type();
+let active_dcore = uci_get('vynbox', 'config', 'dcore') || '2';
+let svc_running = is_running();
+let concord_deps_ok = !!(access('/usr/lib/libstdc++.so.6', 'r') || access('/lib/libstdc++.so.6', 'r'));
+
 let comps = [];
 for (let def in component_defs()) {
 let status = 'idle';
@@ -2290,7 +2340,7 @@ message = state.message || component_last_log();
 status = state.status;
 message = state.message || '';
 }
-push(comps, {
+let item = {
 id: def.id,
 name: def.name,
 description: def.description,
@@ -2300,13 +2350,63 @@ installed_version: component_installed_label(def.id),
 installed_versions: def.variant ? component_installed_versions(def.id) : {},
 status,
 message
-});
+};
+if (def.kind == 'core') {
+	if (def.id == 'mihomo') {
+		let stable_bin = selected_mihomo_stable();
+		let alpha_bin = access('/usr/share/vynbox/bin/mihomo-alpha', 'x') ? '/usr/share/vynbox/bin/mihomo-alpha' : '';
+		item.installed = !!(stable_bin || alpha_bin);
+		item.sizes = {
+			stable: file_size_bytes(stable_bin),
+			alpha: file_size_bytes(alpha_bin)
+		};
+		item.can_delete_variants = {
+			stable: !!(access('/usr/share/vynbox/bin/mihomo-stable', 'x') && access('/usr/libexec/vynbox/mihomo-stable', 'x') && !(active_core_type == 'mihomo' && active_dcore == '2')),
+			alpha: !!(alpha_bin && !(active_core_type == 'mihomo' && active_dcore == '3'))
+		};
+		item.bundled_stable = !!access('/usr/libexec/vynbox/mihomo-stable', 'x');
+	} else if (def.id == 'singbox') {
+		let sb_s = access(SINGBOX_BINARY_PATHS[0], 'x') ? SINGBOX_BINARY_PATHS[0] : '';
+		let sb_a = access(SINGBOX_BINARY_PATHS[1], 'x') ? SINGBOX_BINARY_PATHS[1] : '';
+		item.installed = !!(sb_s || sb_a);
+		item.sizes = {
+			stable: file_size_bytes(sb_s),
+			alpha: file_size_bytes(sb_a)
+		};
+		item.can_delete_variants = {
+			stable: !!(sb_s && !(active_core_type == 'singbox' && active_dcore == '4')),
+			alpha: !!(sb_a && !(active_core_type == 'singbox' && active_dcore == '5'))
+		};
+	} else if (def.id == 'smart') {
+		let bin = find_smart_binary();
+		item.installed = !!bin;
+		item.size_bytes = file_size_bytes(bin);
+		item.can_delete = !!(access('/usr/share/vynbox/bin/mihomo-smart', 'x') && !(active_core_type == 'mihomo' && active_dcore == '1'));
+	} else if (def.id == 'xray') {
+		let bin = find_xray_binary();
+		item.installed = !!bin;
+		item.size_bytes = file_size_bytes(bin);
+		item.can_delete = !!(access('/usr/share/vynbox/bin/xray', 'x') && active_core_type != 'xray');
+	} else if (def.id == 'concord') {
+		let bin = find_concord_binary();
+		item.installed = !!bin;
+		item.size_bytes = file_size_bytes(bin);
+		item.deps_ok = concord_deps_ok;
+		item.can_delete = !!(access('/usr/share/vynbox/bin/concord', 'x') && active_core_type != 'concord');
+	}
+}
+push(comps, item);
 }
 return {
 running,
 checking: is_component_check_running(),
 latest: read_component_latest_cache(),
 current,
+active_core: {
+core_type: active_core_type,
+dcore: active_dcore,
+running: svc_running
+},
 components: comps,
 	arch: {
 	system: trim(shell_read('uname -m 2>/dev/null') || ''),
@@ -2316,7 +2416,7 @@ components: comps,
 		: ''
 	},
 last_log: component_last_log(),
-log: component_log_tail(40)
+log: component_log_tail(60)
 };
 }
 },
@@ -2355,6 +2455,69 @@ return { ok: started, checking: is_component_check_running(), latest: read_compo
 }
 },
 
+delete_core: {
+args: { component: 'component', variant: 'variant' },
+call: function(req) {
+let comp = req.args?.component || '';
+let variant = req.args?.variant || '';
+let active_core = get_core_type();
+let active_dcore = uci_get('vynbox', 'config', 'dcore') || '2';
+let target = '';
+let ver_file = '';
+
+if (comp == 'mihomo' && variant == 'alpha') {
+	if (active_core == 'mihomo' && active_dcore == '3')
+		return { success: false, error: 'active_core', message: '无法删除当前正在使用的 mihomo Alpha 内核，请先切换到其他内核' };
+	target = '/usr/share/vynbox/bin/mihomo-alpha';
+	ver_file = '/usr/share/vynbox/mihomo_version';
+} else if (comp == 'mihomo' && variant == 'stable') {
+	if (active_core == 'mihomo' && active_dcore == '2')
+		return { success: false, error: 'active_core', message: '无法删除当前正在使用的 mihomo 稳定版内核' };
+	if (!access('/usr/libexec/vynbox/mihomo-stable', 'x'))
+		return { success: false, error: 'bundled_required', message: '未找到内置兜底内核，不允许删除主稳定版内核' };
+	target = '/usr/share/vynbox/bin/mihomo-stable';
+	ver_file = '/usr/share/vynbox/clash_meta_version';
+} else if (comp == 'smart') {
+	if (active_core == 'mihomo' && active_dcore == '1')
+		return { success: false, error: 'active_core', message: '无法删除当前正在使用的 Mihomo Smart 内核，请先切换到其他内核' };
+	target = '/usr/share/vynbox/bin/mihomo-smart';
+	ver_file = '/usr/share/vynbox/smart_version';
+} else if (comp == 'singbox' && variant == 'alpha') {
+	if (active_core == 'singbox' && active_dcore == '5')
+		return { success: false, error: 'active_core', message: '无法删除当前正在使用的 sing-box Alpha 内核，请先切换到其他内核' };
+	target = SINGBOX_BINARY_PATHS[1];
+	ver_file = '/usr/share/vynbox/singbox_alpha_version';
+} else if (comp == 'singbox') {
+	if (active_core == 'singbox' && active_dcore == '4')
+		return { success: false, error: 'active_core', message: '无法删除当前正在使用的 sing-box 稳定版内核，请先切换到其他内核' };
+	target = SINGBOX_BINARY_PATHS[0];
+	ver_file = '/usr/share/vynbox/singbox_stable_version';
+} else if (comp == 'xray') {
+	if (active_core == 'xray')
+		return { success: false, error: 'active_core', message: '无法删除当前正在使用的 Xray-core 内核，请先切换到其他内核' };
+	target = '/usr/share/vynbox/bin/xray';
+	ver_file = '/usr/share/vynbox/xray_version';
+} else if (comp == 'concord') {
+	if (active_core == 'concord')
+		return { success: false, error: 'active_core', message: '无法删除当前正在使用的 Concord 内核，请先切换到其他内核' };
+	target = '/usr/share/vynbox/bin/concord';
+	ver_file = '/usr/share/vynbox/concord_version';
+} else {
+	return { success: false, error: 'invalid_core', message: '不支持删除该组件' };
+}
+
+if (!access(target, 'r'))
+	return { success: false, error: 'not_installed', message: '未找到已下载的内核文件（内置或系统路径内核不在此处删除）' };
+
+unlink(target);
+unlink(target + '.bak');
+if (ver_file) unlink(ver_file);
+unlink(BIN_META_CACHE_FILE);
+_bin_meta_cache = null;
+return { success: true, message: '已删除内核并释放存储空间' };
+}
+},
+
 read_log: {
 call: function() {
 return { content: get_log_content() };
@@ -2381,12 +2544,12 @@ if (access(CORE_LOG_PATH, 'r')) {
 	return { content: format_core_log(c0) };
 }
 let family = running_core_family() || get_core_type();
-let tag = (family === 'singbox') ? 'sing-box' : 'mihomo';
+let tag = (family === 'singbox') ? 'sing-box' : (family === 'xray' ? 'xray' : (family === 'concord' ? 'concord' : 'mihomo'));
 let p = popen("logread -e '" + tag + "' 2>/dev/null | tail -400");
 let content = '';
 if (p) { content = p.read('all'); p.close(); }
 if (!content) {
-let p2 = popen("logread 2>/dev/null | grep -E '(sing-box|mihomo|vynbox)' | tail -400");
+let p2 = popen("logread 2>/dev/null | grep -E '(sing-box|mihomo|xray|concord|vynbox)' | tail -400");
 if (p2) { content = p2.read('all'); p2.close(); }
 }
 return { content: format_core_log(content) };
@@ -2442,7 +2605,8 @@ try {
 	c.load('vynbox');
 	let configured_core = get_core_type();
 	let running = is_running();
-	let pid = running ? procd_instance_pid('vynbox', configured_core == 'singbox' ? 'singbox' : null) : 0;
+	let ov_inst = (configured_core == 'singbox' || configured_core == 'xray' || configured_core == 'concord') ? configured_core : null;
+	let pid = running ? procd_instance_pid('vynbox', ov_inst) : 0;
 	let proxy_mode = c.get('vynbox', 'config', 'p_mode')         || 'rule';
 	let conf_path  = c.get('vynbox', 'config', 'use_config')     || '';
 let panel_type = c.get('vynbox', 'config', 'dashboard_panel')|| 'zashboard';

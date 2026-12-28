@@ -62,6 +62,12 @@ jobs:
       - name: Download pinned Mihomo Linux cores and stage unified OpenWrt packages
         run: |
           (cd openwrt && go vet ./... && go test ./...)
+          sh -n openwrt-vynbox/rootfs/etc/init.d/vynbox
+          sh -n openwrt-vynbox/rootfs/usr/share/vynbox/update/core_download.sh
+          sh -n openwrt-vynbox/rootfs/usr/share/vynbox/update/component_update.sh
+          node --check openwrt-vynbox/htdocs/luci-static/resources/tools/vynbox.js
+          node --check openwrt-vynbox/htdocs/luci-static/resources/view/vynbox/system.js
+          node --check openwrt-vynbox/htdocs/luci-static/resources/view/vynbox/overview.js
           mkdir -p dist/mihomo
           python3 - <<'PY'
           import gzip, hashlib, urllib.request
@@ -293,8 +299,8 @@ jobs:
 
   sign:
     needs: [version, android]
-    # v1.1.5..v1.3.0 use offline Android signing and a combined, verified release.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0'
+    # v1.1.5..v1.3.1 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -503,8 +509,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    # v1.1.5..v1.3.0 use offline Android signing and a combined, verified release.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0'
+    # v1.1.5..v1.3.1 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1'
     needs: [version, sign, windows, openwrt]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

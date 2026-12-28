@@ -123,6 +123,7 @@ const callGetCpuArch    = rpc.declare({ object: 'luci.vynbox', method: 'get_cpu_
 const callComponentStatus    = rpc.declare({ object: 'luci.vynbox', method: 'component_status',     expect: {} });
 const callComponentUpdate    = rpc.declare({ object: 'luci.vynbox', method: 'component_update',     params: ['component', 'variant'], expect: {} });
 const callComponentCheckUpdates = rpc.declare({ object: 'luci.vynbox', method: 'component_check_updates', expect: {} });
+const callDeleteCore     = rpc.declare({ object: 'luci.vynbox', method: 'delete_core',      params: ['component', 'variant'], expect: {} });
 const callGetLogStatus  = rpc.declare({ object: 'luci.vynbox', method: 'get_log_status',   expect: {} });
 const callAccessCheckRefresh= rpc.declare({ object: 'luci.vynbox', method: 'access_check_refresh',expect: {} });
 const callOverview          = rpc.declare({ object: 'luci.vynbox', method: 'overview',           expect: {} });
@@ -197,6 +198,7 @@ return baseclass.extend({
     componentStatus:    function () { return L.resolveDefault(callComponentStatus(),    { running: false, components: [] }); },
     componentUpdate:    function (component, variant) { return L.resolveDefault(callComponentUpdate(component, variant || ''), { success: false }); },
     componentCheckUpdates: function () { return L.resolveDefault(callComponentCheckUpdates(), { ok: false, latest: {} }); },
+    deleteCore:         function (component, variant) { return L.resolveDefault(callDeleteCore(component, variant || ''), { success: false }); },
     getLogStatus: function () { return L.resolveDefault(callGetLogStatus(), {}); },
     accessCheckRefresh: function () { return L.resolveDefault(callAccessCheckRefresh(), { success: false }); },
     overview:           function () {

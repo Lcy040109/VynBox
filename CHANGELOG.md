@@ -1,3 +1,16 @@
+## VynBox 1.3.1
+
+- **OpenWrt / ImmortalWrt 五内核一键下载、切换与管理全面修复升级**：
+  - **系统页顶部常驻「五内核管理（一键下载 / 切换）」卡片**：不再将代理内核藏在默认折叠的高级抽屉里；直接并列展示 **Mihomo（稳定版 / Alpha）**、**Mihomo Smart**、**sing-box（稳定版 / Alpha）**、**Xray-core**、**Concord (Rust)** 五大内核的安装状态、体积、当前使用标识，并提供行内 **「一键下载 / 更新」**、**「切换使用」** 与 **「删除」**（释放路由器存储空间）按钮。
+  - **概览页五内核快捷栏支持直接一键下载**：点击未下载的内核胶囊（带 `↓` 标识）时，页内直接弹出「立即下载」与「五内核管理」入口，并实时反馈下载进度。
+  - **修复多项 OpenWrt 后端缺陷**：
+    - `luci.vynbox` 补全 `xray`、`concord` 组件定义、版本识别（`xray version` / `concord --version`）、远端更新探测、文件体积查询及安全删除接口 `delete_core`（禁止删除当前运行中内核或内置兜底 `mihomo-stable`）。
+    - 移除 `core_download.sh` 中误嵌在 `finalize()` 退出钩子内的重复 `Xray`/`Concord` 下载代码，接入 `VYNBOX_EXTRA_LOG_FILE` 实时透传下载进度与失败原因至 LuCI 日志区；下载 `Concord` 若缺少 `libstdc++.so.6` 时自动尝试通过 `apk`/`opkg` 安装 `libstdcpp6` / `libgcc1`，下载 `Xray-core` 时自动检测并尝试安装 `unzip`。
+    - 修复 `/etc/init.d/vynbox` 启动 Smart 内核时未查找 `/usr/share/vynbox/bin/mihomo-smart`、以及 `selected_core_family` / `sync_legacy_core_field` / `reload_service` / `stop_extra_cores` 对 `xray` 与 `concord` 处理不完整的问题。
+    - 修复概览页 `_coreLabel` 将 `xray` / `concord` 误显示为 `mihomo Stable` 的界面问题。
+  - Android、Windows、macOS、iOS / iPadOS 保持五内核架构（Android / Windows / macOS 默认 Concord）同步构建与校验发布。
+  - **诚实边界**：OpenWrt 脚本、JS 语法与单包结构已通过本地及 CI 自动校验；路由器真机一键下载、实际代理连通及各端真机外网代理验收待实机测试确认。
+
 ## VynBox 1.3.0
 
 - **重大变更：默认首选代理内核正式切换为 Concord（Rust，`v0.1.1+3`）**：

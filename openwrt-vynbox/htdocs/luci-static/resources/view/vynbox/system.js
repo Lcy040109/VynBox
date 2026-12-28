@@ -101,8 +101,24 @@ var CSS = [
   '.cl-component-adv.cl-closed .cl-component-adv-body{display:none}',
   '.cl-component-sub{font-size:12px;color:rgba(120,130,150,.9);line-height:1.45}',
   '.cl-component-list{display:grid;gap:8px}',
-  '.cl-component-row{display:grid;grid-template-columns:minmax(170px,1.1fr) minmax(180px,1.5fr) minmax(130px,.9fr) auto;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--cl-surface-border,rgba(128,128,128,.14));border-radius:8px;background:var(--cl-card-bg,#fff)}',
-  '.cl-component-name{font-weight:700;font-size:13px}',
+  '.cl-component-row{display:grid;grid-template-columns:minmax(175px,1.2fr) minmax(170px,1.2fr) minmax(120px,.85fr) auto;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--cl-surface-border,rgba(128,128,128,.14));border-radius:8px;background:var(--cl-card-bg,#fff)}',
+  '.cl-component-row.cl-core-is-active{border-color:rgba(35,155,86,.48);background:rgba(35,155,86,.04)}',
+  '.cl-theme-dark .cl-component-row.cl-core-is-active{border-color:rgba(82,201,134,.45);background:rgba(82,201,134,.08)}',
+  '.cl-component-name{font-weight:700;font-size:13px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}',
+  '.cl-core-badge{display:inline-flex;align-items:center;padding:1px 7px;border-radius:999px;font-size:10.5px;font-weight:700;line-height:1.4}',
+  '.cl-core-badge-active{background:rgba(35,155,86,.16);color:#1d7a44;border:1px solid rgba(35,155,86,.35)}',
+  '.cl-theme-dark .cl-core-badge-active{background:rgba(82,201,134,.18);color:#8be2b1;border-color:rgba(82,201,134,.35)}',
+  '.cl-core-badge-builtin{background:rgba(47,128,237,.12);color:#1e66c8;border:1px solid rgba(47,128,237,.28)}',
+  '.cl-theme-dark .cl-core-badge-builtin{background:rgba(96,165,250,.18);color:#93c5fd;border-color:rgba(96,165,250,.32)}',
+  '.cl-core-badge-missing{background:rgba(128,128,128,.12);color:rgba(100,110,130,.92);border:1px solid rgba(128,128,128,.22)}',
+  '.cl-theme-dark .cl-core-badge-missing{color:rgba(195,205,220,.82)}',
+  '.cl-core-size{font-size:11px;font-weight:500;opacity:.7}',
+  '.cl-core-deps-warn{font-size:11px;color:#b45309;margin-top:3px;line-height:1.35}',
+  '.cl-theme-dark .cl-core-deps-warn{color:#fbbf24}',
+  '.cl-component-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}',
+  '.cl-component-actions .btn{margin:0!important;white-space:nowrap}',
+  '.cl-component-log-bar{display:flex;align-items:center;justify-content:space-between;margin-top:10px;font-size:12px;color:rgba(110,120,140,.9)}',
+  '.cl-component-log-toggle{border:0;background:transparent;color:var(--primary-color,#2f80ed);cursor:pointer;font-size:12px;padding:2px 4px}',
   '.cl-component-desc{font-size:12px;color:rgba(120,130,150,.92);margin-top:2px}',
   '.cl-component-version{font-size:12px;line-height:1.45;color:rgba(90,100,120,.95);word-break:break-word}',
   '.cl-theme-dark .cl-component-version{color:rgba(210,220,235,.86)}',
@@ -123,7 +139,7 @@ var CSS = [
   '.cl-comp-var{font-size:11px;padding:2px 10px;border-radius:10px;border:1px solid rgba(128,128,128,.3);background:transparent;color:inherit;cursor:pointer;min-width:52px}',
   '.cl-comp-var.on{background:rgba(var(--primary-rgb,0,122,255),.18);border-color:rgba(var(--primary-rgb,0,122,255),.64);color:var(--primary-color,#0b68dd);font-weight:800;box-shadow:0 0 0 1px rgba(var(--primary-rgb,0,122,255),.1) inset}',
   '.cl-comp-updatable{font-size:10px;font-weight:700;color:#239b56;margin-left:2px}',
-  '@media(max-width:760px){.cl-component-head{display:block}.cl-component-head .btn{margin-top:10px}.cl-component-row{grid-template-columns:1fr;gap:6px}.cl-component-row .btn{width:auto;justify-self:start;padding-left:18px;padding-right:18px}}',
+  '@media(max-width:760px){.cl-component-head{display:block}.cl-component-head .btn{margin-top:10px}.cl-component-row{grid-template-columns:1fr;gap:6px}.cl-component-actions{justify-content:flex-start}.cl-component-row .btn{width:auto;justify-self:start;padding-left:14px;padding-right:14px}}',
   /* align form.Map font with config page */
   '.cl-panel .cbi-section>h3{font-size:13px !important;font-weight:600;margin-bottom:8px}',
   '.cl-panel .cbi-value-title{font-size:13px !important}',
@@ -148,8 +164,15 @@ var CSS = [
   '#cbi-vynbox-lan_acl .cbi-section-create{padding-top:10px}'
 ].join('');
 
-/* component update: main area = vynbox/client only; rest in collapsible */
-var COMPONENT_MAIN_IDS = { vynbox: true, luci: true };
+/* Five proxy cores stay prominently visible at top; packages & rule data live below. */
+var CORE_COMPONENT_IDS = { mihomo: true, smart: true, singbox: true, xray: true, concord: true };
+
+function formatBytesMB(bytes) {
+  var n = parseInt(bytes, 10) || 0;
+  if (n <= 0) return '';
+  if (n < 1024 * 1024) return Math.max(1, Math.round(n / 1024)) + ' KB';
+  return (n / (1024 * 1024)).toFixed(1) + ' MB';
+}
 
 function fastResolve(promise, timeoutMs, fallback) {
   var t = new Promise(function (resolve) {
@@ -496,10 +519,10 @@ return view.extend({
       var link = document.createElement('link');
       link.id = 'cl-css-ext';
       link.rel = 'stylesheet';
-      link.href = L.resource('view/vynbox/vynbox.css') + '?v=20261215a2';
+      link.href = L.resource('view/vynbox/vynbox.css') + '?v=20261228v131';
       document.head.appendChild(link);
     } else {
-      document.getElementById('cl-css-ext').href = L.resource('view/vynbox/vynbox.css') + '?v=20261215a2';
+      document.getElementById('cl-css-ext').href = L.resource('view/vynbox/vynbox.css') + '?v=20261228v131';
     }
 
     // restore last-viewed tab so save/apply reloads stay put instead of jumping to kernel
@@ -572,11 +595,28 @@ return view.extend({
     this._compCpuArch = cpuArch || '';
     this._compVariant = this._compVariant || {};
     this._compLatest = this._compLatest || {};
+    this._compActiveCore = this._compActiveCore || {};
+    this._coreSwitchBusy = false;
     var listEl = E('div', { 'class': 'cl-component-list' });
     var advListEl = E('div', { 'class': 'cl-component-list' });
     this._compAdvListEl = advListEl;
     var logEl = E('div', { 'class': 'cl-component-log', style: 'display:none' }, '');
     this._compLogEl = logEl;
+    var logToggleBtn = E('button', {
+      type: 'button',
+      'class': 'cl-component-log-toggle',
+      click: function (ev) {
+        ev.preventDefault();
+        var show = logEl.style.display === 'none';
+        logEl.style.display = show ? '' : 'none';
+        logToggleBtn.textContent = show ? '收起下载日志' : '展开下载日志';
+      }
+    }, '展开下载日志');
+    this._compLogToggleBtn = logToggleBtn;
+    var logBar = E('div', { 'class': 'cl-component-log-bar' }, [
+      E('span', {}, '下载与更新日志'),
+      logToggleBtn
+    ]);
     var archWrap = E('div', { 'class': 'cl-component-arch' });
     this._compArchWrap = archWrap;
     var refreshBtn = E('button', {
@@ -590,11 +630,10 @@ return view.extend({
     }, _("Check Updates"));
     this._compRefreshBtn = refreshBtn;
 
-    /* advanced: core/data, collapsed by default to keep page compact.
-       CPU arch stays outside — it decides core binary arch */
+    /* Packages & rule databases sit cleanly right below the 5 cores */
     var advWrap = E('div', { 'class': 'cl-component-adv cl-closed' }, [
       E('div', { 'class': 'cl-component-adv-bar' }, [
-        E('span', {}, _("Advanced Settings (core / data components)")),
+        E('span', {}, '软件包与规则数据更新（VynBox / GeoIP / 白名单 / Smart 模型）'),
         E('span', { 'class': 'cl-component-adv-chevron' }, '›')
       ]),
       E('div', { 'class': 'cl-component-adv-body' }, [advListEl])
@@ -609,15 +648,16 @@ return view.extend({
       E('div', { 'class': 'cl-component-card' }, [
         E('div', { 'class': 'cl-component-head' }, [
           E('div', {}, [
-            E('h4', {}, _("Component Updates")),
-            E('div', { 'class': 'cl-component-sub' }, _("Check and update VynBox packages, cores, and Geo data."))
+            E('h4', {}, '五内核管理（一键下载 / 切换）'),
+            E('div', { 'class': 'cl-component-sub' }, '内置 Mihomo 稳定版；Mihomo Smart、sing-box、Xray-core、Concord 支持按需一键自动下载，下载后点击「切换使用」即可生效，不用的内核可随时删除释放空间。')
           ]),
           refreshBtn
         ]),
         archWrap,
         listEl,
-        advWrap,
-        logEl
+        logBar,
+        logEl,
+        advWrap
       ])
     ]));
 
@@ -753,9 +793,9 @@ return view.extend({
     children.forEach(function (child) { if (child) node.appendChild(child); });
   },
 
-  /* latest map key: mihomo/sing-box with variant; smart fixed; pkg by id */
+  /* latest map key: mihomo/sing-box with variant; smart/xray/concord fixed; pkg by id */
   _compLatestKey: function (comp, variant) {
-    if (comp.id === 'smart') return 'smart';
+    if (comp.id === 'smart' || comp.id === 'xray' || comp.id === 'concord') return comp.id;
     if (comp.variant) return comp.id + '_' + (variant || 'stable');
     return comp.id;
   },
@@ -767,6 +807,9 @@ return view.extend({
   _compVariantOf: function (comp) {
     if (!comp.variant) return '';
     if (this._compVariant[comp.id]) return this._compVariant[comp.id];
+    var ac = this._compActiveCore || {};
+    if (comp.id === 'mihomo' && ac.core_type === 'mihomo' && String(ac.dcore || '') === '3') return 'alpha';
+    if (comp.id === 'singbox' && ac.core_type === 'singbox' && String(ac.dcore || '') === '5') return 'alpha';
     var inst = String(comp.installed_version || '').toLowerCase();
     return /(?:alpha|beta|rc|pre)/.test(inst) ? 'alpha' : 'stable';
   },
@@ -779,18 +822,30 @@ return view.extend({
     return (comp && comp.installed_version) || '';
   },
 
-  /* install != latest = updatable (alpha compared by hash)*/
+  _coreTargetForComponent: function (comp, variant) {
+    if (comp.id === 'mihomo')
+      return variant === 'alpha' ? { core: 'mihomo', dcore: '3', label: 'Mihomo Alpha' } : { core: 'mihomo', dcore: '2', label: 'Mihomo 稳定版' };
+    if (comp.id === 'smart')
+      return { core: 'mihomo', dcore: '1', label: 'Mihomo Smart' };
+    if (comp.id === 'singbox')
+      return variant === 'alpha' ? { core: 'singbox', dcore: '5', label: 'sing-box Alpha' } : { core: 'singbox', dcore: '4', label: 'sing-box 稳定版' };
+    if (comp.id === 'xray')
+      return { core: 'xray', dcore: '6', label: 'Xray-core' };
+    if (comp.id === 'concord')
+      return { core: 'concord', dcore: '7', label: 'Concord' };
+    return null;
+  },
+
   _compUpdatable: function (comp, latestMap) {
     if (!comp) return false;
-    /* lgbm has no version; compare local vs remote model sha256 (kind=data skips generic path) */
     if (comp.id === 'lgbm') {
       var rem = latestMap.lgbm, ins = comp.installed_version;
-      return !!(rem && ins && this._compNorm(rem) !== this._compNorm(ins));
+      return !!(rem && ins && ins !== '未安装' && this._compNorm(rem) !== this._compNorm(ins));
     }
     if (comp.kind === 'data') return false;
     var variant = this._compVariantOf(comp);
     var inst = this._compInstalledVersion(comp, variant);
-    if (!inst || inst === _("Not installed") || inst === _("Unknown")) return false;
+    if (!inst || inst === '未安装' || inst === _("Not installed") || inst === _("Unknown")) return false;
     var latest = latestMap[this._compLatestKey(comp, variant)];
     if (!latest) return false;
     return this._compNorm(latest) !== this._compNorm(inst);
@@ -849,20 +904,21 @@ return view.extend({
 
   _renderComponentRow: function (comp, globalRunning, latestMap, listEl, logEl) {
     var self = this;
+    var isCore = comp.kind === 'core';
     var statusText = this._componentStatusText(comp, globalRunning);
     var inst = comp.installed_version || '';
-    var instStable = !/(?:alpha|beta|rc|pre)/i.test(inst);
+    var ac = this._compActiveCore || {};
 
     /* mihomo / sing-box：行内稳定 / Alpha 切换 */
     var variant = '';
     var variantBox = null;
     if (comp.variant) {
       if (!self._compVariant[comp.id])
-        self._compVariant[comp.id] = instStable ? 'stable' : 'alpha';
+        self._compVariant[comp.id] = this._compVariantOf(comp);
       variant = self._compVariant[comp.id];
       var mkV = function (v, label) {
         var active = variant === v;
-        var b = E('button', { 'class': 'cl-comp-var' + (active ? ' on' : '') }, (active ? '✓ ' : '') + label);
+        var b = E('button', { type: 'button', 'class': 'cl-comp-var' + (active ? ' on' : '') }, (active ? '✓ ' : '') + label);
         b.addEventListener('click', function (ev) {
           ev.preventDefault();
           self._compVariant[comp.id] = v;
@@ -871,48 +927,167 @@ return view.extend({
         return b;
       };
       variantBox = E('div', { 'class': 'cl-comp-var-box' }, [mkV('stable', _("Stable")), mkV('alpha', 'Alpha')]);
-      inst = this._compInstalledVersion(comp, variant) || _("Not installed");
+      inst = this._compInstalledVersion(comp, variant) || '';
     }
+
+    var isInstalled = isCore
+      ? (comp.variant ? !!inst : (!!comp.installed && inst !== '未安装' && inst !== _("Not installed")))
+      : (!!inst && inst !== '未安装' && inst !== _("Not installed"));
+
+    var target = isCore ? this._coreTargetForComponent(comp, variant) : null;
+    var isActive = !!(target && ac.core_type === target.core && String(ac.dcore || '') === target.dcore);
+    var sizeBytes = isCore
+      ? (comp.variant ? (comp.sizes && comp.sizes[variant]) : comp.size_bytes)
+      : 0;
+    var sizeLabel = formatBytesMB(sizeBytes);
+    var canDelete = isCore && !isActive && (
+      comp.variant
+        ? !!(comp.can_delete_variants && comp.can_delete_variants[variant])
+        : !!comp.can_delete
+    );
+
     var latest = latestMap[this._compLatestKey(comp, variant || this._compVariantOf(comp))];
     if (!statusText && latest)
       statusText = _("Remote: %s").replace('%s', latest);
+    else if (!statusText && isCore && !isInstalled)
+      statusText = '点击右侧一键下载';
 
-    /* 绿色「可更新」徽标：最新版与已装不一致时显示 */
     var badge = this._compUpdatable(comp, latestMap)
       ? E('span', { 'class': 'cl-comp-updatable' }, _("Update available"))
       : null;
 
-    var btn = E('button', {
-      'class': 'btn cbi-button cbi-button-apply',
-      disabled: globalRunning ? 'disabled' : null,
+    var actions = [];
+
+    if (isCore && target) {
+      if (isActive) {
+        actions.push(E('button', {
+          type: 'button',
+          'class': 'btn cbi-button cbi-button-positive',
+          disabled: 'disabled'
+        }, '✓ 使用中'));
+      } else if (isInstalled) {
+        var useBtn = E('button', {
+          type: 'button',
+          'class': 'btn cbi-button cbi-button-action',
+          disabled: (globalRunning || self._coreSwitchBusy) ? 'disabled' : null,
+          click: function (ev) {
+            ev.preventDefault();
+            if (self._coreSwitchBusy) return;
+            self._coreSwitchBusy = true;
+            useBtn.disabled = true;
+            useBtn.textContent = '切换中…';
+            vynbox.setCore(target.core, target.dcore, 'apply')
+              .then(function (res) {
+                if (!res || res.success === false)
+                  throw new Error((res && res.message) || '内核切换失败');
+                if (res.restarting)
+                  return waitForCoreTarget(target).then(function () { return res; });
+                return res;
+              })
+              .then(function (res) {
+                vynbox.toast(
+                  res.restarting
+                    ? ('已切换并启动 ' + target.label)
+                    : ('已切换至 ' + target.label + '（服务未运行，启动后生效）'),
+                  { kind: 'ok' }
+                );
+              })
+              .catch(function (e) {
+                vynbox.toast('切换失败：' + (e.message || e), { kind: 'err' });
+              })
+              .finally(function () {
+                self._coreSwitchBusy = false;
+                self._refreshComponentUpdatePanel(listEl, logEl, false);
+              });
+          }
+        }, '切换使用');
+        actions.push(useBtn);
+      }
+    }
+
+    var dlBtnLabel = comp.status === 'running'
+      ? (isInstalled ? _("Updating") : '下载中…')
+      : (isCore ? (isInstalled ? '更新' : '一键下载') : _("Update"));
+    var dlBtnClass = (isCore && isInstalled)
+      ? 'btn cbi-button cbi-button-neutral'
+      : 'btn cbi-button cbi-button-apply';
+
+    var dlBtn = E('button', {
+      type: 'button',
+      'class': dlBtnClass,
+      disabled: (globalRunning || self._coreSwitchBusy) ? 'disabled' : null,
       click: function (ev) {
         ev.preventDefault();
-        btn.disabled = true;
-        btn.textContent = _("Submitting");
-        if (self._compLogEl) self._compLogEl.style.display = '';
+        dlBtn.disabled = true;
+        dlBtn.textContent = isInstalled ? _("Submitting") : '正在启动下载…';
+        if (self._compLogEl) {
+          self._compLogEl.style.display = '';
+          if (self._compLogToggleBtn) self._compLogToggleBtn.textContent = '收起下载日志';
+        }
         vynbox.componentUpdate(comp.id, variant).then(function (res) {
           if (res && res.success)
-            vynbox.toast(_("Component update task submitted"), { kind: 'info' });
+            vynbox.toast(isCore ? ('已开始下载 ' + (target ? target.label : comp.name)) : _("Component update task submitted"), { kind: 'info' });
           else
-            vynbox.toast((res && res.message) || _("Failed to submit component update task"), { kind: 'error' });
+            vynbox.toast((res && res.message) || _("Failed to submit component update task"), { kind: 'err' });
           setTimeout(function () { self._refreshComponentUpdatePanel(listEl, logEl, false); }, 700);
         });
       }
-    }, comp.status === 'running' ? _("Updating") : _("Update"));
+    }, dlBtnLabel);
+    actions.push(dlBtn);
 
-    var verChildren = [E('span', {}, _("Current: %s").replace('%s', inst || _("Unknown")) + ' ')];
+    if (canDelete) {
+      var delBtn = E('button', {
+        type: 'button',
+        'class': 'btn cbi-button cbi-button-negative',
+        disabled: (globalRunning || self._coreSwitchBusy) ? 'disabled' : null,
+        click: function (ev) {
+          ev.preventDefault();
+          var nm = target ? target.label : (comp.name || comp.id);
+          if (!confirm('确认删除已下载的 ' + nm + ' 内核以释放路由器存储空间？')) return;
+          delBtn.disabled = true;
+          vynbox.deleteCore(comp.id, variant).then(function (res) {
+            if (res && res.success)
+              vynbox.toast(res.message || '已删除内核', { kind: 'ok' });
+            else
+              vynbox.toast((res && res.message) || '删除失败', { kind: 'err' });
+            self._refreshComponentUpdatePanel(listEl, logEl, false);
+          });
+        }
+      }, '删除');
+      actions.push(delBtn);
+    }
+
+    var nameChildren = [E('span', {}, comp.name || comp.id)];
+    if (isCore) {
+      if (isActive)
+        nameChildren.push(E('span', { 'class': 'cl-core-badge cl-core-badge-active' }, '当前使用'));
+      if (comp.id === 'mihomo' && variant === 'stable' && comp.bundled_stable)
+        nameChildren.push(E('span', { 'class': 'cl-core-badge cl-core-badge-builtin' }, '内置'));
+      else if (!isInstalled)
+        nameChildren.push(E('span', { 'class': 'cl-core-badge cl-core-badge-missing' }, '未下载'));
+      if (sizeLabel)
+        nameChildren.push(E('span', { 'class': 'cl-core-size' }, sizeLabel));
+    }
+
+    var descNodes = [
+      E('div', { 'class': 'cl-component-name' }, nameChildren),
+      E('div', { 'class': 'cl-component-desc' }, comp.description || '')
+    ];
+    if (comp.id === 'concord' && comp.deps_ok === false) {
+      descNodes.push(E('div', { 'class': 'cl-core-deps-warn' }, '提示：未检测到 libstdc++.so.6，点击下载时将自动尝试安装 libstdcpp6 / libgcc1'));
+    }
+
+    var verDisplay = isInstalled ? (inst || '已安装') : '未下载';
+    var verChildren = [E('span', {}, (isCore ? '状态：' : _("Current: %s").replace('%s', '')) + verDisplay + ' ')];
     if (badge) verChildren.push(badge);
     var verBlock = [E('div', {}, verChildren)];
     if (variantBox) verBlock.push(variantBox);
 
-    return E('div', { 'class': 'cl-component-row' }, [
-      E('div', {}, [
-        E('div', { 'class': 'cl-component-name' }, comp.name || comp.id),
-        E('div', { 'class': 'cl-component-desc' }, comp.description || '')
-      ]),
+    return E('div', { 'class': 'cl-component-row' + (isActive ? ' cl-core-is-active' : '') }, [
+      E('div', {}, descNodes),
       E('div', { 'class': 'cl-component-version' }, verBlock),
       E('div', { 'class': 'cl-component-status cl-st-' + (comp.status || 'idle') }, statusText),
-      btn
+      E('div', { 'class': 'cl-component-actions' }, actions)
     ]);
   },
 
@@ -932,18 +1107,19 @@ return view.extend({
       self._compCheckToastPending = false;
       var latest = self._compLatest || {};
       if (!Object.keys(latest).length) {
-        vynbox.toast(_("Failed to check updates, please check the network"), { kind: 'error' });
+        vynbox.toast(_("Failed to check updates, please check the network"), { kind: 'err' });
         return;
       }
       var n = comps.reduce(function (acc, c) {
         return acc + (self._compUpdatable(c, latest) ? 1 : 0);
       }, 0);
       vynbox.toast(n > 0 ? _("%d updates available").replace('%d', String(n)) : _("All components are up to date"),
-        { kind: n > 0 ? 'info' : 'success' });
+        { kind: n > 0 ? 'info' : 'ok' });
     };
 
     vynbox.componentStatus().then(function (data) {
       var comps = data.components || [];
+      self._compActiveCore = data.active_core || {};
       if (!data.checking && data.latest && typeof data.latest === 'object')
         self._compLatest = data.latest;
       else if (data.latest && typeof data.latest === 'object' && Object.keys(data.latest).length)
@@ -951,17 +1127,19 @@ return view.extend({
       if (self._compArchWrap)
         self._replaceChildren(self._compArchWrap, [self._renderComponentArchRow(data.arch)]);
 
+      var hasFailed = false;
       var paint = function () {
-        var mainComps = [], advComps = [];
+        var coreComps = [], otherComps = [];
         comps.forEach(function (comp) {
-          (COMPONENT_MAIN_IDS[comp.id] ? mainComps : advComps).push(comp);
+          if (comp.status === 'failed') hasFailed = true;
+          (CORE_COMPONENT_IDS[comp.id] || comp.kind === 'core' ? coreComps : otherComps).push(comp);
         });
         var render = function (comp) {
           return self._renderComponentRow(comp, !!data.running, self._compLatest || {}, listEl, logEl);
         };
-        self._replaceChildren(listEl, mainComps.map(render));
+        self._replaceChildren(listEl, coreComps.map(render));
         if (self._compAdvListEl)
-          self._replaceChildren(self._compAdvListEl, advComps.map(render));
+          self._replaceChildren(self._compAdvListEl, otherComps.map(render));
       };
       paint();
       logEl.textContent = data.log || data.last_log || _("No component update logs yet");
@@ -976,22 +1154,20 @@ return view.extend({
       }
 
       if (data.running) {
-        /* 有任务运行：展开日志，取消收起计时 */
         if (self._compLogHideTimer) {
           clearTimeout(self._compLogHideTimer);
           self._compLogHideTimer = null;
         }
         logEl.style.display = '';
+        if (self._compLogToggleBtn) self._compLogToggleBtn.textContent = '收起下载日志';
         self._componentPollTimer = setTimeout(function () {
           self._refreshComponentUpdatePanel(listEl, logEl, false);
-        }, 2000);
+        }, 1500);
       } else {
-        /* 任务结束：日志若展开着，8 秒后自动收起 */
-        if (logEl.style.display !== 'none' && !self._compLogHideTimer) {
-          self._compLogHideTimer = setTimeout(function () {
-            logEl.style.display = 'none';
-            self._compLogHideTimer = null;
-          }, 8000);
+        if (hasFailed) {
+          /* 下载失败时保留日志展开，方便用户直接看清具体原因 */
+          logEl.style.display = '';
+          if (self._compLogToggleBtn) self._compLogToggleBtn.textContent = '收起下载日志';
         }
         if (doCheck) {
           self._compCheckToastPending = true;
@@ -1011,7 +1187,7 @@ return view.extend({
               self._compRefreshBtn.disabled = false;
               self._compRefreshBtn.textContent = _("Check Updates");
             }
-            vynbox.toast(_("Failed to check updates, please check the network"), { kind: 'error' });
+            vynbox.toast(_("Failed to check updates, please check the network"), { kind: 'err' });
           });
         } else if (data.checking) {
           self._componentPollTimer = setTimeout(function () {

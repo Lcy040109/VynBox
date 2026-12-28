@@ -26,7 +26,12 @@ TAG_FETCH_RETRIES=2
 START_TS=$(date +%s)
 
 write_log() {
-	echo "  $(date "+%Y-%m-%d %H:%M:%S") - $1" >> "$LOG_FILE"
+	local _line
+	_line="  $(date "+%Y-%m-%d %H:%M:%S") - $1"
+	echo "$_line" >> "$LOG_FILE"
+	if [ -n "${VYNBOX_EXTRA_LOG_FILE:-}" ] && [ "$VYNBOX_EXTRA_LOG_FILE" != "$LOG_FILE" ]; then
+		echo "$_line" >> "$VYNBOX_EXTRA_LOG_FILE"
+	fi
 }
 
 core_download_pid_alive() {
@@ -105,104 +110,7 @@ finalize() {
 			fi
 		else
 			# legacy callers (manual download_core RPC / boot): unchanged behavior
-			if [ "$CORETYPE" = "6" ]; then
-	write_log "已选择内核通道：Xray-core (XTLS/Xray-core)"
-	case "$MODELTYPE" in
-		amd64*|x86_64) XRAY_ARCH="64" ;;
-		arm64|aarch64*) XRAY_ARCH="arm64-v8a" ;;
-		armv7*) XRAY_ARCH="arm32-v7a" ;;
-		armv6*) XRAY_ARCH="arm32-v6" ;;
-		mips64le*) XRAY_ARCH="mips64le" ;;
-		mips64*) XRAY_ARCH="mips64" ;;
-		mipsle*) XRAY_ARCH="mips32le" ;;
-		mips*) XRAY_ARCH="mips32" ;;
-		*) write_log "Xray-core 暂不支持架构: ${MODELTYPE:-unknown}"; exit 1 ;;
-	esac
-	TAG=$(fetch_latest_tag "XTLS/Xray-core")
-	[ -z "$TAG" ] && TAG="v26.11.9"
-	ASSET="Xray-linux-${XRAY_ARCH}.zip"
-	URL="https://github.com/XTLS/Xray-core/releases/download/${TAG}/${ASSET}"
-	TARGET="/usr/share/vynbox/bin/xray"
-	write_log "正在下载 Xray-core ${TAG} (${ASSET})..."
-	rm -rf /tmp/vynbox-xray-dl /tmp/vynbox-xray.zip
-	mkdir -p /tmp/vynbox-xray-dl /usr/share/vynbox/bin
-	if ! download_with_mirrors "$URL" /tmp/vynbox-xray.zip raw; then
-		write_log "Xray-core 下载失败"
-		exit 1
-	fi
-	if ! command -v unzip >/dev/null 2>&1; then
-		write_log "缺少 unzip，请先安装 unzip"
-		exit 1
-	fi
-	if ! unzip -o /tmp/vynbox-xray.zip xray -d /tmp/vynbox-xray-dl >/dev/null 2>&1 || [ ! -f /tmp/vynbox-xray-dl/xray ]; then
-		write_log "解压 Xray-core 失败"
-		exit 1
-	fi
-	chmod 0755 /tmp/vynbox-xray-dl/xray
-	if ! /tmp/vynbox-xray-dl/xray version >/dev/null 2>&1; then
-		write_log "Xray-core 二进制校验失败（架构不兼容或损坏）"
-		exit 1
-	fi
-	if [ -f "$TARGET" ]; then cp -f "$TARGET" "${TARGET}.bak" 2>/dev/null || true; fi
-	mv -f /tmp/vynbox-xray-dl/xray "$TARGET"
-	chmod 0755 "$TARGET"
-	printf '%s\n' "$TAG" > /usr/share/vynbox/xray_version
-	rm -rf /tmp/vynbox-xray-dl /tmp/vynbox-xray.zip
-	CORE_INSTALLED=1
-	touch /usr/share/vynbox/core_down_complete
-	write_log "Xray-core 更新完成: $TAG"
-	exit 0
-fi
-
-if [ "$CORETYPE" = "7" ]; then
-	write_log "已选择内核通道：Concord (concord-net/concord)"
-	if [ ! -e /usr/lib/libstdc++.so.6 ] && [ ! -e /lib/libstdc++.so.6 ]; then
-		write_log "提示：Concord musl 二进制依赖 libstdcpp6 与 libgcc1，如无法运行请先执行 apk/opkg 安装 libstdcpp6 libgcc1"
-	fi
-	case "$MODELTYPE" in
-		amd64*|x86_64) CONCORD_TRIPLE="x86_64-unknown-linux-musl"; PIN_SHA="fe3855ab200091af5bee9807839037959765fdaa38fd67553a9657b7375ccabc" ;;
-		arm64|aarch64*) CONCORD_TRIPLE="aarch64-unknown-linux-musl"; PIN_SHA="05bb3193f2be25218bdc68857bb457c1333444fcf826c213e30964d8f2698a12" ;;
-		*) write_log "Concord 暂不支持架构: ${MODELTYPE:-unknown}（仅支持 aarch64/x86_64）"; exit 1 ;;
-	esac
-	TAG="v0.1.1+3"
-	FILE_TAG="v0.1.1.3"
-	ENC_TAG="v0.1.1%2B3"
-	ASSET="concord-${FILE_TAG}-${CONCORD_TRIPLE}"
-	URL="https://github.com/concord-net/concord/releases/download/${ENC_TAG}/${ASSET}"
-	TARGET="/usr/share/vynbox/bin/concord"
-	TMP_BIN="/tmp/vynbox-concord.tmp"
-	mkdir -p /usr/share/vynbox/bin
-	rm -f "$TMP_BIN"
-	write_log "正在下载 Concord ${TAG} (${ASSET})..."
-	if ! download_with_mirrors "$URL" "$TMP_BIN" raw; then
-		write_log "Concord 下载失败"
-		exit 1
-	fi
-	if command -v sha256sum >/dev/null 2>&1; then
-		GOT_SHA="$(sha256sum "$TMP_BIN" | awk '{print $1}')"
-		if [ "$GOT_SHA" != "$PIN_SHA" ]; then
-			write_log "Concord SHA-256 校验失败（期望 ${PIN_SHA}，实际 ${GOT_SHA}）"
-			rm -f "$TMP_BIN"
-			exit 1
-		fi
-	fi
-	chmod 0755 "$TMP_BIN"
-	if ! "$TMP_BIN" --version >/dev/null 2>&1; then
-		write_log "Concord 运行自检失败，请确认已安装 libstdcpp6 与 libgcc1"
-		rm -f "$TMP_BIN"
-		exit 1
-	fi
-	if [ -f "$TARGET" ]; then cp -f "$TARGET" "${TARGET}.bak" 2>/dev/null || true; fi
-	mv -f "$TMP_BIN" "$TARGET"
-	chmod 0755 "$TARGET"
-	printf '%s\n' "$TAG" > /usr/share/vynbox/concord_version
-	CORE_INSTALLED=1
-	touch /usr/share/vynbox/core_down_complete
-	write_log "Concord 更新完成: $TAG"
-	exit 0
-fi
-
-if [ "$CORETYPE" = "1" ]; then
+			if [ "$CORETYPE" = "1" ]; then
 				uci set vynbox.config.core_type="mihomo" 2>/dev/null
 				uci set vynbox.config.smart_auto_switch="1" 2>/dev/null
 				uci commit vynbox 2>/dev/null
@@ -1261,6 +1169,18 @@ if [ "$CORETYPE" = "6" ]; then
 		mips*) XRAY_ARCH="mips32" ;;
 		*) write_log "Xray-core 暂不支持架构: ${MODELTYPE:-unknown}"; exit 1 ;;
 	esac
+	if ! command -v unzip >/dev/null 2>&1; then
+		write_log "未检测到 unzip，尝试自动安装 unzip..."
+		if command -v apk >/dev/null 2>&1; then
+			apk add --no-interactive unzip >/dev/null 2>&1 || apk add unzip >/dev/null 2>&1 || true
+		elif command -v opkg >/dev/null 2>&1; then
+			opkg install unzip >/dev/null 2>&1 || true
+		fi
+		if ! command -v unzip >/dev/null 2>&1; then
+			write_log "缺少 unzip，请先在路由器终端安装：apk add unzip 或 opkg install unzip"
+			exit 1
+		fi
+	fi
 	TAG=$(fetch_latest_tag "XTLS/Xray-core")
 	[ -z "$TAG" ] && TAG="v26.11.9"
 	ASSET="Xray-linux-${XRAY_ARCH}.zip"
@@ -1270,42 +1190,56 @@ if [ "$CORETYPE" = "6" ]; then
 	rm -rf /tmp/vynbox-xray-dl /tmp/vynbox-xray.zip
 	mkdir -p /tmp/vynbox-xray-dl /usr/share/vynbox/bin
 	if ! download_with_mirrors "$URL" /tmp/vynbox-xray.zip raw; then
-		write_log "Xray-core 下载失败"
-		exit 1
-	fi
-	if ! command -v unzip >/dev/null 2>&1; then
-		write_log "缺少 unzip，请先安装 unzip"
+		write_log "Xray-core 下载失败（所有镜像源和直连均不可达）"
+		rm -rf /tmp/vynbox-xray-dl /tmp/vynbox-xray.zip
 		exit 1
 	fi
 	if ! unzip -o /tmp/vynbox-xray.zip xray -d /tmp/vynbox-xray-dl >/dev/null 2>&1 || [ ! -f /tmp/vynbox-xray-dl/xray ]; then
-		write_log "解压 Xray-core 失败"
+		write_log "解压 Xray-core 失败（压缩包可能不完整）"
+		rm -rf /tmp/vynbox-xray-dl /tmp/vynbox-xray.zip
 		exit 1
 	fi
 	chmod 0755 /tmp/vynbox-xray-dl/xray
 	if ! /tmp/vynbox-xray-dl/xray version >/dev/null 2>&1; then
 		write_log "Xray-core 二进制校验失败（架构不兼容或损坏）"
+		rm -rf /tmp/vynbox-xray-dl /tmp/vynbox-xray.zip
 		exit 1
 	fi
-	if [ -f "$TARGET" ]; then cp -f "$TARGET" "${TARGET}.bak" 2>/dev/null || true; fi
-	mv -f /tmp/vynbox-xray-dl/xray "$TARGET"
-	chmod 0755 "$TARGET"
+	backup_binary "$TARGET"
+	if ! install_binary /tmp/vynbox-xray-dl/xray "$TARGET"; then
+		write_log "安装 Xray-core 失败（路由器可用空间不足？）"
+		restore_binary "$TARGET" >/dev/null 2>&1 || true
+		rm -rf /tmp/vynbox-xray-dl /tmp/vynbox-xray.zip
+		exit 1
+	fi
+	rm -f "${TARGET}.bak" 2>/dev/null
 	printf '%s\n' "$TAG" > /usr/share/vynbox/xray_version
 	rm -rf /tmp/vynbox-xray-dl /tmp/vynbox-xray.zip
 	CORE_INSTALLED=1
 	touch /usr/share/vynbox/core_down_complete
-	write_log "Xray-core 更新完成: $TAG"
+	write_log "Xray-core 下载并安装完成: $TAG"
 	exit 0
 fi
 
 if [ "$CORETYPE" = "7" ]; then
 	write_log "已选择内核通道：Concord (concord-net/concord)"
 	if [ ! -e /usr/lib/libstdc++.so.6 ] && [ ! -e /lib/libstdc++.so.6 ]; then
-		write_log "提示：Concord musl 二进制依赖 libstdcpp6 与 libgcc1，如无法运行请先执行 apk/opkg 安装 libstdcpp6 libgcc1"
+		write_log "未检测到 libstdc++.so.6，正在尝试自动安装 libstdcpp6 与 libgcc1..."
+		if command -v apk >/dev/null 2>&1; then
+			apk add --no-interactive libstdcpp6 libgcc1 >/dev/null 2>&1 || apk add libstdcpp6 libgcc1 >/dev/null 2>&1 || true
+		elif command -v opkg >/dev/null 2>&1; then
+			opkg install libstdcpp6 libgcc1 >/dev/null 2>&1 || true
+		fi
+		if [ -e /usr/lib/libstdc++.so.6 ] || [ -e /lib/libstdc++.so.6 ]; then
+			write_log "运行库 libstdcpp6 / libgcc1 已就绪"
+		else
+			write_log "提示：自动安装 libstdcpp6 未成功，如后续自检失败请手动执行 apk add libstdcpp6 libgcc1 或 opkg install libstdcpp6 libgcc1"
+		fi
 	fi
 	case "$MODELTYPE" in
 		amd64*|x86_64) CONCORD_TRIPLE="x86_64-unknown-linux-musl"; PIN_SHA="fe3855ab200091af5bee9807839037959765fdaa38fd67553a9657b7375ccabc" ;;
 		arm64|aarch64*) CONCORD_TRIPLE="aarch64-unknown-linux-musl"; PIN_SHA="05bb3193f2be25218bdc68857bb457c1333444fcf826c213e30964d8f2698a12" ;;
-		*) write_log "Concord 暂不支持架构: ${MODELTYPE:-unknown}（仅支持 aarch64/x86_64）"; exit 1 ;;
+		*) write_log "Concord 暂不支持架构: ${MODELTYPE:-unknown}（仅支持 arm64/aarch64 与 amd64/x86_64）"; exit 1 ;;
 	esac
 	TAG="v0.1.1+3"
 	FILE_TAG="v0.1.1.3"
@@ -1318,7 +1252,8 @@ if [ "$CORETYPE" = "7" ]; then
 	rm -f "$TMP_BIN"
 	write_log "正在下载 Concord ${TAG} (${ASSET})..."
 	if ! download_with_mirrors "$URL" "$TMP_BIN" raw; then
-		write_log "Concord 下载失败"
+		write_log "Concord 下载失败（所有镜像源和直连均不可达）"
+		rm -f "$TMP_BIN"
 		exit 1
 	fi
 	if command -v sha256sum >/dev/null 2>&1; then
@@ -1328,20 +1263,26 @@ if [ "$CORETYPE" = "7" ]; then
 			rm -f "$TMP_BIN"
 			exit 1
 		fi
+		write_log "Concord SHA-256 校验通过"
 	fi
 	chmod 0755 "$TMP_BIN"
 	if ! "$TMP_BIN" --version >/dev/null 2>&1; then
-		write_log "Concord 运行自检失败，请确认已安装 libstdcpp6 与 libgcc1"
+		write_log "Concord 运行自检失败，请先在终端安装运行库：apk add libstdcpp6 libgcc1（或 opkg install libstdcpp6 libgcc1）"
 		rm -f "$TMP_BIN"
 		exit 1
 	fi
-	if [ -f "$TARGET" ]; then cp -f "$TARGET" "${TARGET}.bak" 2>/dev/null || true; fi
-	mv -f "$TMP_BIN" "$TARGET"
-	chmod 0755 "$TARGET"
+	backup_binary "$TARGET"
+	if ! install_binary "$TMP_BIN" "$TARGET"; then
+		write_log "安装 Concord 失败（路由器可用空间不足？）"
+		restore_binary "$TARGET" >/dev/null 2>&1 || true
+		rm -f "$TMP_BIN"
+		exit 1
+	fi
+	rm -f "$TMP_BIN" "${TARGET}.bak" 2>/dev/null
 	printf '%s\n' "$TAG" > /usr/share/vynbox/concord_version
 	CORE_INSTALLED=1
 	touch /usr/share/vynbox/core_down_complete
-	write_log "Concord 更新完成: $TAG"
+	write_log "Concord 下载并安装完成: $TAG"
 	exit 0
 fi
 
@@ -1357,7 +1298,7 @@ if [ "$CORETYPE" = "1" ]; then
 	fi
 	URL="https://github.com/vernesong/mihomo/releases/download/${TAG}/${ASSET}"
 	TARGET="/usr/share/vynbox/bin/mihomo-smart"
-	VERSION_FILE="/usr/share/vynbox/mihomo_version"
+	VERSION_FILE="/usr/share/vynbox/smart_version"
 	VERSION_VALUE="smart-$(printf '%s\n' "$ASSET" | sed -n 's#^mihomo-.*-alpha-smart-\([0-9a-fA-F]\{7,\}\)\.gz$#\1#p' | head -n 1)"
 	[ "$VERSION_VALUE" = "smart-" ] && VERSION_VALUE="smart-${TAG}"
 elif [ "$CORETYPE" = "2" ]; then

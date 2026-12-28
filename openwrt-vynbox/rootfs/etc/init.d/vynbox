@@ -71,7 +71,7 @@ start_xray_service() {
 		return 1
 	fi
 	procd_open_instance xray
-	procd_set_param command "$_bin" run -c "$_cfg"
+	procd_set_param command /bin/sh -c "exec $(shell_quote "$_bin") run -c $(shell_quote "$_cfg") >> $(shell_quote "$CORE_LOG_PATH") 2>&1"
 	procd_set_param respawn
 	procd_set_param stdout 1
 	procd_set_param stderr 1
@@ -83,7 +83,7 @@ start_concord_service() {
 	local _bin _cfg _work
 	_bin="$(selected_concord_binary)" || {
 		runtime_state_record_health "fail" "preflight:concord_binary_missing"
-		log_msg "Concord binary not found" "未检测到 Concord 内核，请先在系统页安装或安装 vynbox-core-concord 包"
+		log_msg "Concord binary not found" "未检测到 Concord 内核，请先在系统页点击一键下载安装"
 		return 1
 	}
 	_cfg="$(uci -q get vynbox.config.use_config 2>/dev/null)"
@@ -94,14 +94,14 @@ start_concord_service() {
 		return 1
 	fi
 	_work="$CONCORD_RUNTIME_DIR"
-	mkdir -p "$_work"
+	mkdir -p "$_work" "$(dirname "$CORE_LOG_PATH")"
 	if ! "$_bin" -t -c "$_cfg" >> "$CORE_LOG_PATH" 2>&1; then
 		runtime_state_record_health "fail" "preflight:concord_validation_failed"
 		log_msg "Concord config test failed" "Concord 配置预检失败（-t -c），请查看内核日志"
 		return 1
 	fi
 	procd_open_instance concord
-	procd_set_param command "$_bin" run -c "$_cfg" -d "$_work"
+	procd_set_param command /bin/sh -c "exec $(shell_quote "$_bin") run -c $(shell_quote "$_cfg") -d $(shell_quote "$_work") >> $(shell_quote "$CORE_LOG_PATH") 2>&1"
 	procd_set_param respawn
 	procd_set_param stdout 1
 	procd_set_param stderr 1
@@ -112,6 +112,7 @@ start_concord_service() {
 stop_extra_cores() {
 	local _s _p
 	for _s in xray concord; do
+		procd_kill vynbox "$_s" >/dev/null 2>&1 || true
 		_p="$(ubus call service list '{"name":"vynbox"}' 2>/dev/null | jsonfilter -e "@.vynbox.instances.${_s}.pid" 2>/dev/null || true)"
 		[ -n "$_p" ] && kill "$_p" >/dev/null 2>&1 || true
 	done
@@ -353,7 +354,7 @@ _detect_selected_core() {
 	selected=$(uci get vynbox.config.core 2>/dev/null)
 	case "$selected" in
 		1)
-			for _bin in /usr/bin/smart /etc/vynbox/clash /usr/bin/clash; do
+			for _bin in /usr/share/vynbox/bin/mihomo-smart /usr/bin/smart /etc/vynbox/clash /usr/bin/clash; do
 				[ -x "$_bin" ] && echo "$_bin" && return
 			done
 			return 1
@@ -398,7 +399,11 @@ _kill_core() {
 }
 
 _selected_core_running() {
-	if is_singbox_selected; then
+	if is_xray_selected; then
+		_xray_running
+	elif is_concord_selected; then
+		_concord_running
+	elif is_singbox_selected; then
 		_singbox_running
 	else
 		_core_running
@@ -408,7 +413,10 @@ _selected_core_running() {
 selected_core_family() {
 	local core_type
 	core_type="$(uci -q get vynbox.config.core_type 2>/dev/null)"
-	[ "$core_type" = "singbox" ] && echo "singbox" || echo "mihomo"
+	case "$core_type" in
+		singbox|xray|concord) echo "$core_type" ;;
+		*) echo "mihomo" ;;
+	esac
 }
 
 is_singbox_selected() {
@@ -418,7 +426,11 @@ is_singbox_selected() {
 sync_legacy_core_field() {
 	local dcore legacy
 	dcore="$(uci -q get vynbox.config.dcore 2>/dev/null)"
-	if is_singbox_selected; then
+	if is_xray_selected; then
+		legacy="6"
+	elif is_concord_selected; then
+		legacy="7"
+	elif is_singbox_selected; then
 		[ "$dcore" = "5" ] && legacy="5" || legacy="4"
 	else
 		case "$dcore" in
@@ -2034,7 +2046,12 @@ reload_service() {
 
 _reload_service_impl()
 {
-	if is_singbox_selected; then
+	if is_xray_selected || is_concord_selected; then
+		if _selected_core_running; then
+			stop_extra_cores >/dev/null 2>&1
+			start
+		fi
+	elif is_singbox_selected; then
 		if _singbox_running; then
 			stop_singbox_service >/dev/null 2>&1
 			start

@@ -602,17 +602,17 @@ run_pkg_update() {
 run_core_update() {
   dcore="$1"
   label="$2"
-  log "正在更新 ${label}"
+  log "正在下载 / 更新 ${label}"
   # Pass the target as an arg so core_download refreshes only that binary
   # without switching the active kernel. It restarts only if the target is the
   # currently-running core (see core_download.sh finalize). Switching kernels
   # stays a separate, explicit user action.
   touch /var/run/core_update
-  sh /usr/share/vynbox/update/core_download.sh "$dcore" >>/tmp/vynbox_update.txt 2>&1
+  VYNBOX_EXTRA_LOG_FILE="$LOG_FILE" sh /usr/share/vynbox/update/core_download.sh "$dcore" >>/tmp/vynbox_update.txt 2>&1
   rc=$?
   rm -f /var/run/core_update
-  [ "$rc" -eq 0 ] || finish "$rc" "${label} 更新失败"
-  finish 0 "${label} 更新完成"
+  [ "$rc" -eq 0 ] || finish "$rc" "${label} 下载/更新失败，请查看下方日志"
+  finish 0 "${label} 下载/更新完成"
 }
 
 run_lgbm_update() {
@@ -653,7 +653,7 @@ run_geoip_update() {
 COMPONENT="${1:-}"
 VARIANT="${2:-}"   # mihomo/singbox: stable | alpha
 [ -n "$COMPONENT" ] || {
-  echo "usage: $0 <vynbox|luci|mihomo|singbox|smart|lgbm|china|geoip> [stable|alpha]"
+  echo "usage: $0 <vynbox|luci|mihomo|singbox|smart|xray|concord|lgbm|china|geoip> [stable|alpha]"
   exit 2
 }
 
