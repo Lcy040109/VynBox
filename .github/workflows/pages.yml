@@ -1,0 +1,110 @@
+name: Deploy VynBox Official Website to GitHub Pages
+
+on:
+  push:
+    branches:
+      - vynbox/develop
+      - main
+    paths:
+      - 'site/**'
+      - 'scripts/generate_vynbox_feed.mjs'
+      - 'scripts/test_vynbox_feed.mjs'
+      - '.github/workflows/pages.yml'
+  release:
+    types:
+      - published
+      - edited
+      - deleted
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Deploy VynBox Website
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Test feed generator, assemble site & sync latest GitHub Release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          node --test scripts/test_vynbox_feed.mjs
+          rm -rf _site
+          cp -R site _site
+          node scripts/generate_vynbox_feed.mjs _site/updates/latest.json
+          ls -lh _site/updates/latest.json
+
+      - name: Verify local site links and assets
+        run: |
+          node -e "
+            const fs = require('node:fs');
+            const path = require('node:path');
+            const checkFile = (htmlPath) => {
+              const html = fs.readFileSync(htmlPath, 'utf8');
+              const dir = path.dirname(htmlPath);
+              const refs = [...html.matchAll(/(?:src|href)=\"(\.\.?\/[^\"#?]+)/g)].map(m => m[1]);
+              for (const ref of refs) {
+                const target = path.resolve(dir, ref);
+                if (!fs.existsSync(target)) {
+                  console.error('Missing asset/link:', htmlPath, '->', ref);
+                  process.exit(1);
+                }
+              }
+            };
+            checkFile('_site/index.html');
+            checkFile('_site/docs/index.html');
+            const feed = JSON.parse(fs.readFileSync('_site/updates/latest.json', 'utf8'));
+            if (feed.schemaVersion !== 1 || feed.assetCount < 10) {
+              console.error('Invalid feed:', feed);
+              process.exit(1);
+            }
+            console.log('Verified static site assets & feed:', feed.tag, 'assets=' + feed.assetCount);
+          "
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload static site artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
+
+      - name: Verify live GitHub Pages site and update feed
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          BASE_URL="${PAGE_URL%/}"
+          for attempt in 1 2 3 4 5; do
+            if curl -fsSL --max-time 15 "${BASE_URL}/" | grep -q "VynBox" && \
+               curl -fsSL --max-time 15 "${BASE_URL}/docs/" | grep -q "VynBox" && \
+               curl -fsSL --max-time 15 "${BASE_URL}/updates/latest.json" -o /tmp/live-latest.json; then
+              node -e "const d = JSON.parse(require('node:fs').readFileSync('/tmp/live-latest.json','utf8')); if (d.schemaVersion !== 1 || d.assetCount < 10) process.exit(1); console.log('Live verified:', d.tag, 'assets=' + d.assetCount);"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::Live site verification failed at ${BASE_URL}"
+          exit 1

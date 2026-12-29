@@ -1,0 +1,276 @@
+export const PALETTES = [
+  { name: 'Ocean Blue', labelZh: '海蓝', primaryLight: '#007AFF', primaryDark: '#2B90FF' },
+  { name: 'VynBox Teal', labelZh: '灵枢青', primaryLight: '#00897B', primaryDark: '#2DD4BF' },
+  { name: 'Violet', labelZh: '紫罗兰', primaryLight: '#9333EA', primaryDark: '#C084FC' },
+  { name: 'Rose Pink', labelZh: '玫红', primaryLight: '#E11D48', primaryDark: '#FB7185' },
+  { name: 'Coral Red', labelZh: '珊瑚红', primaryLight: '#EF4444', primaryDark: '#F87171' },
+  { name: 'Warm Orange', labelZh: '暖橙', primaryLight: '#EA580C', primaryDark: '#FB923C' },
+  { name: 'Emerald', labelZh: '翠绿', primaryLight: '#16A34A', primaryDark: '#4ADE80' },
+  { name: 'Graphite', labelZh: '石墨', primaryLight: '#52525B', primaryDark: '#A1A1AA' }
+]
+
+export const CORES = [
+  {
+    id: 'concord',
+    name: 'Concord',
+    badgeZh: '默认首选',
+    badgeEn: 'Default',
+    version: 'v0.1.1+3',
+    lang: 'Rust',
+    license: 'GPL-3.0-or-later',
+    repo: 'https://github.com/concord-net/concord',
+    descZh: '高性能 Rust 第五独立代理内核。原生支持 Clash YAML、Smart 策略组、节点级 dialer-proxy 中转落地、XHTTP 与 JSON-RPC / REST API。Android 随包内置 16 KB 对齐进程内 libconcord.so（免 Root），Windows / macOS 随包内置并默认启用，OpenWrt 支持一键下载或离线安装 vynbox-core-concord。',
+    descEn: 'High-performance Rust proxy engine. Native Clash YAML, Smart policy groups, dialer-proxy chaining, XHTTP, and JSON-RPC / Clash REST control. Bundled in-process on Android (16 KB aligned libconcord.so, no root), default on Windows & macOS, and 1-click installable on OpenWrt.',
+    capsZh: ['Smart 策略组', 'TUN / VPN', 'dialer-proxy 链式前置', 'JSON-RPC / REST', '原生 Clash YAML', '启动前 -t -c 预检'],
+    capsEn: ['Smart Groups', 'TUN / VPN', 'dialer-proxy Chaining', 'JSON-RPC / REST', 'Native Clash YAML', 'Pre-flight -t -c Check'],
+    specs: [
+      { kZh: '上游版本', kEn: 'Pinned Version', v: 'v0.1.1+3 (fcd534e1)' },
+      { kZh: '控制协议', kEn: 'Control API', v: 'JSON-RPC 2.0 + Clash REST' },
+      { kZh: '默认启用平台', kEn: 'Default On', v: 'Android / Windows / macOS' },
+      { kZh: 'OpenWrt 支持', kEn: 'OpenWrt', v: '一键下载 / vynbox-core-concord' }
+    ]
+  },
+  {
+    id: 'mihomo',
+    name: 'Mihomo',
+    badgeZh: '经典主力',
+    badgeEn: 'Classic',
+    version: 'v1.19.35',
+    lang: 'Go',
+    license: 'GPL-3.0',
+    repo: 'https://github.com/MetaCubeX/mihomo',
+    descZh: '成熟稳定的 Clash.Meta 主线内核。完整兼容经典 Clash YAML 规则集、Proxy Provider、Rule Provider、Fake-IP、TUN 与全套主流协议；也是 iOS / iPadOS 隧道扩展与 OpenWrt 单包的开箱默认内核。',
+    descEn: 'Battle-tested Clash.Meta mainline core. Complete compatibility with Clash YAML rule providers, proxy providers, Fake-IP, TUN, and mainstream protocols. Also the built-in default on iOS/iPadOS and OpenWrt single packages.',
+    capsZh: ['TUN / VPN', 'dialer-proxy 链式前置', 'Clash IPC API', 'Rule / Proxy Provider', '全平台原生内置'],
+    capsEn: ['TUN / VPN', 'dialer-proxy Chaining', 'Clash IPC API', 'Rule / Proxy Providers', 'Built-in Everywhere'],
+    specs: [
+      { kZh: '上游版本', kEn: 'Pinned Version', v: 'v1.19.35' },
+      { kZh: '控制协议', kEn: 'Control API', v: 'Native IPC + Clash REST' },
+      { kZh: '默认启用平台', kEn: 'Default On', v: 'iOS / iPadOS / OpenWrt' },
+      { kZh: '桌面 / 安卓', kEn: 'Desktop / Android', v: '随包内置，随时一键切换' }
+    ]
+  },
+  {
+    id: 'mihomo-smart',
+    name: 'Mihomo Smart',
+    badgeZh: '智能策略',
+    badgeEn: 'Smart Group',
+    version: 'alpha-smart-1348c4d',
+    lang: 'Go',
+    license: 'GPL-3.0',
+    repo: 'https://github.com/vernesong/mihomo',
+    descZh: '专为 Smart 智能权重策略组打造的 Mihomo 衍生变体。在完整保留 Clash 生态与规则语法的前提下，根据实时延迟、连接成功率与历史权重动态挑选最优出站节点。',
+    descEn: 'Mihomo variant featuring native Smart policy groups that dynamically score and select optimal outbound nodes based on live latency, success rate, and weight telemetry while keeping full Clash rule compatibility.',
+    capsZh: ['原生 Smart 策略组', 'TUN / VPN', 'dialer-proxy 链式前置', 'Clash API', 'Android / 桌面 / OpenWrt'],
+    capsEn: ['Native Smart Group', 'TUN / VPN', 'dialer-proxy Chaining', 'Clash API', 'Android / Desktop / OpenWrt'],
+    specs: [
+      { kZh: '上游版本', kEn: 'Pinned Version', v: 'alpha-smart-1348c4d' },
+      { kZh: '核心特色', kEn: 'Highlight', v: 'type: smart 智能评分分流' },
+      { kZh: '兼容校验', kEn: 'Compatibility', v: '自动识别 smart 组避免旧核报错' },
+      { kZh: '分发方式', kEn: 'Packaging', v: 'Android/Win/macOS 内置 · OpenWrt 一键下载' }
+    ]
+  },
+  {
+    id: 'sing-box',
+    name: 'sing-box',
+    badgeZh: '多协议引擎',
+    badgeEn: 'Multi-Protocol',
+    version: 'v1.14.9',
+    lang: 'Go',
+    license: 'GPL-3.0-or-later',
+    repo: 'https://github.com/SagerNet/sing-box',
+    descZh: '现代通用代理平台内核。支持 VynBox 统一 Clash YAML 自动转换（detour 链式前置、防泄漏规则校验）以及原生 sing-box JSON 直载双模式，支持 Hysteria2、TUIC、REALITY 等前沿协议；iOS / iPadOS 亦已集成实验性 sing-box 出站模块。',
+    descEn: 'Modern universal proxy engine. Supports both VynBox Unified YAML auto-translation (with detour chaining & leak guards) and native sing-box JSON loading. Supports Hysteria2, TUIC, REALITY, plus experimental iOS/iPadOS outbound integration.',
+    capsZh: ['统一 YAML 转换', '原生 JSON 模式', 'detour 链式前置', 'Hysteria2 / TUIC / REALITY', 'iOS 实验性出站'],
+    capsEn: ['Unified YAML Mode', 'Native JSON Mode', 'detour Chaining', 'Hysteria2 / TUIC / REALITY', 'iOS Experimental Outbound'],
+    specs: [
+      { kZh: '上游版本', kEn: 'Pinned Version', v: 'v1.14.9' },
+      { kZh: '配置模式', kEn: 'Config Modes', v: 'Unified YAML / Native JSON' },
+      { kZh: 'Android 注意', kEn: 'Android Note', v: '4 KB 页设备支持（16 KB 页自动保护隐藏）' },
+      { kZh: '防泄漏门禁', kEn: 'Safety Gates', v: '严格阻断隐式直连与无效前置环路' }
+    ]
+  },
+  {
+    id: 'xray',
+    name: 'Xray-core',
+    badgeZh: '专业传输',
+    badgeEn: 'XHTTP / REALITY',
+    version: 'v26.11.9',
+    lang: 'Go',
+    license: 'MPL-2.0',
+    repo: 'https://github.com/XTLS/Xray-core',
+    descZh: '专注现代加密传输与抗干扰的专业内核，原生驾驭 VLESS + XTLS-Vision + REALITY、XHTTP、gRPC、WebSocket 与 sockopt.dialerProxy 多跳中转。支持统一 YAML 转换与原生 Xray JSON 双模式。',
+    descEn: 'Specialized transport engine excelling at VLESS + XTLS-Vision + REALITY, XHTTP, gRPC, WebSocket, and sockopt.dialerProxy chaining. Supports both Unified YAML translation and Native Xray JSON.',
+    capsZh: ['VLESS / REALITY / XHTTP', '统一 YAML 转换', '原生 JSON 模式', 'sockopt.dialerProxy 链式前置', 'SHA-256 完整校验'],
+    capsEn: ['VLESS / REALITY / XHTTP', 'Unified YAML Mode', 'Native JSON Mode', 'sockopt.dialerProxy Chain', 'SHA-256 Verified'],
+    specs: [
+      { kZh: '上游版本', kEn: 'Pinned Version', v: 'v26.11.9' },
+      { kZh: '开源许可', kEn: 'License', v: 'MPL-2.0' },
+      { kZh: '配置模式', kEn: 'Config Modes', v: 'Unified YAML / Native JSON' },
+      { kZh: '平台支持', kEn: 'Platforms', v: 'Android / Windows / macOS / OpenWrt' }
+    ]
+  }
+]
+
+export const HIGHLIGHTS = [
+  {
+    id: 'five-cores',
+    icon: 'M4 6h16M4 12h16M4 18h10',
+    titleZh: '五大内核自由切换',
+    titleEn: 'Five Cores, One App',
+    descZh: '内置 Concord（默认）、Mihomo、Mihomo Smart、sing-box 与 Xray-core。内置 SHA-256 完整性校验、版本锁定、切换失败自动回滚，按当前内核真实能力动态呈现功能，拒绝虚假占位。',
+    descEn: 'Built-in Concord (default), Mihomo, Mihomo Smart, sing-box, and Xray-core with SHA-256 verification, version locking, automatic rollback, and honest capability-driven controls.',
+    doc: './docs/#cores'
+  },
+  {
+    id: 'fused-ui',
+    icon: 'M3 5a2 2 0 0 1 2-2h6v8H3V5Zm10-2h6a2 2 0 0 1 2 2v4h-8V3ZM3 15h8v6H5a2 2 0 0 1-2-2v-4Zm10-2h8v6a2 2 0 0 1-2 2h-6v-8Z',
+    titleZh: '四大主页风格与 OLED 纯黑',
+    titleEn: 'Four Home Styles & True OLED Black',
+    descZh: '融合现代 Prism 视觉体系：城市地标全景（24 国矢量天际线）、经典可编辑卡片、沉浸聚光与极简列表一键切换；支持浅色、深色、真 #000000 OLED 纯黑与 8 套精选强调色。',
+    descEn: 'Switch anytime between Panoramic Landmarks (24 city skylines), Editable Classic Cards, Spotlight Prism, and Swiss Minimal List — paired with Light, Dark, #000000 OLED Black, and 8 curated accents.',
+    doc: './docs/#home-styles'
+  },
+  {
+    id: 'chain-proxy',
+    icon: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
+    titleZh: '链式代理 · 前置中转与落地',
+    titleEn: 'Chained Proxy & Landing Nodes',
+    descZh: '原生支持常规节点、前置中转节点与静态 ISP 落地节点编排，跨内核自动映射为 dialer-proxy / detour / sockopt.dialerProxy，并执行环路检测与缺失目标阻断，杜绝静默直连泄漏。',
+    descEn: 'Compose relay and static ISP landing nodes natively across cores (dialer-proxy, detour, sockopt.dialerProxy) with strict cycle detection and missing-hop blocking to prevent silent direct leaks.',
+    doc: './docs/#nodes-chain'
+  },
+  {
+    id: 'manual-nodes',
+    icon: 'M12 5v14M5 12h14',
+    titleZh: '无订阅手动添加节点',
+    titleEn: 'Manual Nodes Without Subscriptions',
+    descZh: '无需外部订阅链接，直接从剪贴板、手动表单、本地文件或手机扫码导入 SOCKS5 / HTTP / HTTPS / VLESS / VMess / Trojan / SS / Hysteria2 / TUIC 节点，自动生成本地托管配置。',
+    descEn: 'Import SOCKS5, HTTP/HTTPS, VLESS, VMess, Trojan, Shadowsocks, Hysteria2, and TUIC nodes via clipboard, manual form, file, or QR scan — automatically generating a clean local profile.',
+    doc: './docs/#nodes-chain'
+  },
+  {
+    id: 'routing-smart',
+    icon: 'M16 3h5v5M4 20 21 3M21 16v5h-5M15 15l6 6M4 4l5 5',
+    titleZh: '自定义分流与 Smart 策略组',
+    titleEn: 'Custom Routing & Smart Groups',
+    descZh: '支持全格式订阅离线转换（Clash YAML / Base64 分享链接 / sing-box & Xray JSON）、规则集覆写、Smart 智能评分选路与高级网络诊断，拒绝依赖第三方在线转换站。',
+    descEn: 'Offline subscription conversion (Clash YAML, Base64 share links, sing-box & Xray JSON), custom routing rules, Smart weighted groups, and built-in network diagnostics with zero third-party converters.',
+    doc: './docs/#routing-smart'
+  },
+  {
+    id: 'cross-platform',
+    icon: 'M3 5h14v10H3V5Zm16 3h2v10h-8v-2M7 19h6',
+    titleZh: '全平台覆盖至路由器',
+    titleEn: 'Phones, Desktops & Routers',
+    descZh: '覆盖 Android ARM64、Windows x64、macOS（Apple Silicon & Intel）、iOS / iPadOS 与 OpenWrt / ImmortalWrt（24.10 IPK & 25.12 APK，内置 LuCI 完整控制台与五内核一键下载切换）。',
+    descEn: 'Unified experience across Android ARM64, Windows x64, macOS (ARM64 & Intel), iOS / iPadOS, and OpenWrt / ImmortalWrt (24.10 IPK & 25.12 APK with full LuCI UI and 1-click 5-core downloader).',
+    doc: './docs/#openwrt'
+  }
+]
+
+export const PROTOCOLS = [
+  { cat: 'proxy', name: 'VLESS', zh: '支持 XTLS-Vision、REALITY、uTLS 与 XHTTP / WS / gRPC 传输（Concord / Mihomo / sing-box / Xray）', en: 'XTLS-Vision, REALITY, uTLS, XHTTP / WS / gRPC across Concord, Mihomo, sing-box & Xray' },
+  { cat: 'proxy', name: 'Hysteria2', zh: 'QUIC 拥塞控制高速协议，支持端口跳跃与 obfs 混淆', en: 'QUIC-based high-throughput protocol with port hopping & obfuscation' },
+  { cat: 'proxy', name: 'TUIC v5', zh: '基于 QUIC 的低延迟多路复用代理协议', en: 'Low-latency multiplexed QUIC proxy protocol' },
+  { cat: 'proxy', name: 'Trojan', zh: 'TLS 伪装协议，支持 WS / gRPC / 多路复用', en: 'TLS-camouflaged protocol with WS / gRPC / mux' },
+  { cat: 'proxy', name: 'VMess', zh: 'AEAD 加密，支持 WS / HTTPUpgrade / gRPC / TLS', en: 'AEAD encryption with WS / HTTPUpgrade / gRPC / TLS' },
+  { cat: 'proxy', name: 'Shadowsocks / 2022', zh: 'AEAD 与 Shadowsocks 2022 现代加密套件', en: 'AEAD and modern Shadowsocks 2022 ciphers' },
+  { cat: 'proxy', name: 'AnyTLS / Snell', zh: '由 Mihomo / Concord 内核原生支持的轻量安全协议', en: 'Lightweight secure protocols supported via Mihomo / Concord' },
+  { cat: 'vpn', name: 'TUN / VpnService', zh: '系统级虚拟网卡与 Android 单 VPN 统一接管（无端口/TUN 争抢）', en: 'System TUN and Android single-VPN unified capture without port conflicts' },
+  { cat: 'vpn', name: 'WireGuard', zh: '高速内核级/用户态加密隧道出站支持', en: 'High-speed encrypted tunnel outbound support' },
+  { cat: 'vpn', name: 'OpenWrt TProxy / Redirect', zh: '路由器端原生对接 firewall4 / nftables 独立表 inet vynbox，不与现有代理冲突', en: 'Router-native firewall4 / nftables isolated table (inet vynbox) with zero conflicts' },
+  { cat: 'transport', name: 'REALITY & uTLS', zh: '无证书指纹伪装与浏览器 TLS 指纹模拟', en: 'Certificate-less TLS camouflage and browser fingerprint emulation' },
+  { cat: 'transport', name: 'XHTTP / WS / gRPC / HTTPUpgrade', zh: '覆盖 Xray XHTTP 与全内核主流传输层', en: 'Covers Xray XHTTP alongside WebSocket, gRPC, and HTTPUpgrade' },
+  { cat: 'transport', name: 'Fake-IP & DoH / DoT / DoQ', zh: '内置安全 DNS 分流与防泄漏校验', en: 'Built-in encrypted DNS routing with leak-prevention checks' },
+  { cat: 'legacy', name: 'SOCKS5 / HTTP / HTTPS', zh: '支持手动录入、中转落地链式前置与静态 ISP 出口', en: 'Manual node entry, relay/landing chaining, and static ISP exits' },
+  { cat: 'legacy', name: '全格式订阅转换', nameEn: 'Universal Subscription Parser', zh: '离线解析 Clash YAML、Base64 分享链接、sing-box JSON 与 Xray JSON', en: 'Offline parsing for Clash YAML, Base64 share links, sing-box JSON, and Xray JSON' }
+]
+
+export const RELEASES = [
+  {
+    version: 'v2.0.0',
+    date: '2026-12-29',
+    titleZh: '全新融合视觉体系、四套主页风格与真 OLED 纯黑主题',
+    titleEn: 'Fused Visual System, 4 Switchable Home Styles & True OLED Pure Black',
+    notesZh: [
+      '<strong>四大统一主页风格一键切换</strong>：新增 <code>城市地标全景（24 国矢量天际线）</code>、<code>经典卡片（可拖拽编辑）</code>、<code>沉浸聚光</code> 与 <code>极简列表</code>，平滑过渡动画且完整保留原有全部功能。',
+      '<strong>真 OLED 纯黑与 8 套精选强调色</strong>：外观设置升级为 跟随系统 / 浅色 / 深色 / OLED 纯黑（真实 <code>#000000</code> 底面），新增 8 套精选强调色胶囊并打通 <code>vynbox.theme.v1</code> JSON 主题导入导出。',
+      '<strong>五内核真实能力动态呈现</strong>：新增 <code>VynBoxCoreCapabilityStrip</code> 动态能力条，严格按当前内核（Concord / Mihomo / Smart / sing-box / Xray）真实能力展示支持项，保留原有配置与全部五核。',
+      '<strong>全平台 20 个校验资产同步发布</strong>：Android ARM64（原签名 + 16 KB 对齐）、Windows x64（安装版/便携版内置五核）、macOS（ARM64/Intel）、iOS/iPadOS 与 OpenWrt 24.10/25.12 同步构建校验。'
+    ],
+    notesEn: [
+      '<strong>Four Unified Home Styles</strong>: Switch anytime between <code>Panoramic Landmarks (24 city skylines)</code>, <code>Editable Classic Cards</code>, <code>Spotlight Prism</code>, and <code>Minimal Swiss List</code>.',
+      '<strong>True OLED Pure Black & 8 Curated Accents</strong>: 4-way appearance selector (System / Light / Dark / <code>#000000</code> OLED Black) plus 8 curated accent pills and <code>vynbox.theme.v1</code> JSON import/export.',
+      '<strong>Honest 5-Core Capability Strip</strong>: Dynamically surfaces real capabilities of the active core (Concord, Mihomo, Smart, sing-box, Xray) with zero placeholder controls.',
+      '<strong>20 Verified Cross-Platform Assets</strong>: Android ARM64 (16 KB aligned), Windows x64, macOS ARM64/Intel, iOS/iPadOS, and OpenWrt 24.10 IPK / 25.12 APK.'
+    ]
+  },
+  {
+    version: 'v1.3.1',
+    date: '2026-12-28',
+    titleZh: 'OpenWrt / ImmortalWrt 五内核一键下载、切换与管理升级',
+    titleEn: 'OpenWrt / ImmortalWrt 1-Click 5-Core Download, Switch & Management',
+    notesZh: [
+      '<strong>系统页常驻五内核管理卡片</strong>：并列展示 Mihomo、Mihomo Smart、sing-box、Xray-core、Concord (Rust) 状态与体积，行内支持一键下载/更新、切换使用与安全删除。',
+      '<strong>概览页五内核快捷栏直达下载</strong>：点击未下载内核直接弹出下载入口并实时透传安装日志，自动补齐 <code>libstdcpp6</code> / <code>unzip</code> 依赖。'
+    ],
+    notesEn: [
+      '<strong>Dedicated OpenWrt 5-Core Manager Card</strong>: One-click download, switch, and removal for Mihomo, Smart, sing-box, Xray-core, and Concord directly from LuCI.',
+      '<strong>Live Download Logging & Dependency Auto-Fix</strong>: Streams real progress logs and attempts automatic installation of <code>libstdcpp6</code> / <code>unzip</code> when missing.'
+    ]
+  },
+  {
+    version: 'v1.3.0',
+    date: '2026-12-27',
+    titleZh: '默认首选代理内核正式切换为 Concord（Rust）',
+    titleEn: 'Concord (Rust) Becomes the Default Proxy Engine',
+    notesZh: [
+      '<strong>开箱默认 Concord v0.1.1+3</strong>：Android（进程内 16 KB 对齐 <code>libconcord.so</code>）、Windows x64 与 macOS 默认启用 Concord，仍可随时一键切回 Mihomo 等其余四核。',
+      '<strong>OpenWrt 配套独立内核包</strong>：安装 <code>vynbox-core-concord</code> 后自动将默认内核切换为 Concord，主包仍内置 Mihomo 兜底开箱即用。'
+    ],
+    notesEn: [
+      '<strong>Concord v0.1.1+3 by Default</strong>: Enabled out-of-the-box on Android (in-process 16 KB aligned <code>libconcord.so</code>), Windows x64, and macOS while keeping all 5 cores switchable.',
+      '<strong>Standalone OpenWrt Core Package</strong>: Installing <code>vynbox-core-concord</code> switches OpenWrt default to Concord while keeping bundled Mihomo as fallback.'
+    ]
+  },
+  {
+    version: 'v1.2.2',
+    date: '2026-12-26',
+    titleZh: 'Android ARM64 正式内置进程内 libconcord.so',
+    titleEn: 'Android ARM64 In-Process libconcord.so Integration',
+    notesZh: [
+      '在 Android CI 直接以 NDK 28 + Rust 编译 16 KB 页对齐 <code>libconcord.so</code> 并通过 JNI/JSON-RPC 2.0 对接 <code>VpnService.protect</code>，免 Root、免 Termux、免手动导入。'
+    ],
+    notesEn: [
+      'Compiled 16 KB aligned <code>libconcord.so</code> in Android CI with JNI/JSON-RPC 2.0 and <code>VpnService.protect</code> bridge — zero root, zero Termux, zero manual binary imports.'
+    ]
+  },
+  {
+    version: 'v1.2.0',
+    date: '2026-12-25',
+    titleZh: 'OpenWrt 完整单包控制台与五内核 Concord 正式接入',
+    titleEn: 'Unified OpenWrt Single Package & Fifth Core Concord Integration',
+    notesZh: [
+      'OpenWrt 24.10 IPK / 25.12 APK 整合为单一安装包，端口与 <code>inet vynbox</code> 防火墙表完整隔离，内置无订阅独立节点与中转前置校验。',
+      '正式接入第五独立内核 Concord、YAML 转义修复与 Windows / macOS 五核内置打包。'
+    ],
+    notesEn: [
+      'Consolidated OpenWrt 24.10 IPK and 25.12 APK into unified single packages with isolated ports and <code>inet vynbox</code> nftables table.',
+      'Integrated fifth core Concord across desktop builds with YAML preflight validation and dialer-proxy cycle guards.'
+    ]
+  }
+]
+
+export const ACKNOWLEDGEMENTS = [
+  { name: 'Concord (GPL-3.0)', url: 'https://github.com/concord-net/concord' },
+  { name: 'Mihomo (GPL-3.0)', url: 'https://github.com/MetaCubeX/mihomo' },
+  { name: 'Mihomo Smart (GPL-3.0)', url: 'https://github.com/vernesong/mihomo' },
+  { name: 'sing-box', url: 'https://github.com/SagerNet/sing-box' },
+  { name: 'Xray-core (MPL-2.0)', url: 'https://github.com/XTLS/Xray-core' },
+  { name: 'HacBox Design Ref (GPL-3.0)', url: 'https://github.com/hacrubin/HacBox' },
+  { name: 'FlClash (GPL-3.0)', url: 'https://github.com/chen08209/FlClash' },
+  { name: 'openwrt-clashoo (GPL-3.0)', url: 'https://github.com/kenzok8/openwrt-clashoo' },
+  { name: 'OpenWrt & LuCI', url: 'https://github.com/openwrt/openwrt' },
+  { name: 'Flutter', url: 'https://github.com/flutter/flutter' }
+]

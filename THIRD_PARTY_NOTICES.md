@@ -5,7 +5,7 @@ VynBox 保留仓库中的 [GNU GPL v3 许可证正文](LICENSE) 和上游源码�
 | 项目 | 用途与来源 |
 | --- | --- |
 | [Bettbox](https://github.com/appshubcc/Bettbox) 与 [FlClash](https://github.com/chen08209/FlClash) | Flutter 客户端、桌面集成、界面基础与 Android Concord C ABI/JSON-RPC 集成参考（FlClash `v0.9.7`），GPL v3 |
-| [HacBox](https://github.com/hacrubin/HacBox/tree/76a2112) | 界面风格融合设计参考与 24 国城市地标全景矢量轮廓（Copyright (C) 2026 hacrubin，GPL-3.0-or-later）；遵守其 GPL v3 第 7 条 NOTICE 声明，VynBox 保持完全独立品牌、名称与 Logo，未复用 HacBox 名称或商标标识 |
+| [HacBox](https://github.com/hacrubin/HacBox/tree/76a2112) | 界面风格融合设计参考、24 国城市地标全景矢量轮廓与官方网站（`site/`）Prism 视觉样式及文档门户组件参考（Copyright (C) 2026 hacrubin，GPL-3.0-or-later）；遵守其 GPL v3 第 7 条 NOTICE 声明，VynBox 客户端与官网均保持完全独立品牌、名称、Logo 与真实自研截图，未复用 HacBox 名称或商标标识 |
 | [Mihomo](https://github.com/MetaCubeX/mihomo/tree/v1.19.35) | 主内核及 Windows 试用组合的独立 CLI，GPL v3。嵌入版依赖及本地调整另见 [core/go.mod](core/go.mod) 和 core 源码 |
 | [Mihomo Smart](https://github.com/vernesong/mihomo/tree/1348c4d) | 可选 Smart CLI，GPL v3 |
 | [sing-box](https://github.com/SagerNet/sing-box/tree/v1.14.9) | 可选协议内核，参见 [上游许可](https://github.com/SagerNet/sing-box/blob/v1.14.9/LICENSE) |

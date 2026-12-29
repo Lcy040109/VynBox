@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VynBox（灵枢）— 跨平台五内核网络代理客户端</title>
+  <meta name="description" content="VynBox（灵枢）是一款现代化跨平台五内核开源网络代理客户端，一套统一界面自由切换 Concord、Mihomo、Mihomo Smart、sing-box 与 Xray-core，支持四套主页风格、真 OLED 纯黑主题、链式前置中转与 OpenWrt 路由器。" />
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="stylesheet" href="./styles.css?v=2.0.0" />
+  <link rel="stylesheet" href="./showcase-guide.css?v=2.0.0" />
+</head>
+<body>
+  <!-- Floating Frosted Glass Header -->
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand-link" aria-label="VynBox">
+        <img class="brand-logo-img" src="./logo.png" width="30" height="30" alt="VynBox Logo" />
+        <span>VynBox</span>
+      </a>
+
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#cores" data-i18n="navCores">五大内核</a>
+        <a href="#gallery" data-i18n="navGallery">界面实拍</a>
+        <a href="#highlights" data-i18n="navHighlights">核心特性</a>
+        <a href="#protocols" data-i18n="navProtocols">协议支持</a>
+        <a href="./docs/" data-i18n="navDocs">使用文档</a>
+        <a href="#download" data-i18n="navDownload">下载中心</a>
+      </nav>
+
+      <div class="header-controls">
+        <div class="accent-wrap">
+          <button type="button" id="accentTrigger" class="ctrl-pill ctrl-icon-btn" title="强调色" aria-label="强调色" aria-controls="accentPopover" aria-expanded="false">
+            <span class="accent-dot"></span>
+          </button>
+          <div id="accentPopover" class="accent-popover" role="group">
+            <div class="accent-popover-title" data-i18n="accentTitle">强调色</div>
+            <div id="swatchGrid" class="swatch-grid"></div>
+          </div>
+        </div>
+
+        <button type="button" id="themeToggle" class="ctrl-pill" aria-label="Theme">
+          <span id="themeLabel">浅色</span>
+        </button>
+
+        <button type="button" id="langToggle" class="ctrl-pill" aria-label="Language">EN</button>
+
+        <a href="https://github.com/Lcy040109/VynBox" target="_blank" rel="noopener" class="ctrl-pill ctrl-icon-btn" title="GitHub" aria-label="GitHub">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M12 2C6.48 2 2 6.58 2 12.26c0 4.53 2.87 8.37 6.84 9.73.5.09.68-.22.68-.49 0-.24-.01-.88-.01-1.72-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.5-1.11-1.5-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.36 1.12 2.94.86.09-.67.35-1.12.63-1.38-2.22-.26-4.56-1.14-4.56-5.08 0-1.12.39-2.04 1.03-2.76-.1-.26-.45-1.3.1-2.72 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.7.12 2.5.35 1.9-1.33 2.74-1.05 2.74-1.05.55 1.42.2 2.46.1 2.72.64.72 1.03 1.64 1.03 2.76 0 3.95-2.34 4.82-4.57 5.07.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.59.69.49A10.26 10.26 0 0 0 22 12.26C22 6.58 17.52 2 12 2Z" />
+          </svg>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero Section -->
+    <section class="hero container">
+      <div class="hero-head">
+        <div class="hero-top-row">
+          <div id="platformSwitch" class="hero-platform-switch" role="group" aria-label="Platform view">
+            <button type="button" data-view-platform="desktop" aria-pressed="true">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+              <span data-i18n="platformDesktop">桌面端</span>
+            </button>
+            <button type="button" data-view-platform="android" aria-pressed="false">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg>
+              <span data-i18n="platformAndroid">Android</span>
+            </button>
+          </div>
+          <a href="#download" class="hero-version-pill">
+            <span class="hero-version-dot"></span>
+            <span id="heroVersionText" class="hb-mono">v2.0.0 · Latest</span>
+          </a>
+        </div>
+
+        <h1 class="wordmark-title">
+          <span>Vyn</span><span class="wordmark-accent">Box</span>
+        </h1>
+        <div class="hero-tagline" data-i18n="heroTagline">One Box. Multiple Cores. · 一软多核，自由连接</div>
+        <p id="heroSub" class="hero-sub">融合四套现代主页风格与真 OLED 纯黑主题，一套界面统一驾驭 <strong>Concord · Mihomo · Smart · sing-box · Xray-core</strong> 五大开源内核。</p>
+
+        <div class="hero-core-chips" aria-label="Supported cores">
+          <span class="hero-core-chip is-default">Concord · 默认</span>
+          <span class="hero-core-chip">Mihomo</span>
+          <span class="hero-core-chip">Mihomo Smart</span>
+          <span class="hero-core-chip">sing-box</span>
+          <span class="hero-core-chip">Xray-core</span>
+        </div>
+
+        <div class="hero-actions">
+          <a id="heroDownload" href="#download" class="hb-pill-btn hb-pill-primary">
+            <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 3v12m-5-5 5 5 5-5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+            </svg>
+            <span id="heroDownloadLabel">下载最新版本 (v2.0.0)</span>
+          </a>
+          <a href="./docs/" class="hb-pill-btn hb-pill-ghost" data-i18n="heroDocsBtn">阅读使用文档</a>
+        </div>
+      </div>
+
+      <div class="hero-preview">
+        <div id="heroDesktopPreview" class="hero-desktop-stage">
+          <img id="heroPreviewImg" src="./shots/landmark-light.png" width="1475" height="925" fetchpriority="high" alt="VynBox v2.0 桌面端城市地标全景主页实拍" />
+        </div>
+        <div id="heroAndroidPreview" class="hero-android-stage" hidden>
+          <div class="hero-phone is-side is-left">
+            <img id="heroPhoneLeft" src="./shots/android-cores-light.png" width="702" height="1476" alt="VynBox Android 五内核管理实拍" decoding="async" />
+          </div>
+          <div class="hero-phone is-main">
+            <img id="heroPhoneCenter" src="./shots/android-landmark-light.png" width="702" height="1476" alt="VynBox Android 地标全景实拍" decoding="async" />
+          </div>
+          <div class="hero-phone is-side is-right">
+            <img id="heroPhoneRight" src="./shots/android-spotlight-light.png" width="702" height="1476" alt="VynBox Android 沉浸聚光实拍" decoding="async" />
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Five-Core Architecture Interactive Explorer -->
+    <section id="cores" class="section container" data-reveal>
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="coresTitle">五大开源内核，自由切换</h2>
+          <p class="section-lead" data-i18n="coresLead">默认首选 Rust 内核 Concord，按需一键切换 Mihomo / Mihomo Smart / sing-box / Xray-core；所有功能依据当前内核真实能力动态呈现。</p>
+        </div>
+        <a href="./docs/#cores" data-i18n="docsLink">使用文档 →</a>
+      </div>
+      <div class="cores-stage">
+        <div id="coresTabs" class="cores-tabs" role="group" aria-label="Proxy cores"></div>
+        <div id="coreDetail" class="core-detail"></div>
+      </div>
+    </section>
+
+    <!-- Real UI Gallery -->
+    <section id="gallery" class="section container" data-reveal>
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="galleryTitle">v2.0 新版界面实拍</h2>
+          <p class="section-lead" data-i18n="galleryLead">来自 VynBox v2.0.0 客户端真实渲染界面。点击右上角主题按钮可实时预览浅色 / 深色 / OLED 纯黑效果，点击图片支持放大查看。</p>
+        </div>
+        <div id="galleryGroupTabs" class="segmented" role="group" aria-label="Screenshot category"></div>
+      </div>
+      <div id="galleryStage"></div>
+    </section>
+
+    <!-- Core Feature Highlights -->
+    <section id="highlights" class="section container" data-reveal>
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="highlightsTitle">专为真实网络场景打造</h2>
+          <p class="section-lead" data-i18n="highlightsLead">从多核切换、融合视觉、链式前置中转、无订阅手动节点到 OpenWrt 路由器控制台，一软打通全链路。</p>
+        </div>
+      </div>
+      <div id="featureGrid" class="feature-grid"></div>
+    </section>
+
+    <!-- Protocols -->
+    <section id="protocols" class="section container" data-reveal>
+      <h2 data-i18n="protocolsTitle">协议与传输覆盖</h2>
+      <div id="protocolGrid" class="row-list"></div>
+    </section>
+
+    <!-- Changelog -->
+    <section id="changelog" class="section container" data-reveal>
+      <div class="section-head">
+        <h2 data-i18n="changelogTitle">更新日志</h2>
+        <a href="https://github.com/Lcy040109/VynBox/releases" target="_blank" rel="noopener">GitHub Releases ↗</a>
+      </div>
+      <div id="changelogList" class="row-list"></div>
+      <button type="button" id="changelogToggleBtn" aria-controls="changelogList" aria-expanded="false">展开历史版本</button>
+    </section>
+
+    <!-- Download Center -->
+    <section id="download" class="section container" data-reveal>
+      <div class="section-head">
+        <div>
+          <h2 data-i18n="dlTitle">下载中心</h2>
+          <p class="section-lead" data-i18n="dlLead">自动同步 GitHub Releases 最新正式发行包。请先核对 SHA256SUMS.txt 摘要，并注意区分 Android APK、OpenWrt 25.12 APK 与 OpenWrt 24.10 IPK。</p>
+        </div>
+      </div>
+
+      <div class="dl-banner">
+        <span class="dl-version-tag">
+          <span data-i18n="dlSyncedLabel">当前最新正式版</span>:
+          <span id="dlVersionValue" class="hb-mono">v2.0.0 (2026-12-29)</span>
+        </span>
+        <div class="package-links">
+          <a data-package="sha256sums" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/SHA256SUMS.txt">SHA256SUMS.txt</a>
+          <a id="dlReleasePageLink" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/tag/v2.0.0" target="_blank" rel="noopener">GitHub Release</a>
+        </div>
+      </div>
+
+      <div class="row-list">
+        <!-- Android APK -->
+        <div class="download-row">
+          <div class="download-row-info">
+            <h3>Android <span class="dl-badge is-android">手机 / 平板 APK</span><span class="dl-badge">arm64-v8a · 16 KB 对齐</span></h3>
+            <p>原发布证书正式签名，内置全部五核且默认启用进程内 Concord（免 Root）。</p>
+          </div>
+          <div class="package-links">
+            <a data-package="android-arm64-apk" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-Android-v2.0.0-arm64-v8a.apk">Android APK</a>
+          </div>
+        </div>
+
+        <!-- Windows x64 -->
+        <div class="download-row">
+          <div class="download-row-info">
+            <h3>Windows <span class="dl-badge">10 / 11 · x64</span></h3>
+            <p>安装版与便携版均直接内置全部五核并默认启用 Concord，无需另行下载内核。</p>
+          </div>
+          <div class="package-links">
+            <a data-package="windows-exe" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-Windows-v2.0.0-x64.exe">安装版 EXE</a>
+            <a data-package="windows-portable" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-Windows-v2.0.0-x64-Portable.zip">便携版 ZIP</a>
+            <a data-package="windows-cores" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-Windows-v2.0.0-x64-Optional-Cores.zip">备用内核包</a>
+          </div>
+        </div>
+
+        <!-- macOS -->
+        <div class="download-row">
+          <div class="download-row-info">
+            <h3>macOS <span class="dl-badge">Apple Silicon &amp; Intel · 临时签名</span></h3>
+            <p>内置全部五核且默认启用 Concord，支持菜单栏托盘与主网络服务系统代理接管。</p>
+          </div>
+          <div class="package-links">
+            <a data-package="macos-arm64-dmg" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-macOS-v2.0.0-arm64.dmg">Apple Silicon DMG</a>
+            <a data-package="macos-x64-dmg" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-macOS-v2.0.0-x64.dmg">Intel x64 DMG</a>
+          </div>
+        </div>
+
+        <!-- iOS / iPadOS -->
+        <div class="download-row">
+          <div class="download-row-info">
+            <h3>iOS / iPadOS <span class="dl-badge is-warn">通用未签名 IPA · 需自行重签</span></h3>
+            <p>搭载全新 v2.0 融合界面，内置静态 Mihomo 与实验性 sing-box PacketTunnel 隧道扩展。</p>
+          </div>
+          <div class="package-links">
+            <a data-package="ios-unsigned-ipa" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-iOS-iPadOS-v2.0.0-unsigned.ipa">通用 IPA</a>
+          </div>
+        </div>
+
+        <!-- OpenWrt 24.10 IPK -->
+        <div class="download-row">
+          <div class="download-row-info">
+            <h3>OpenWrt / ImmortalWrt 24.10 <span class="dl-badge">路由器 opkg · IPK</span></h3>
+            <p>单包合并（含完整 LuCI 控制台 + 内置 Mihomo + 界面五内核一键下载切换）；另提供独立 Concord 离线内核包。</p>
+          </div>
+          <div class="package-links">
+            <a data-package="openwrt-2410-a53-ipk" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-OpenWrt-24.10-v2.0.0-aarch64_cortex-a53.ipk">A53 IPK</a>
+            <a data-package="openwrt-2410-arm64-ipk" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-OpenWrt-24.10-v2.0.0-aarch64_generic.ipk">ARM64 IPK</a>
+            <a data-package="openwrt-2410-x86-ipk" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-OpenWrt-24.10-v2.0.0-x86_64.ipk">x86_64 IPK</a>
+            <a data-package="concord-2410-a53-ipk" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/vynbox-core-concord-OpenWrt-24.10-v0.1.1.3-aarch64_cortex-a53.ipk">Concord A53 IPK</a>
+          </div>
+        </div>
+
+        <!-- OpenWrt 25.12 APK -->
+        <div class="download-row">
+          <div class="download-row-info">
+            <h3>OpenWrt / ImmortalWrt 25.12 <span class="dl-badge is-warn">仅路由器 apk-tools · 勿用于 Android</span></h3>
+            <p>适配 OpenWrt 25.12 / ImmortalWrt 25.12（含 Cudy TR3000），界面内置五内核一键下载与切换管理。</p>
+          </div>
+          <div class="package-links">
+            <a data-package="openwrt-2512-a53-apk" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-OpenWrt-25.12-v2.0.0-aarch64_cortex-a53.apk">A53 APK</a>
+            <a data-package="openwrt-2512-arm64-apk" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-OpenWrt-25.12-v2.0.0-aarch64_generic.apk">ARM64 APK</a>
+            <a data-package="openwrt-2512-x86-apk" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/VynBox-OpenWrt-25.12-v2.0.0-x86_64.apk">x86_64 APK</a>
+            <a data-package="concord-2512-a53-apk" class="is-secondary" href="https://github.com/Lcy040109/VynBox/releases/download/v2.0.0/vynbox-core-concord-OpenWrt-25.12-v0.1.1.3-aarch64_cortex-a53.apk">Concord A53 APK</a>
+          </div>
+        </div>
+      </div>
+
+      <details class="platform-tip">
+        <summary data-i18n="dlShaTipTitle">SHA-256 校验与安装注意（强烈建议下载后核对）</summary>
+        <p data-i18n="dlShaTipBody">Android 手机仅安装 VynBox-Android 开头的 APK；OpenWrt 25.12 使用 apk-tools 格式（.apk），不可装到 Android；OpenWrt 24.10 使用 opkg 格式（.ipk）。Windows 安装包未配置商业代码签名，macOS 为临时签名，iOS IPA 需自行重签。</p>
+        <div class="platform-command">
+          <code id="shaCmdCode" class="hb-mono">sha256sum -c SHA256SUMS.txt --ignore-missing</code>
+          <button type="button" id="copyShaCmd" class="ctrl-pill" data-i18n="copyBtn">复制校验命令</button>
+        </div>
+      </details>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span class="footer-brand">VynBox（灵枢）· One Box. Multiple Cores.</span>
+      <a href="./docs/" data-i18n="docsLink">使用文档</a>
+      <details>
+        <summary data-i18n="ackLabel">致谢与上游项目</summary>
+        <div id="ackWrap"></div>
+      </details>
+      <a href="https://github.com/Lcy040109/VynBox" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/Lcy040109/VynBox/blob/vynbox/develop/LICENSE" target="_blank" rel="noopener">GPL-3.0</a>
+      <a href="https://github.com/Lcy040109/VynBox/blob/vynbox/develop/THIRD_PARTY_NOTICES.md" target="_blank" rel="noopener">THIRD_PARTY_NOTICES</a>
+    </div>
+  </footer>
+
+  <dialog id="siteLightbox" class="site-lightbox" aria-label="Screenshot preview">
+    <button type="button" id="siteLightboxClose" class="ctrl-pill ctrl-icon-btn site-lightbox-close" aria-label="Close">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12" /></svg>
+    </button>
+    <img id="siteLightboxImg" alt="" />
+    <p id="siteLightboxCap"></p>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

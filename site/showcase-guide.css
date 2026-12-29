@@ -1,0 +1,200 @@
+/* ==========================================================================
+ * Real UI Showcase Gallery (#gallery) & Lightbox
+ * ========================================================================== */
+.gallery-wrap {
+  max-width: 920px;
+  margin: 20px auto 0;
+}
+
+.gallery-tabbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  border-bottom: 1px solid var(--hb-divider);
+}
+
+.gallery-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.gallery-tabs::-webkit-scrollbar { display: none; }
+
+.gallery-tab {
+  position: relative;
+  padding: 10px 12px 12px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--hb-text-muted);
+  white-space: nowrap;
+  transition: color 150ms var(--hb-ease);
+}
+
+.gallery-tab:hover { color: var(--hb-text); }
+
+.gallery-tab[aria-pressed="true"] {
+  color: var(--hb-primary);
+  font-weight: 600;
+}
+
+.gallery-tab[aria-pressed="true"]::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--hb-primary);
+}
+
+.gallery-plat-link {
+  flex-shrink: 0;
+  padding: 8px 0 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--hb-text-muted);
+  white-space: nowrap;
+  transition: color 140ms var(--hb-ease);
+}
+
+.gallery-plat-link:hover { color: var(--hb-primary); }
+
+.gallery-figure { margin: 20px 0 0; }
+
+.gallery-frame {
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--hb-card-border);
+  background: var(--hb-card);
+  box-shadow: var(--hb-elevated-shadow);
+  cursor: zoom-in;
+}
+
+.gallery-frame img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+/* Android 3-Phone Focused Editorial Stage */
+.gallery-phone-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 12px 0 6px;
+}
+
+.gallery-phone {
+  position: relative;
+  border-radius: 28px;
+  overflow: hidden;
+  border: 1px solid var(--hb-card-border);
+  background: var(--hb-card);
+  box-shadow: var(--hb-elevated-shadow);
+  padding: 0;
+  flex-shrink: 0;
+  transition: transform 200ms var(--hb-ease), opacity 200ms var(--hb-ease), border-color 180ms var(--hb-ease);
+}
+
+.gallery-phone img { display: block; width: 100%; height: auto; }
+
+.gallery-phone.is-center {
+  width: 284px;
+  z-index: 2;
+  border-radius: 32px;
+  cursor: zoom-in;
+}
+
+.gallery-phone.is-side {
+  width: 220px;
+  opacity: 0.78;
+  cursor: pointer;
+}
+
+.gallery-phone.is-side:hover {
+  opacity: 1;
+  transform: translateY(-4px);
+  border-color: rgba(var(--hb-primary-rgb), 0.42);
+}
+
+.gallery-foot {
+  margin-top: 16px;
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--hb-text-muted);
+}
+
+.gallery-doc-link {
+  color: var(--hb-primary);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.gallery-doc-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Lightbox modal on homepage */
+.site-lightbox {
+  max-width: min(94vw, 1200px);
+  max-height: 92vh;
+  padding: 18px;
+  border: 1px solid var(--hb-card-border);
+  border-radius: 18px;
+  background: var(--hb-card);
+  color: var(--hb-text);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.38);
+}
+
+.site-lightbox::backdrop {
+  background: rgba(15, 23, 42, 0.62);
+  backdrop-filter: blur(6px);
+}
+
+.site-lightbox img {
+  display: block;
+  max-width: 100%;
+  max-height: 78vh;
+  width: auto;
+  height: auto;
+  margin: 0 auto;
+  border-radius: 12px;
+}
+
+.site-lightbox p {
+  margin-top: 12px;
+  text-align: center;
+  font-size: 13.5px;
+  color: var(--hb-text-muted);
+}
+
+.site-lightbox-close {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+}
+
+@media (max-width: 820px) {
+  .gallery-phone.is-side { display: none; }
+  .gallery-phone.is-center { width: min(76vw, 290px); }
+}
+
+@media (max-width: 640px) {
+  .gallery-frame { border-radius: 14px; }
+  .gallery-tabbar { flex-direction: column; align-items: stretch; gap: 0; }
+  .gallery-tab { padding: 9px 10px 11px; font-size: 13.5px; }
+  .gallery-plat-link { align-self: flex-end; padding: 6px 0 2px; font-size: 12.5px; }
+  .gallery-foot { flex-direction: column; gap: 6px; }
+}
