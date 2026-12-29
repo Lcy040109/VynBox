@@ -187,6 +187,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         configPath: prepared.runtimeConfigPath!,
         workDir: prepared.workDir!,
         expectedListenPort: prepared.listenPort,
+        concordController: ctl,
       );
       mgr.concordController = ctl;
       state = mgr.state.copyWith(clearLastError: true);
@@ -197,6 +198,98 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       state = mgr.state.copyWith(lastError: msg);
       return null;
     }
+  }
+
+  /// Starts any desktop external core (`Concord`, `Mihomo Smart`, `sing-box`,
+  /// or `Xray-core`) cleanly on [mixedPort] when the user clicks Connect.
+  Future<int?> startDesktopActiveExternalCore({required int mixedPort}) async {
+    if (!system.isDesktop) return null;
+    final mgr = await _ensureManager();
+    final target = mgr.state.activeCore;
+    if (target == CoreKind.concord) {
+      return startDesktopConcord(mixedPort: mixedPort);
+    }
+    final rec = mgr.state.installed[target];
+    if (rec == null || !await File(rec.filePath).exists()) {
+      globalState.showNotifier('未检测到 ${target.displayName} 可执行文件，请在内核管理中心检查。');
+      return null;
+    }
+    try {
+      if (target == CoreKind.mihomoSmart) {
+        final yaml = await _readActiveProfileYaml();
+        if (yaml == null || yaml.trim().isEmpty) {
+          globalState.showNotifier('请先导入订阅或添加节点后再启动 Mihomo Smart。');
+          return null;
+        }
+        final dir = await Directory(
+          p.join(mgr.storageRootDir, 'smart'),
+        ).create(recursive: true);
+        final file = File(p.join(dir.path, 'profile.yaml'));
+        await file.writeAsString(
+          PackagedCore.prepareSmartYaml(yaml, mixedPort: mixedPort),
+          flush: true,
+        );
+        await mgr.externalRunner.start(
+          kind: CoreKind.mihomoSmart,
+          binaryPath: rec.filePath,
+          configPath: file.path,
+          workDir: dir.path,
+          expectedListenPort: mixedPort,
+        );
+        state = mgr.state.copyWith(clearLastError: true);
+        return mixedPort;
+      }
+
+      if (target == CoreKind.singBox || target == CoreKind.xray) {
+        final cfg = await _readConfigForTarget(mgr, target);
+        final prepared = await mgr.prepareExternalRuntimeConfig(
+          targetCore: target,
+          activeProfileYaml: cfg,
+          overridePort: mgr.state.configMode == CoreConfigMode.unified
+              ? mixedPort
+              : null,
+        );
+        if (!prepared.translation.success ||
+            prepared.runtimeConfigPath == null) {
+          final err = prepared.translation.errors.isNotEmpty
+              ? prepared.translation.errors.first
+              : '无法为 ${target.displayName} 生成有效运行配置。';
+          globalState.showNotifier('${target.displayName} 启动前预检失败：$err');
+          state = mgr.state.copyWith(lastError: err);
+          return null;
+        }
+        await mgr.externalRunner.start(
+          kind: target,
+          binaryPath: rec.filePath,
+          configPath: prepared.runtimeConfigPath!,
+          workDir: p.dirname(prepared.runtimeConfigPath!),
+          expectedListenPort: prepared.listenPort,
+        );
+        state = mgr.state.copyWith(clearLastError: true);
+        return prepared.listenPort;
+      }
+      return null;
+    } catch (e) {
+      final msg = e is FormatException ? e.message : e.toString();
+      globalState.showNotifier('${target.displayName} 启动失败：$msg');
+      state = mgr.state.copyWith(lastError: msg);
+      return null;
+    }
+  }
+
+  ({bool running, CoreKind? core, int? pid, int? port, List<String> logs})
+  get externalRuntimeSnapshot {
+    final mgr = _manager ?? CoreManager.maybeInstance;
+    if (mgr == null) {
+      return (running: false, core: null, pid: null, port: null, logs: const []);
+    }
+    return (
+      running: mgr.externalRunner.isRunning,
+      core: mgr.externalRunner.runningCore,
+      pid: mgr.externalRunner.pid,
+      port: mgr.externalRunner.listenPort,
+      logs: mgr.externalRunner.logs,
+    );
   }
 
   /// Ensures Android's packaged non-default backend has an up-to-date, validated
@@ -679,6 +772,16 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         }
       }
 
+      Future<void> syncExternalRunningState() async {
+        globalState.startTime ??= DateTime.now();
+        ref.read(runTimeProvider.notifier).value = 0;
+        await globalState.startUpdateTasks([
+          globalState.appController.updateRunTime,
+        ]);
+      }
+
+      final configuredMixedPort = ref.read(patchClashConfigProvider).mixedPort;
+
       if (target == CoreKind.concord) {
         final yaml = await _readActiveProfileYaml();
         if (yaml == null || yaml.trim().isEmpty) {
@@ -686,6 +789,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         }
         final prepared = await mgr.prepareConcordRuntimeConfig(
           activeProfileYaml: yaml,
+          overridePort: configuredMixedPort > 0 ? configuredMixedPort : null,
         );
         if (!prepared.translation.success ||
             prepared.runtimeConfigPath == null ||
@@ -710,9 +814,11 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           configPath: prepared.runtimeConfigPath!,
           workDir: prepared.workDir!,
           expectedListenPort: prepared.listenPort,
+          concordController: ctl,
           beforeStop: release,
         );
         mgr.concordController = ctl;
+        await syncExternalRunningState();
         return;
       }
       mgr.concordController = null;
@@ -724,9 +830,10 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         final dir = await Directory(p.join(mgr.storageRootDir, 'smart'))
             .create(recursive: true);
         final file = File(p.join(dir.path, 'profile.yaml'));
-        final port =
-            UnifiedConfigAdapter.parseClashYaml(yaml).config?.mixedPort ??
-            7890;
+        final port = configuredMixedPort > 0
+            ? configuredMixedPort
+            : (UnifiedConfigAdapter.parseClashYaml(yaml).config?.mixedPort ??
+                  7890);
         await file.writeAsString(
           PackagedCore.prepareSmartYaml(yaml, mixedPort: port),
           flush: true,
@@ -739,6 +846,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           expectedListenPort: port,
           beforeStop: release,
         );
+        await syncExternalRunningState();
         return;
       }
       if (!target.isMihomoFamily) {
@@ -746,6 +854,11 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         final prepared = await mgr.prepareExternalRuntimeConfig(
           targetCore: target,
           activeProfileYaml: yaml,
+          overridePort:
+              mgr.state.configMode == CoreConfigMode.unified &&
+                  configuredMixedPort > 0
+              ? configuredMixedPort
+              : null,
         );
         if (!prepared.translation.success ||
             prepared.runtimeConfigPath == null) {
@@ -763,6 +876,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           expectedListenPort: prepared.listenPort,
           beforeStop: release,
         );
+        await syncExternalRunningState();
         return;
       }
 

@@ -120,26 +120,71 @@ class ExternalCoreRunner {
     }
   }
 
-  // Standalone Smart runs in its own work directory. Populate the bundled
-  // data it needs for offline geo rule checks, preserving user updates.
-  Future<void> _ensureSmartAssets(String file, String workDir) async {
-    final yaml = (await File(file).readAsString()).toUpperCase();
-    final assets = [
-      if (yaml.contains('GEOIP')) 'geoip.metadb',
-      if (yaml.contains('GEOSITE')) 'GeoSite.dat',
-      if (yaml.contains('IP-ASN')) 'ASN.mmdb',
+  // Both Concord and Standalone Mihomo Smart run inside their own isolated
+  // work directory. Pre-seed bundled offline geo databases (geoip.metadb,
+  // GeoSite.dat, ASN.mmdb) before preflight/launch so Concord/Smart never
+  // block startup attempting unproxied GitHub downloads after Mihomo stops.
+  Future<void> _ensureGeoAssets(
+    String file,
+    String workDir, {
+    required CoreKind kind,
+  }) async {
+    final yaml = await File(file).exists()
+        ? (await File(file).readAsString()).toUpperCase()
+        : '';
+    final seedAll = kind == CoreKind.concord;
+    final assets = <String>[
+      if (seedAll || yaml.contains('GEOIP')) 'geoip.metadb',
+      if (seedAll || yaml.contains('GEOSITE')) 'GeoSite.dat',
+      if (seedAll || yaml.contains('IP-ASN')) 'ASN.mmdb',
     ];
+    if (assets.isEmpty) return;
+
+    await Directory(workDir).create(recursive: true);
+    // Candidate directories where VynBox may already hold user-updated geo files.
+    final parentHome = p.dirname(p.dirname(workDir));
+    final fallbackDirs = <String>[
+      parentHome,
+      p.join(Directory.current.path, 'assets', 'data'),
+    ];
+
     for (final name in assets) {
       final dest = File(p.join(workDir, name));
-      if (await dest.exists()) continue;
-      final bytes = await rootBundle.load('assets/data/$name');
-      final temp = File('${dest.path}.partial');
-      await temp.writeAsBytes(
-        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
-        flush: true,
-      );
-      await temp.rename(dest.path);
+      if (await dest.exists() && await dest.length() > 0) continue;
+
+      var copied = false;
+      for (final dir in fallbackDirs) {
+        final candidate = File(p.join(dir, name));
+        if (await candidate.exists() && await candidate.length() > 0) {
+          final temp = File('${dest.path}.partial');
+          await candidate.copy(temp.path);
+          await temp.rename(dest.path);
+          copied = true;
+          break;
+        }
+      }
+      if (copied) continue;
+
+      try {
+        final bytes = await rootBundle.load('assets/data/$name');
+        final temp = File('${dest.path}.partial');
+        await temp.writeAsBytes(
+          bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+          flush: true,
+        );
+        await temp.rename(dest.path);
+      } catch (_) {
+        if (kind == CoreKind.mihomoSmart) {
+          rethrow;
+        }
+      }
     }
+  }
+
+  String _recentLogTail({int maxLines = 4}) {
+    if (_logs.isEmpty) return '';
+    final start = _logs.length > maxLines ? _logs.length - maxLines : 0;
+    return _logs.sublist(start).join(' | ');
   }
 
   /// Runs the target core binary's native config verification command before launch.
@@ -157,14 +202,15 @@ class ExternalCoreRunner {
         output: 'Core binary not found: $binaryPath',
       );
     }
-    if (kind == CoreKind.mihomoSmart && await File(configPath).exists()) {
+    if ((kind == CoreKind.mihomoSmart || kind == CoreKind.concord) &&
+        await File(configPath).exists()) {
       try {
-        await _ensureSmartAssets(configPath, workDir);
+        await _ensureGeoAssets(configPath, workDir, kind: kind);
       } catch (_) {
-        return const CorePreflightResult(
+        return CorePreflightResult(
           valid: false,
           exitCode: -1,
-          output: 'Mihomo Smart 内置地理规则读取失败，请检查资源文件和可用空间。',
+          output: '${kind.displayName} 内置地理规则读取失败，请检查资源文件和可用空间。',
         );
       }
     }
@@ -261,10 +307,15 @@ class ExternalCoreRunner {
     required String configPath,
     required String workDir,
     required int expectedListenPort,
+    ConcordControllerClient? concordController,
     Future<void> Function()? beforeStop,
-    Duration readyTimeout = const Duration(seconds: 8),
+    Duration readyTimeout = const Duration(seconds: 12),
   }) async {
     _logs.clear();
+
+    if (kind == CoreKind.concord || kind == CoreKind.mihomoSmart) {
+      await _ensureGeoAssets(configPath, workDir, kind: kind);
+    }
 
     final check = await validateConfigWithBinary(
       kind: kind,
@@ -274,6 +325,11 @@ class ExternalCoreRunner {
     );
     if (!check.valid) {
       final detail = extractDiagnosticSummary(check.output);
+      if (check.output.isNotEmpty) {
+        for (final line in check.output.split('\n')) {
+          _appendLog(line);
+        }
+      }
       throw StateError(
         '${kind.displayName} config pre-flight check failed (exit ${check.exitCode}, source: ${File(configPath).uri.pathSegments.last})'
         '${detail.isNotEmpty ? ': $detail' : ''}',
@@ -289,7 +345,7 @@ class ExternalCoreRunner {
       );
       await test.close();
     } on SocketException {
-      throw StateError('端口 $expectedListenPort 已被占用，请更换端口。');
+      throw StateError('端口 $expectedListenPort 已被占用，请更换端口或先停止冲突进程。');
     }
     final args = buildRunArgs(
       kind: kind,
@@ -335,9 +391,15 @@ class ExternalCoreRunner {
     );
 
     final deadline = DateTime.now().add(readyTimeout);
+    var tcpOpened = false;
+    String? lastApiError;
     while (DateTime.now().isBefore(deadline)) {
       if (exitedEarly) {
-        throw StateError('${kind.displayName} exited early (code $earlyCode)');
+        final tail = _recentLogTail();
+        throw StateError(
+          '${kind.displayName} exited early (code $earlyCode)'
+          '${tail.isNotEmpty ? ': $tail' : ''}',
+        );
       }
       try {
         final sock = await Socket.connect(
@@ -346,18 +408,42 @@ class ExternalCoreRunner {
           timeout: const Duration(milliseconds: 300),
         );
         sock.destroy();
+        tcpOpened = true;
+
+        // Independent Concord readiness check: verify Concord's Clash REST
+        // controller responds on /version with Bearer auth before declaring
+        // Concord ready.
+        if (kind == CoreKind.concord && concordController != null) {
+          try {
+            await concordController.getVersion();
+          } catch (e) {
+            lastApiError = e.toString();
+            await Future<void>.delayed(const Duration(milliseconds: 200));
+            continue;
+          }
+        }
+
         await Future<void>.delayed(const Duration(milliseconds: 150));
-        if (exitedEarly || _process != proc) throw StateError('内核未能保持运行。');
+        if (exitedEarly || _process != proc) {
+          final tail = _recentLogTail();
+          throw StateError(
+            '${kind.displayName} 未能保持运行（code $earlyCode）'
+            '${tail.isNotEmpty ? '：$tail' : ''}',
+          );
+        }
         return;
-      } catch (_) {
+      } catch (e) {
+        if (e is StateError) rethrow;
         await Future<void>.delayed(const Duration(milliseconds: 150));
       }
     }
 
     await stop();
-    throw StateError(
-      '${kind.displayName} did not open port $expectedListenPort within ${readyTimeout.inSeconds}s.',
-    );
+    final tail = _recentLogTail();
+    final reason = tcpOpened && lastApiError != null
+        ? '${kind.displayName} opened port $expectedListenPort but REST API failed readiness check: $lastApiError'
+        : '${kind.displayName} did not open port $expectedListenPort within ${readyTimeout.inSeconds}s.';
+    throw StateError(tail.isNotEmpty ? '$reason Logs: $tail' : reason);
   }
 
   /// Gracefully kills any running external CLI core process and waits for exit.

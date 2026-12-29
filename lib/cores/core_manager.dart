@@ -274,24 +274,10 @@ class CoreManager {
       activeCore = CoreKind.mihomo;
     }
 
-    // Cold-start consistency: external CLI cores (sing-box / Xray-core / standalone
-    // Smart) are NOT auto-spawned during cold boot; Concord is the v1.3.0 default
-    // desktop core and launches directly from the main Connect button.
-    String? coldStartExternalFallbackNote;
-    if (!isAndroid &&
-        activeCore != CoreKind.concord &&
-        (!activeCore.isMihomoFamily || (activeCore == CoreKind.mihomoSmart &&
-          _isStandaloneSmart(installed[activeCore]))) &&
-        !externalRunner.isRunning) {
-      coldStartExternalFallbackNote =
-          '上次退出前使用了 ${activeCore.displayName}，重启后默认恢复内置 Mihomo；如需继续使用请点击切换启动。';
-      activeCore = CoreKind.mihomo;
-    }
-
-    // Preserve any prior cold-start tamper fallback warning during UI refresh.
-    final preservedStartupError =
-        coldStartExternalFallbackNote ??
-        (_initialized ? _state.lastError : null);
+    // Cold-start consistency: verify persisted activeCore binary exists and is
+    // untampered (all 5 cores persist across restart and launch cleanly from
+    // the Connect button or Core Manager without silently reverting to Mihomo).
+    final preservedStartupError = _initialized ? _state.lastError : null;
     _state = _state.copyWith(
       activeCore: activeCore,
       channel: channel,

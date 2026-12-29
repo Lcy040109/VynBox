@@ -238,15 +238,26 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
     final activeCap = CoreRegistry.adapterFor(state.activeCore).capability;
     final rec = state.activeRecord;
     final badge = _badgeFor(activeCap);
+    final runtime = ref.read(coreManagerProvider.notifier).externalRuntimeSnapshot;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final externalRuntimeSubtitle = runtime.running &&
+            runtime.core == state.activeCore
+        ? (isZh
+            ? '进程运行中 · PID ${runtime.pid ?? "-"} · 端口 127.0.0.1:${runtime.port ?? "-"}'
+            : 'Running · PID ${runtime.pid ?? "-"} · 127.0.0.1:${runtime.port ?? "-"}')
+        : null;
 
     final items = <Widget>[
       ListItem(
         leading: const AppIcon(Icons.memory_outlined),
         title: Text('${state.activeCore.displayName} · $badge'),
         subtitle: Text(
-          rec != null
-              ? '${rec.version} · SHA-256: ${rec.shortSha256}'
-              : activeCap.verifiedUpstreamVersion,
+          [
+            rec != null
+                ? '${rec.version} · SHA-256: ${rec.shortSha256}'
+                : activeCap.verifiedUpstreamVersion,
+            ?externalRuntimeSubtitle,
+          ].join('\n'),
         ),
         trailing: state.isBusy
             ? const SizedBox(
@@ -254,17 +265,46 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
                 height: 20,
                 child: CircularProgressIndicator(strokeWidth: 2),
               )
-            : IconButton(
-                tooltip: 'Copy SHA-256',
-                icon: const AppIcon(Icons.copy_outlined, size: 18),
-                onPressed: rec == null
-                    ? null
-                    : () {
+            : Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (system.isDesktop)
+                    IconButton(
+                      tooltip: isZh ? '查看内核运行日志' : 'Core Logs',
+                      icon: const AppIcon(Icons.article_outlined, size: 18),
+                      onPressed: () {
+                        final logs = ref
+                            .read(coreManagerProvider.notifier)
+                            .externalRuntimeSnapshot
+                            .logs;
                         unawaited(
-                          Clipboard.setData(ClipboardData(text: rec.sha256)),
+                          globalState.showMessage(
+                            title: '${state.activeCore.displayName} ${isZh ? "运行日志" : "Logs"}',
+                            message: TextSpan(
+                              text: logs.isEmpty
+                                  ? (isZh
+                                      ? '当前无外部进程日志（Mihomo 进程内日志请前往日志页面查看）。'
+                                      : 'No external core process logs recorded yet.')
+                                  : logs.join('\n'),
+                            ),
+                            cancelable: false,
+                          ),
                         );
-                        globalState.showNotifier('SHA-256 copied');
                       },
+                    ),
+                  IconButton(
+                    tooltip: 'Copy SHA-256',
+                    icon: const AppIcon(Icons.copy_outlined, size: 18),
+                    onPressed: rec == null
+                        ? null
+                        : () {
+                            unawaited(
+                              Clipboard.setData(ClipboardData(text: rec.sha256)),
+                            );
+                            globalState.showNotifier('SHA-256 copied');
+                          },
+                  ),
+                ],
               ),
         onTap: system.isIOS ? null : () => _showCapabilityDetail(activeCap),
       ),
@@ -384,8 +424,13 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
       );
     }
 
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final dynamicTitle = isZh
+        ? '已支持内核（${items.length} 个内核）'
+        : 'Supported Cores (${items.length})';
+
     return SectionContainer(
-      title: appLocalizations.coreDualSection,
+      title: dynamicTitle,
       items: items,
     );
   }

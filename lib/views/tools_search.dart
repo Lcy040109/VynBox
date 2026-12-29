@@ -44,6 +44,28 @@ extension _ToolsSearchItems on _ToolViewState {
         ),
       ),
       _SearchItem(
+        title: 'Tailscale 组网',
+        subtitle: 'Headscale、MagicDNS、Exit Node 与五内核 Tailscale 适配',
+        category: settingsCategory,
+        leading: const AppIcon(Icons.vpn_lock_rounded),
+        onTap: (context, _) => _pushPage(
+          context,
+          'Tailscale 组网',
+          const TailscaleView(),
+        ),
+      ),
+      _SearchItem(
+        title: 'AI / MCP 控制台',
+        subtitle: 'Claude Desktop / Cursor / Codex 本机 127.0.0.1 MCP 服务与只读安全模式',
+        category: settingsCategory,
+        leading: const AppIcon(Icons.hub_rounded),
+        onTap: (context, _) => _pushPage(
+          context,
+          'AI / MCP 控制台',
+          const McpCenterView(),
+        ),
+      ),
+      _SearchItem(
         title: '高级网络诊断',
         subtitle: '本机代理端口、DNS、TCP 与配置环路实测',
         category: settingsCategory,

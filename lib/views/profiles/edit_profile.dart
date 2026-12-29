@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/pages/editor.dart';
@@ -221,12 +222,23 @@ class EditProfileViewState extends State<EditProfileView> {
   }
 
   Future<void> _handleSaveEdit(BuildContext context, String data) async {
+    var keepOriginalSmart = false;
+    String? smartNotice;
     final message = await globalState.appController.safeRun<String>(() async {
       final originalMessage = await clashCore.validateConfig(
         data,
         ageSecretKey: ageSecretKeyController.text.trim(),
       );
       if (originalMessage.isEmpty) return '';
+      if (SmartProfileValidator.isSmartGroupRejection(originalMessage)) {
+        final smartCheck = await SmartProfileValidator.validateSmartYaml(data);
+        if (smartCheck.valid) {
+          keepOriginalSmart = true;
+          smartNotice = smartCheck.notice;
+          return '';
+        }
+        return smartCheck.error ?? originalMessage;
+      }
       final patched = utils.patchValidateConfig(data);
       if (patched == data) return originalMessage;
       final patchedMessage = await clashCore.validateConfig(
@@ -245,8 +257,13 @@ class EditProfileViewState extends State<EditProfileView> {
       );
       return;
     }
+    if (smartNotice != null && smartNotice!.isNotEmpty) {
+      globalState.showNotifier(smartNotice!);
+    }
     if (context.mounted) {
-      Navigator.of(context).pop(utils.patchValidateConfig(data));
+      Navigator.of(context).pop(
+        keepOriginalSmart ? data : utils.patchValidateConfig(data),
+      );
     }
   }
 

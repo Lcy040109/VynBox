@@ -382,12 +382,33 @@ class ConcordAdapter extends CoreAdapter {
     }
 
     final translatedNodes = <String>[];
+    Map<String, Object?>? promotedTailscale;
     if (doc['proxies'] is List) {
+      final keptProxies = <Object?>[];
       for (final item in doc['proxies'] as List) {
         if (item is Map) {
           final n = item['name']?.toString().trim() ?? '';
+          final t = item['type']?.toString().trim().toLowerCase() ?? '';
+          if (t == 'tailscale') {
+            promotedTailscale ??= _buildConcordTailscaleBlock(
+              item.cast<String, Object?>(),
+            );
+            continue;
+          }
           if (n.isNotEmpty) translatedNodes.add(n);
         }
+        keptProxies.add(item);
+      }
+      doc['proxies'] = keptProxies;
+    }
+
+    if (promotedTailscale != null) {
+      final existingMesh = doc['mesh'] is Map
+          ? Map<String, Object?>.from((doc['mesh'] as Map).cast<String, Object?>())
+          : <String, Object?>{};
+      if (!existingMesh.containsKey('tailscale')) {
+        existingMesh['tailscale'] = promotedTailscale;
+        doc['mesh'] = existingMesh;
       }
     }
 
@@ -400,6 +421,31 @@ class ConcordAdapter extends CoreAdapter {
       warnings: List.unmodifiable(warnings),
       translatedNodes: List.unmodifiable(translatedNodes),
     );
+  }
+
+  static Map<String, Object?> _buildConcordTailscaleBlock(
+    Map<String, Object?> node,
+  ) {
+    final block = <String, Object?>{
+      'enable': true,
+      'hostname': (node['hostname']?.toString().trim().isNotEmpty == true)
+          ? node['hostname'].toString().trim()
+          : 'vynbox',
+      'accept-routes': node['accept-routes'] != false,
+      'ephemeral': node['ephemeral'] == true,
+    };
+    final authKey = node['auth-key']?.toString().trim() ?? '';
+    if (authKey.isNotEmpty) block['auth-key'] = authKey;
+    final controlUrl = node['control-url']?.toString().trim() ?? '';
+    if (controlUrl.isNotEmpty) block['control-url'] = controlUrl;
+    final exitNode = node['exit-node']?.toString().trim() ?? '';
+    if (exitNode.isNotEmpty) {
+      block['exit-node'] = exitNode;
+      if (node['exit-node-allow-lan-access'] == true) {
+        block['exit-node-allow-lan-access'] = true;
+      }
+    }
+    return block;
   }
 }
 

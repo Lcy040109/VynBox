@@ -583,7 +583,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreControlSection": MessageLookupByLibrary.simpleMessage("版本控制與安全防護"),
     "coreCurrentInUse": MessageLookupByLibrary.simpleMessage("目前使用中"),
     "coreDefaultBadge": MessageLookupByLibrary.simpleMessage("預設內建核心"),
-    "coreDualSection": MessageLookupByLibrary.simpleMessage("已支援核心（四核心）"),
+    "coreDualSection": MessageLookupByLibrary.simpleMessage("已支援核心（五核心）"),
     "coreExperimentalBadge": MessageLookupByLibrary.simpleMessage("實驗性核心（未整合）"),
     "coreHistorySection": MessageLookupByLibrary.simpleMessage("歷史版本與回滾"),
     "coreImportBinary": MessageLookupByLibrary.simpleMessage("匯入本機核心執行檔"),

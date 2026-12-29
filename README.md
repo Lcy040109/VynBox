@@ -24,6 +24,7 @@
 
 VynBox 将内核选择、节点管理和规则配置放在同一个客户端里。用户可以按设备和协议选择适合的内核。
 
+- **内置 Tailscale / Headscale 五内核组网与本机 AI / MCP 控制台（v2.1.0 新增）**：内置 **Tailscale 组网控制台**，支持官方 Tailscale 与自建 Headscale、Auth Key 自动脱敏、MagicDNS 与实时对等节点状态，并按五内核能力自动适配（Concord 自动提升 `mesh.tailscale`、Mihomo/Smart 原生节点与 `getOverlayStatus`、sing-box `endpoints`、Xray-core 诚实提示并一键切换）；同时内置仅监听 `127.0.0.1` 的 **Streamable HTTP MCP 服务端**（Bearer 常时间鉴权 + 默认只读安全模式 + `dryRun` 预演 + 审计日志 + 一键生成 Cursor / Claude Desktop / Codex CLI 配置）。
 - **四套现代主页风格与真 OLED 纯黑视觉体系（v2.0.0 全新升级）**：内置 **城市地标全景（24 国/地区矢量天际线）**、**经典卡片（可拖拽编辑布局）**、**沉浸聚光** 与 **极简列表** 四种主页风格随时一键切换；支持 **浅色 / 深色 / 真 OLED 纯黑（`#000000`）** 主题、8 套精选个性化强调色、双曲线实时流量波形与动态五内核能力条，完整兼容旧版配置与订阅数据。
 - **一软五核，默认 Concord 驱动**：`v1.3.0` 起在 Android、Windows、macOS（及安装 `vynbox-core-concord` 后的 OpenWrt）默认首选 **Concord**（Rust）作为开箱内核；并可一键自由切换 **Mihomo**、**Mihomo Smart**、**sing-box** 与 **Xray-core**，Android 端单 VPN 统一接管无端口/TUN 争抢，桌面端支持独立内核校验、版本锁定、历史回滚与异常自动恢复。
 - **全格式通用订阅，来者不拒**：自动识别 **Clash / Mihomo YAML**、**Base64 / V2Ray 分享链接订阅**（`vless://` `vmess://` `trojan://` `ss://` `hysteria2://` `hy2://` `tuic://` `socks5://`）、**sing-box JSON** 与 **Xray JSON**，支持 URL 订阅、本地文件、剪贴板与扫码直导；同时保留「统一配置自动转换」与「内核原生 JSON」双模式。

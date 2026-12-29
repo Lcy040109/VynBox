@@ -285,6 +285,76 @@ export const DOC_PAGES = [
     ]
   },
   {
+    id: 'tailscale-mcp',
+    group: 'network',
+    navZh: 'Tailscale 组网与 AI / MCP',
+    navEn: 'Tailscale Mesh & AI / MCP',
+    titleZh: '内置 Tailscale / Headscale 组网与本机 AI / MCP 控制台',
+    titleEn: 'Built-in Tailscale / Headscale Mesh & Local AI / MCP Server',
+    leadZh: 'VynBox v2.1.0 起原生内置五内核 Tailscale 组网管理页面与仅本机回环的 Model Context Protocol (MCP) 服务端，兼顾异地私网互联与 AI 客户端安全协作。',
+    leadEn: 'Starting with v2.1.0, VynBox embeds a 5-core Tailscale/Headscale console and a strictly loopback-only MCP server for AI clients.',
+    sections: [
+      {
+        id: 'tailscale-five-cores',
+        headingZh: 'Tailscale / Headscale 五内核适配矩阵',
+        headingEn: 'Tailscale / Headscale 5-Core Support Matrix',
+        blocks: [
+          {
+            type: 'table',
+            headZh: ['内核', '适配模式', '说明'],
+            headEn: ['Core', 'Integration Mode', 'Notes'],
+            rowsZh: [
+              ['<strong>Concord（默认）</strong>', '顶层 <code>mesh.tailscale</code>', '生成运行配置时自动将托管 Tailscale 节点提升为 <code>mesh.tailscale</code> 块'],
+              ['<strong>Mihomo / Smart</strong>', '原生 <code>type: tailscale</code> 节点', '直接接入策略组并回传实时组网 IP、路由、在线对等节点与登录链接'],
+              ['<strong>sing-box</strong>', '原生 <code>endpoints</code> + MagicDNS', '一键生成并复制 <code>endpoints[].type = "tailscale"</code> 与 <code>*.ts.net</code> DNS JSON'],
+              ['<strong>Xray-core</strong>', '暂不支持原生 Tailscale', '诚实提示并提供一键切换内核入口，绝不静默降级直连']
+            ],
+            rowsEn: [
+              ['<strong>Concord (Default)</strong>', 'Top-level <code>mesh.tailscale</code>', 'Automatically promotes managed Tailscale node into <code>mesh.tailscale</code> YAML'],
+              ['<strong>Mihomo / Smart</strong>', 'Native <code>type: tailscale</code> node', 'Joins proxy groups and reports live IPs, routes, peers, and login URLs'],
+              ['<strong>sing-box</strong>', 'Native <code>endpoints</code> + MagicDNS', 'Generates ready-to-copy <code>endpoints</code> and <code>*.ts.net</code> DNS JSON'],
+              ['<strong>Xray-core</strong>', 'Not natively supported', 'Shows honest warning with 1-tap core switch; never silently falls back to direct']
+            ]
+          }
+        ]
+      },
+      {
+        id: 'mcp-server-guide',
+        headingZh: '本机 AI / MCP 服务接入与安全机制',
+        headingEn: 'Local AI / MCP Server Setup & Security',
+        blocks: [
+          {
+            type: 'ul',
+            itemsZh: [
+              '<strong>仅监听本机回环</strong>：固定绑定 <code>127.0.0.1:19190/mcp</code>（端口可自定义，绝不监听 <code>0.0.0.0</code> 暴露局域网）。',
+              '<strong>Bearer 令牌鉴权</strong>：默认生成 32 字节加密随机令牌，常时间校验，支持界面脱敏查看、复制与一键轮换；令牌与 Tailscale Auth Key 永不写入审计日志。',
+              '<strong>默认只读安全模式</strong>：支持 10 项工具（状态、五核、策略组、实测延迟、连接与内存、日志、Tailscale 脱敏状态、切核、切节点、改模式）；写入类工具默认拦截并支持 <code>dryRun: true</code> 预演。'
+            ],
+            itemsEn: [
+              '<strong>Loopback Only</strong>: Binds strictly to <code>127.0.0.1:19190/mcp</code> (customizable port, never exposed on LAN).',
+              '<strong>Bearer Authentication</strong>: 32-byte crypto-random token with constant-time validation, reveal/copy/rotate controls, and zero secret logging.',
+              '<strong>Read-Only Safe Mode by Default</strong>: 10 built-in tools; mutating calls are blocked unless <code>dryRun: true</code> or explicitly unlocked by the user.'
+            ]
+          },
+          {
+            type: 'code',
+            label: 'Cursor / Streamable HTTP MCP Client Config',
+            code: `{
+  "mcpServers": {
+    "vynbox": {
+      "url": "http://127.0.0.1:19190/mcp",
+      "headers": {
+        "Authorization": "Bearer <在 VynBox AI / MCP 控制台一键复制>"
+      }
+    }
+  }
+}`
+          }
+        ]
+      }
+    ]
+  },
+  {
     id: 'openwrt',
     group: 'router',
     navZh: 'OpenWrt 路由器指南',

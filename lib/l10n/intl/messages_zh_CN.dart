@@ -581,7 +581,7 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreControlSection": MessageLookupByLibrary.simpleMessage("版本控制与安全防护"),
     "coreCurrentInUse": MessageLookupByLibrary.simpleMessage("当前使用中"),
     "coreDefaultBadge": MessageLookupByLibrary.simpleMessage("默认内置内核"),
-    "coreDualSection": MessageLookupByLibrary.simpleMessage("已支持内核（四内核）"),
+    "coreDualSection": MessageLookupByLibrary.simpleMessage("已支持内核（五内核）"),
     "coreExperimentalBadge": MessageLookupByLibrary.simpleMessage("实验性内核（未集成）"),
     "coreHistorySection": MessageLookupByLibrary.simpleMessage("历史版本与回滚"),
     "coreImportBinary": MessageLookupByLibrary.simpleMessage("导入本地内核二进制"),

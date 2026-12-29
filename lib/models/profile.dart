@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:bett_box/clash/core.dart';
 import 'package:bett_box/common/common.dart';
-import 'package:bett_box/cores/subscription_converter.dart';
+import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/features/phase5/profile_guard.dart';
 import 'package:bett_box/state.dart';
@@ -361,6 +361,28 @@ extension ProfileExtension on Profile {
         setup: setup,
       );
       if (message.isNotEmpty) {
+        if (validate && SmartProfileValidator.isSmartGroupRejection(message)) {
+          final rawYaml = await File(effectiveSource).readAsString();
+          final smartCheck = await SmartProfileValidator.validateSmartYaml(
+            rawYaml,
+          );
+          if (smartCheck.valid) {
+            final saveErr = await clashCore.importProfile(
+              source: effectiveSource,
+              output: targetOutput,
+              encodings: effectiveEncodings,
+              ageSecretKey: ageSecretKey ?? '',
+              validate: false,
+              setup: null,
+            );
+            if (saveErr.isNotEmpty) {
+              throw saveErr;
+            }
+            globalState.showNotifier(smartCheck.notice);
+            return;
+          }
+          throw smartCheck.error ?? message;
+        }
         throw message;
       }
     } finally {

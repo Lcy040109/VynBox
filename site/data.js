@@ -159,6 +159,15 @@ export const HIGHLIGHTS = [
     doc: './docs/#routing-smart'
   },
   {
+    id: 'tailscale-mcp',
+    icon: 'M12 2a7 7 0 0 1 7 7c0 3.53-2.61 6.43-6 6.92V19h3v2H8v-2h3v-3.08A7.002 7.002 0 0 1 12 2Z',
+    titleZh: '内置 Tailscale 组网与 AI / MCP 控制台',
+    titleEn: 'Built-in Tailscale Mesh & AI / MCP Server',
+    descZh: 'v2.1.0 新增：支持官方 Tailscale 与自建 Headscale、MagicDNS 与五内核自动适配（Concord mesh.tailscale / Mihomo 原生节点 / sing-box endpoints）；同时内置仅监听 127.0.0.1 的 MCP 服务端，支持 Bearer 认证、只读安全模式与 Claude / Cursor / Codex 一键接入。',
+    descEn: 'New in v2.1.0: Manage Tailscale & Headscale with MagicDNS and 5-core config adaptation, plus a loopback-only 127.0.0.1 MCP server with Bearer auth, Read-Only Safe Mode, and 1-click Cursor / Claude / Codex configs.',
+    doc: './docs/#tailscale-mcp'
+  },
+  {
     id: 'cross-platform',
     icon: 'M3 5h14v10H3V5Zm16 3h2v10h-8v-2M7 19h6',
     titleZh: '全平台覆盖至路由器',
@@ -178,6 +187,7 @@ export const PROTOCOLS = [
   { cat: 'proxy', name: 'Shadowsocks / 2022', zh: 'AEAD 与 Shadowsocks 2022 现代加密套件', en: 'AEAD and modern Shadowsocks 2022 ciphers' },
   { cat: 'proxy', name: 'AnyTLS / Snell', zh: '由 Mihomo / Concord 内核原生支持的轻量安全协议', en: 'Lightweight secure protocols supported via Mihomo / Concord' },
   { cat: 'vpn', name: 'TUN / VpnService', zh: '系统级虚拟网卡与 Android 单 VPN 统一接管（无端口/TUN 争抢）', en: 'System TUN and Android single-VPN unified capture without port conflicts' },
+  { cat: 'vpn', name: 'Tailscale / Headscale Mesh', zh: 'v2.1.0 内置组网控制台，自动适配 Concord mesh.tailscale、Mihomo 原生节点与 sing-box endpoints', en: 'Built-in mesh console (v2.1.0) adapting Concord mesh.tailscale, Mihomo native nodes & sing-box endpoints' },
   { cat: 'vpn', name: 'WireGuard', zh: '高速内核级/用户态加密隧道出站支持', en: 'High-speed encrypted tunnel outbound support' },
   { cat: 'vpn', name: 'OpenWrt TProxy / Redirect', zh: '路由器端原生对接 firewall4 / nftables 独立表 inet vynbox，不与现有代理冲突', en: 'Router-native firewall4 / nftables isolated table (inet vynbox) with zero conflicts' },
   { cat: 'transport', name: 'REALITY & uTLS', zh: '无证书指纹伪装与浏览器 TLS 指纹模拟', en: 'Certificate-less TLS camouflage and browser fingerprint emulation' },
@@ -188,6 +198,24 @@ export const PROTOCOLS = [
 ]
 
 export const RELEASES = [
+  {
+    version: 'v2.1.0',
+    date: '2026-12-30',
+    titleZh: '内置五内核 Tailscale / Headscale 组网与本机回环 AI / MCP 控制台',
+    titleEn: 'Built-in 5-Core Tailscale / Headscale Mesh & Loopback AI / MCP Control Center',
+    notesZh: [
+      '<strong>五内核 Tailscale / Headscale 组网控制台</strong>：支持 Auth Key 脱敏管理、Headscale 自定义控制服务器、Exit Node、accept-routes 与 MagicDNS，一键同步至节点库；Concord 自动提升 <code>mesh.tailscale</code>，Mihomo / Smart 直读实时组网与对等节点状态，sing-box 输出原生 <code>endpoints</code> JSON，Xray-core 诚实提示并一键切换内核。',
+      '<strong>本机回环 AI / MCP 服务端（<code>127.0.0.1:19190/mcp</code>）</strong>：实现标准 Streamable HTTP JSON-RPC 2.0（<code>2025-03-26</code>），强制常时间 Bearer 鉴权与默认<strong>只读安全模式</strong>（支持 <code>dryRun</code> 预演），内置 10 项代理与组网工具、脱敏实时审计日志及 Cursor / Claude Desktop / Codex CLI 一键配置生成。',
+      '<strong>Windows 端五内核专项修复</strong>：修复含 <code>type: smart</code> YAML 导入被普通 Mihomo 误拦问题（完整保留原始 Smart 配置）；修复 Concord 工作目录缺离线地理库导致 <code>did not open port 7890</code> 超时并接入独立 REST <code>/version</code> 就绪探测；修复「四内核」标签为动态五内核并支持全部五核一键启动与日志查看。',
+      '<strong>全平台同步构建与校验</strong>：完整保留五大内核与 v2.0 四大主页风格，新增真实回环 HTTP MCP 安全测试、Tailscale 五内核适配测试与本机 Windows 五核实测。'
+    ],
+    notesEn: [
+      '<strong>5-Core Tailscale / Headscale Mesh Console</strong>: Masked Auth Keys, Headscale control URL validation, Exit Node, subnet routes, MagicDNS, automatic Concord <code>mesh.tailscale</code> promotion, live Mihomo overlay telemetry, sing-box endpoint generation, and honest Xray-core guidance.',
+      '<strong>Loopback-Only AI / MCP Server (<code>127.0.0.1:19190/mcp</code>)</strong>: Standard Streamable HTTP JSON-RPC 2.0 (<code>2025-03-26</code>) with constant-time Bearer auth, default Read-Only Safe Mode + <code>dryRun</code> preview, 10 tools, live audit log, and 1-click Cursor / Claude / Codex snippets.',
+      '<strong>Windows 5-Core Compatibility Fixes</strong>: Unblocked importing/editing unmodified <code>type: smart</code> YAML profiles, fixed Concord startup timeout by seeding offline geo databases + verifying Clash REST <code>/version</code> readiness, fixed dynamic 5-core count, and enabled all 5 cores from Connect.',
+      '<strong>Full Cross-Platform Build & Verification</strong>: Preserves all 5 cores and v2.0 fused UI styles with live 5-core Windows verification and loopback HTTP MCP tests.'
+    ]
+  },
   {
     version: 'v2.0.0',
     date: '2026-12-29',

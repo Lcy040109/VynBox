@@ -383,28 +383,30 @@ class AppController {
     // Stop any running external CLI core (sing-box / Xray-core) before starting
     // Mihomo so ports/TUN never contend between engines.
     final coreMgr = CoreManager.maybeInstance;
-    if (system.isDesktop &&
+    final useExternalDesktopCore =
+        system.isDesktop &&
         coreMgr != null &&
-        coreMgr.state.activeCore == CoreKind.concord) {
+        (coreMgr.state.activeCore == CoreKind.concord ||
+            !coreMgr.state.activeCore.isMihomoFamily ||
+            coreMgr.usesStandaloneSmart);
+    if (useExternalDesktopCore) {
       final currentProfile = _ref.read(currentProfileProvider);
       if (currentProfile == null) {
-        globalState.showNotifier('请先导入订阅或添加节点后再启动 Concord 代理。');
+        globalState.showNotifier(
+          '请先导入订阅或添加节点后再启动 ${coreMgr.state.activeCore.displayName} 代理。',
+        );
         return;
       }
       final patchConfig = _ref.read(patchClashConfigProvider);
       await clashCore.stopListener();
       final port = await _ref
           .read(coreManagerProvider.notifier)
-          .startDesktopConcord(mixedPort: patchConfig.mixedPort);
+          .startDesktopActiveExternalCore(mixedPort: patchConfig.mixedPort);
       if (port == null) return;
       globalState.startTime ??= DateTime.now();
       _ref.read(runTimeProvider.notifier).value = 0;
       await globalState.startUpdateTasks([updateRunTime]);
       _scheduleCheckIpRefresh();
-      return;
-    }
-    if (system.isDesktop && coreMgr != null && (!coreMgr.state.activeCore.isMihomoFamily || coreMgr.usesStandaloneSmart)) {
-      globalState.showNotifier('请在内核管理中切回 Mihomo 或 Concord 后再启动系统代理。');
       return;
     }
     if (coreMgr != null && coreMgr.externalRunner.isRunning) {
@@ -601,7 +603,34 @@ class AppController {
         message = result.message;
       }
     }
-    if (message.isNotEmpty) throw message;
+    if (message.isNotEmpty) {
+      if (system.isDesktop &&
+          SmartProfileValidator.isSmartGroupRejection(message)) {
+        final profilePath = await appPath.getProfilePath(currentProfile.id);
+        final file = File(profilePath);
+        if (await file.exists()) {
+          final rawYaml = await file.readAsString();
+          final smartCheck = await SmartProfileValidator.validateSmartYaml(
+            rawYaml,
+          );
+          if (smartCheck.valid) {
+            _loadedProfileId = currentProfile.id;
+            lastProfileModified = await _ref.read(
+              currentProfileProvider.select(
+                (state) => state?.profileLastModified,
+              ),
+            );
+            _setupGeneration = _coreGeneration;
+            final activeCore = _ref.read(coreManagerProvider).activeCore;
+            if (activeCore == CoreKind.mihomo) {
+              globalState.showNotifier(smartCheck.notice);
+            }
+            return true;
+          }
+        }
+      }
+      throw message;
+    }
     _appliedMode = realPatchConfig.mode;
     _applyGlobalSelection(result.global);
     _loadedProfileId = currentProfile.id;
@@ -684,7 +713,25 @@ class AppController {
     final message = await clashCore.updateConfig(
       updateParams.copyWith.tun(enable: realTunEnable),
     );
-    if (message.isNotEmpty) throw message;
+    if (message.isNotEmpty) {
+      if (system.isDesktop &&
+          SmartProfileValidator.isSmartGroupRejection(message)) {
+        final profile = _ref.read(currentProfileProvider);
+        if (profile != null) {
+          final file = File(await appPath.getProfilePath(profile.id));
+          if (await file.exists()) {
+            final smartCheck = await SmartProfileValidator.validateSmartYaml(
+              await file.readAsString(),
+            );
+            if (smartCheck.valid) {
+              _loadedProfileId = profile.id;
+              return;
+            }
+          }
+        }
+      }
+      throw message;
+    }
     final previousMode = _appliedMode;
     _appliedMode = updateParams.mode;
     if (previousMode != null &&

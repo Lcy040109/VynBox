@@ -1,3 +1,19 @@
+## VynBox 2.1.0
+
+- **新增内置 Tailscale / Headscale 组网控制台与本机回环 AI / MCP 服务端（完整保留五大代理内核与 v2.0 四大主页风格）**：
+  - **五内核 Tailscale / Headscale 组网控制台（设置 → Tailscale 组网）**：
+    - 支持官方 Tailscale 与自建 Headscale 控制服务器（`control_url` 强校验 `http://` / `https://`）、`Auth Key`（默认脱敏显示且不写入日志/MCP 输出）、`Hostname`、`Exit Node`、`accept-routes`、`MagicDNS (*.ts.net)`、`Ephemeral` 与自动连接配置，一键同步托管节点至 VynBox 节点库。
+    - 严格按五大内核真实能力动态适配：**Concord（默认）**在生成运行配置时自动将 `type: tailscale` 提升为顶层 `mesh.tailscale`；**Mihomo / Mihomo Smart** 使用原生 `type: tailscale` 节点并直连 `clashCore.getOverlayStatus` 读取实时组网 IP、路由、在线对等节点及交互式登录链接；**sing-box** 提供原生 `endpoints` + MagicDNS JSON 配置生成；**Xray-core** 明确提示暂不支持原生 Tailscale 并提供一键切换内核入口，绝不静默降级直连。桌面端同时支持在已安装官方 CLI 时探测本机 `tailscale status --json` 实时对等节点状态。
+  - **内置本机 AI / MCP 控制台（设置 → AI / MCP 控制台）**：
+    - 基于标准 Streamable HTTP JSON-RPC 2.0（`protocolVersion: 2025-03-26`，`POST /mcp` + `GET /health`），强制仅监听回环地址 `127.0.0.1`（默认端口 `19190`，可自定义），绝不暴露局域网。
+    - 强制 `Authorization: Bearer <token>` 常时间校验（32 字节加密随机令牌，支持隐藏/复制/一键轮换），默认开启 **只读安全模式（Read-Only Safe Mode）**：只读查询（运行状态、五核列表、策略组、实测延迟、连接与内存统计、日志、Tailscale 脱敏状态）始终可用；写入类工具（切换内核、切换节点、修改出站模式）在只读模式下拦截并支持 `dryRun: true` 预演，需用户手动解锁读写后方可执行。
+    - 内置 10 项 MCP 工具目录、实时调用审计日志（不含任何敏感令牌/密钥），并支持一键生成 **Cursor / HTTP**、**Claude Desktop** 与 **Codex CLI** 接入配置。
+  - **Windows 端五内核兼容性专项修复**：
+    - **修复含 `type: smart` 策略组 YAML 导入/编辑/更新失败（`proxy group[0]: unsupported type: smart`）**：新增 `SmartProfileValidator`，当普通 Mihomo 校验仅因 `unsupported type: smart` 拒绝时改由 Mihomo Smart / Concord 结构校验与真实内核预检接管，**100% 保留原始 `type: smart` 策略组、节点与规则**（绝不降级转换为 `select`/`url-test`，绝不删除规则），并给出明确内核兼容提示；同时修复选择 Smart 配置时普通 Mihomo `setupConfig` 误回退配置的问题。
+    - **修复 Windows 切换 Concord 内核超时失败（`Concord did not open port 7890 within 8s`）**：定位根因为 Concord 独立工作目录缺少离线 `GeoSite.dat` / `geoip.metadb` / `ASN.mmdb` 导致启动前阻塞下载超时；现已为 Concord 与 Mihomo Smart 统一预置离线地理库、接入 Concord 独立 Clash REST `/version` 就绪探测（与代理端口双检），并在异常退出或超时时保留退出码与真实脱敏日志，完整保留失败自动回滚。
+    - **完善 Windows 五内核管理中心与全核启动**：修复界面硬编码「已支持内核（四内核）」为动态内核数（5 个内核）；桌面端首页连接与内核切换全面打通全部五内核（Concord / Mihomo / Mihomo Smart / sing-box / Xray-core）端口与 Windows 系统代理同步，支持重启后持久保留所选内核、查看外部进程 PID/监听端口与真实运行日志。
+  - **诚实边界与验证**：本地 `flutter analyze` 0 告警、真实回环 HTTP MCP 安全测试 + 五内核 Tailscale 适配测试 + 界面渲染测试 + 本机真实 Windows 五核实测（`VynBoxCore.exe` / `mihomo-smart.exe` / `concord.exe` / `sing-box.exe` / `xray.exe` 全部通过预检、REST `/version` 就绪与回环代理转发）均已通过；各端真机外网代理及真实 Tailnet 组网实测仍待实机确认。
+
 ## VynBox 2.0.0
 
 - **重大大版本升级：全新视觉融合体系与四大主页风格自由切换（完整保留五大代理内核与原有功能）**：

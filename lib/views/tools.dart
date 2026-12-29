@@ -12,7 +12,9 @@ import 'package:bett_box/views/application_setting.dart';
 import 'package:bett_box/views/core_manager.dart';
 import 'package:bett_box/views/dashboard/widgets/dashboard_style_picker.dart';
 import 'package:bett_box/views/dashboard/widgets/traffic_beat_chart.dart';
+import 'package:bett_box/views/mcp_center.dart';
 import 'package:bett_box/views/network_diagnostics.dart';
+import 'package:bett_box/views/tailscale_view.dart';
 import 'package:bett_box/views/config/config.dart';
 import 'package:bett_box/views/config/experimental.dart';
 import 'package:bett_box/views/config/general.dart';
@@ -380,6 +382,18 @@ class _ToolViewState extends ConsumerState<ToolsView> {
           if (system.isWindows) _LoopbackItem(),
           if (system.isAndroid) _AccessItem(),
           _CoreManagementItem(),
+          _DiagnosticsItem(
+            icon: Icons.vpn_lock_rounded,
+            title: 'Tailscale 组网',
+            subtitle: '五内核适配、Headscale 控制面、MagicDNS 与实时对等节点状态',
+            builder: (_) => const TailscaleView(),
+          ),
+          _DiagnosticsItem(
+            icon: Icons.hub_rounded,
+            title: 'AI / MCP 控制台',
+            subtitle: '本机 127.0.0.1 MCP 服务、Bearer 认证、只读安全模式与审计日志',
+            builder: (_) => const McpCenterView(),
+          ),
           _DiagnosticsItem(
             icon: Icons.troubleshoot_rounded,
             title: '高级网络诊断',
@@ -828,7 +842,9 @@ class _VynBoxQuickHeaderCard extends ConsumerWidget {
               },
             ),
             const SizedBox(height: 10),
-            Row(
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 ActionChip(
                   avatar: Icon(
@@ -852,7 +868,6 @@ class _VynBoxQuickHeaderCard extends ConsumerWidget {
                     );
                   },
                 ),
-                const SizedBox(width: 8),
                 ActionChip(
                   avatar: const Icon(Icons.memory_outlined, size: 16),
                   label: Text(appLocalizations.coreManagement),
@@ -864,6 +879,36 @@ class _VynBoxQuickHeaderCard extends ConsumerWidget {
                         type: type,
                         title: appLocalizations.coreManagement,
                         body: const CoreManagerView(),
+                      ),
+                    );
+                  },
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.vpn_lock_rounded, size: 16),
+                  label: Text(isZh ? 'Tailscale 组网' : 'Tailscale'),
+                  onPressed: () {
+                    showExtend(
+                      context,
+                      props: const ExtendProps(forceFull: true),
+                      builder: (_, type) => AdaptiveSheetScaffold(
+                        type: type,
+                        title: isZh ? 'Tailscale 组网' : 'Tailscale Mesh',
+                        body: const TailscaleView(),
+                      ),
+                    );
+                  },
+                ),
+                ActionChip(
+                  avatar: const Icon(Icons.hub_rounded, size: 16),
+                  label: Text(isZh ? 'AI / MCP' : 'AI / MCP'),
+                  onPressed: () {
+                    showExtend(
+                      context,
+                      props: const ExtendProps(forceFull: true),
+                      builder: (_, type) => AdaptiveSheetScaffold(
+                        type: type,
+                        title: isZh ? 'AI / MCP 控制台' : 'AI / MCP Center',
+                        body: const McpCenterView(),
                       ),
                     );
                   },
