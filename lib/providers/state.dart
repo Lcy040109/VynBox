@@ -1106,35 +1106,53 @@ ColorScheme genColorScheme(
   Color? color,
   bool ignoreConfig = false,
 }) {
-  final vm2 = ref.watch(
+  final vm = ref.watch(
     themeSettingProvider.select(
-      (state) => (a: state.primaryColor, b: state.schemeVariant),
+      (state) => (
+        primaryColor: state.primaryColor,
+        schemeVariant: state.schemeVariant,
+        pureBlackDark: state.pureBlackDark,
+      ),
     ),
   );
-  if (color == null && (ignoreConfig == true || vm2.a == null)) {
-    if (globalState.corePalette case final palette?) {
-      return DynamicScheme(
-        sourceColorHct: palette.primary.keyColor,
-        variant: Variant.tonalSpot,
-        isDark: brightness == Brightness.dark,
-        primaryPalette: palette.primary,
-        secondaryPalette: palette.secondary,
-        tertiaryPalette: palette.tertiary,
-        neutralPalette: palette.neutral,
-        neutralVariantPalette: palette.neutralVariant,
-      ).toColorScheme().toNeutralSurfaces();
+  ColorScheme finalize(ColorScheme base) {
+    final neutral = base.toNeutralSurfaces();
+    if (brightness == Brightness.dark && vm.pureBlackDark) {
+      return neutral.toOledPureBlack();
     }
-    return ColorScheme.fromSeed(
-      seedColor: globalState.accentColor,
-      brightness: brightness,
-      dynamicSchemeVariant: vm2.b,
-    ).toNeutralSurfaces();
+    return neutral;
   }
-  return ColorScheme.fromSeed(
-    seedColor: color ?? Color(vm2.a!),
-    brightness: brightness,
-    dynamicSchemeVariant: vm2.b,
-  ).toNeutralSurfaces();
+
+  if (color == null && (ignoreConfig == true || vm.primaryColor == null)) {
+    if (globalState.corePalette case final palette?) {
+      return finalize(
+        DynamicScheme(
+          sourceColorHct: palette.primary.keyColor,
+          variant: Variant.tonalSpot,
+          isDark: brightness == Brightness.dark,
+          primaryPalette: palette.primary,
+          secondaryPalette: palette.secondary,
+          tertiaryPalette: palette.tertiary,
+          neutralPalette: palette.neutral,
+          neutralVariantPalette: palette.neutralVariant,
+        ).toColorScheme(),
+      );
+    }
+    return finalize(
+      ColorScheme.fromSeed(
+        seedColor: globalState.accentColor,
+        brightness: brightness,
+        dynamicSchemeVariant: vm.schemeVariant,
+      ),
+    );
+  }
+  return finalize(
+    ColorScheme.fromSeed(
+      seedColor: color ?? Color(vm.primaryColor!),
+      brightness: brightness,
+      dynamicSchemeVariant: vm.schemeVariant,
+    ),
+  );
 }
 
 @riverpod

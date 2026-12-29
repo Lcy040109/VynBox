@@ -6,6 +6,7 @@ import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/providers/core_manager.dart';
 import 'package:bett_box/state.dart';
 import 'package:bett_box/views/core_capability_matrix.dart';
+import 'package:bett_box/views/dashboard/widgets/traffic_beat_chart.dart';
 import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -266,6 +267,14 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
                       },
               ),
         onTap: system.isIOS ? null : () => _showCapabilityDetail(activeCap),
+      ),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+        child: VynBoxCoreCapabilityStrip(
+          activeCore: state.activeCore,
+          configMode: state.configMode,
+          compact: false,
+        ),
       ),
       if (state.platformRestrictionNote.isNotEmpty)
         ListItem(

@@ -238,6 +238,9 @@ abstract class AppSettingProps with _$AppSettingProps {
     List<SidebarFlyoutEntry> sidebarFlyoutEntries,
     String? dashboardTitle,
     @Default(false) bool dashboardWatermark,
+    @JsonKey(unknownEnumValue: DashboardStyle.landmark)
+    @Default(DashboardStyle.landmark)
+    DashboardStyle dashboardStyle,
     @JsonKey(unknownEnumValue: DashboardPanel.zashboard)
     @Default(DashboardPanel.zashboard)
     DashboardPanel dashboardPanel,
@@ -491,6 +494,7 @@ abstract class ThemeProps with _$ThemeProps {
     int? primaryColor,
     @Default(defaultPrimaryColors) List<int> primaryColors,
     @Default(ThemeMode.system) ThemeMode themeMode,
+    @Default(false) bool pureBlackDark,
     @Default(DynamicSchemeVariant.content) DynamicSchemeVariant schemeVariant,
     @Default(TextScale()) TextScale textScale,
     @Default(false) bool useHarmonyFont,

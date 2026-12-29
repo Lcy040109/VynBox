@@ -149,6 +149,25 @@ extension ColorSchemeExtension on ColorScheme {
       outlineVariant: _capChroma(outlineVariant, 4),
     );
   }
+
+  /// True OLED pure-black surface ladder for dark mode (#000000 backdrop +
+  /// stepped neutral carbon containers so cards stay legible without borders).
+  ColorScheme toOledPureBlack() {
+    if (brightness != Brightness.dark) return this;
+    return copyWith(
+      surface: const Color(0xFF000000),
+      surfaceDim: const Color(0xFF000000),
+      surfaceBright: const Color(0xFF262626),
+      surfaceContainerLowest: const Color(0xFF000000),
+      surfaceContainerLow: const Color(0xFF121214),
+      surfaceContainer: const Color(0xFF1A1A1C),
+      surfaceContainerHigh: const Color(0xFF222225),
+      surfaceContainerHighest: const Color(0xFF2E2E32),
+      outline: const Color(0xFF48484A),
+      outlineVariant: const Color(0xFF2A2A2D),
+      inverseSurface: const Color(0xFF242426),
+    );
+  }
 }
 
 extension DynamicSchemeExtension on DynamicScheme {

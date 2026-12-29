@@ -86,6 +86,13 @@ _AppSettingProps _$AppSettingPropsFromJson(
       : sidebarFlyoutEntriesSafeFromJson(json['sidebarFlyoutEntries'] as List?),
   dashboardTitle: json['dashboardTitle'] as String?,
   dashboardWatermark: json['dashboardWatermark'] as bool? ?? false,
+  dashboardStyle:
+      $enumDecodeNullable(
+        _$DashboardStyleEnumMap,
+        json['dashboardStyle'],
+        unknownValue: DashboardStyle.landmark,
+      ) ??
+      DashboardStyle.landmark,
   dashboardPanel:
       $enumDecodeNullable(
         _$DashboardPanelEnumMap,
@@ -191,6 +198,7 @@ Map<String, dynamic> _$AppSettingPropsToJson(_AppSettingProps instance) =>
           .toList(),
       'dashboardTitle': instance.dashboardTitle,
       'dashboardWatermark': instance.dashboardWatermark,
+      'dashboardStyle': _$DashboardStyleEnumMap[instance.dashboardStyle]!,
       'dashboardPanel': _$DashboardPanelEnumMap[instance.dashboardPanel]!,
       'dashboardPanelHttps': instance.dashboardPanelHttps,
       'toolboxTiles': instance.toolboxTiles,
@@ -219,6 +227,13 @@ const _$SidebarFlyoutDelayEnumMap = {
   SidebarFlyoutDelay.fast: 'fast',
   SidebarFlyoutDelay.standard: 'standard',
   SidebarFlyoutDelay.slow: 'slow',
+};
+
+const _$DashboardStyleEnumMap = {
+  DashboardStyle.landmark: 'landmark',
+  DashboardStyle.classic: 'classic',
+  DashboardStyle.spotlight: 'spotlight',
+  DashboardStyle.minimal: 'minimal',
 };
 
 const _$DashboardPanelEnumMap = {
@@ -770,6 +785,7 @@ _ThemeProps _$ThemePropsFromJson(Map<String, dynamic> json) => _ThemeProps(
   themeMode:
       $enumDecodeNullable(_$ThemeModeEnumMap, json['themeMode']) ??
       ThemeMode.system,
+  pureBlackDark: json['pureBlackDark'] as bool? ?? false,
   schemeVariant:
       $enumDecodeNullable(
         _$DynamicSchemeVariantEnumMap,
@@ -799,6 +815,7 @@ Map<String, dynamic> _$ThemePropsToJson(_ThemeProps instance) =>
       'primaryColor': instance.primaryColor,
       'primaryColors': instance.primaryColors,
       'themeMode': _$ThemeModeEnumMap[instance.themeMode]!,
+      'pureBlackDark': instance.pureBlackDark,
       'schemeVariant': _$DynamicSchemeVariantEnumMap[instance.schemeVariant]!,
       'textScale': instance.textScale,
       'useHarmonyFont': instance.useHarmonyFont,

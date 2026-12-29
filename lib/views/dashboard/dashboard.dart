@@ -7,6 +7,7 @@ import 'package:bett_box/models/models.dart';
 import 'package:bett_box/pages/toolbox/common.dart';
 import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/state.dart';
+import 'package:bett_box/views/core_manager.dart';
 import 'package:bett_box/widgets/widgets.dart';
 import 'package:defer_pointer/defer_pointer.dart';
 import 'package:flutter/foundation.dart';
@@ -142,28 +143,40 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     bool isDark,
     bool watermark,
     bool isPlain,
+    DashboardStyle dashboardStyle,
   ) {
+    final isClassic = dashboardStyle == DashboardStyle.classic;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     return [
+      if (isClassic)
+        _buildIsEdit((isEdit) {
+          if (!isEdit) return const SizedBox.shrink();
+          return Consumer(
+            builder: (_, ref, child) {
+              final addable = _addableWidgets(
+                ref.watch(dashboardStateProvider).dashboardWidgets,
+              );
+              if (addable.isEmpty || child == null) {
+                return const SizedBox.shrink();
+              }
+              return child;
+            },
+            child: IconButton(
+              onPressed: _showAddWidgetsModal,
+              icon: const AppIcon(Icons.add_circle),
+            ),
+          );
+        }),
       _buildIsEdit((isEdit) {
-        if (!isEdit) return const SizedBox.shrink();
-        return Consumer(
-          builder: (_, ref, child) {
-            final addable = _addableWidgets(
-              ref.watch(dashboardStateProvider).dashboardWidgets,
-            );
-            if (addable.isEmpty || child == null) {
-              return const SizedBox.shrink();
-            }
-            return child;
-          },
-          child: IconButton(
-            onPressed: _showAddWidgetsModal,
-            icon: const AppIcon(Icons.add_circle),
-          ),
+        if (isEdit && isClassic) return const SizedBox.shrink();
+        return IconButton(
+          onPressed: () => showDashboardStylePickerSheet(context),
+          tooltip: isZh ? '主页风格' : 'Home Style',
+          icon: const AppIcon(Icons.dashboard_customize_outlined),
         );
       }),
       _buildIsEdit((isEdit) {
-        if (isEdit) {
+        if (isEdit && isClassic) {
           return IconButton(
             onPressed: _handleUpdateIsEdit,
             tooltip: appLocalizations.save,
@@ -196,10 +209,18 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
           popup: CommonPopupMenu(
             items: [
               PopupMenuItemData(
-                icon: Icons.edit,
-                label: appLocalizations.edit,
-                onPressed: _handleUpdateIsEdit,
+                icon: Icons.dashboard_customize_outlined,
+                label: isZh
+                    ? '主页风格 · ${dashboardStyle.label(isZh: true)}'
+                    : 'Style · ${dashboardStyle.label(isZh: false)}',
+                onPressed: () => showDashboardStylePickerSheet(context),
               ),
+              if (isClassic)
+                PopupMenuItemData(
+                  icon: Icons.edit,
+                  label: appLocalizations.edit,
+                  onPressed: _handleUpdateIsEdit,
+                ),
               PopupMenuItemData(
                 icon: isDark ? Icons.dark_mode : Icons.light_mode,
                 label: isDark ? appLocalizations.dark : appLocalizations.light,
@@ -324,11 +345,20 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
       dashboardStateProvider.select((state) => state.dashboardWidgets),
     );
     final isMobileView = ref.watch(isMobileViewProvider);
-    final (customTitle, showStartSwitch) = ref.watch(
+    final (customTitle, showStartSwitch, dashboardStyle) = ref.watch(
       appSettingProvider.select(
-        (state) => (state.dashboardTitle, state.showStartSwitch),
+        (state) => (
+          state.dashboardTitle,
+          state.showStartSwitch,
+          state.dashboardStyle,
+        ),
       ),
     );
+    if (dashboardStyle != DashboardStyle.classic && _isEditNotifier.value) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _isEditNotifier.value = false;
+      });
+    }
     final isDark = ref.watch(
       currentBrightnessProvider.select((state) => state == Brightness.dark),
     );
@@ -365,8 +395,21 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
         isDark: isDark,
         watermark: watermark,
         isPlain: isPlain,
+        dashboardStyle: dashboardStyle,
         spacing: spacing,
         children: children,
+      ),
+    );
+  }
+
+  void _openCoreManager() {
+    showExtend(
+      context,
+      props: const ExtendProps(forceFull: true),
+      builder: (_, type) => AdaptiveSheetScaffold(
+        type: type,
+        title: appLocalizations.coreManagement,
+        body: const CoreManagerView(),
       ),
     );
   }
@@ -379,6 +422,7 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
     required bool isDark,
     required bool watermark,
     required bool isPlain,
+    required DashboardStyle dashboardStyle,
     required double spacing,
     required List<DashboardTile> children,
   }) {
@@ -403,116 +447,173 @@ class _DashboardViewState extends ConsumerState<DashboardView> {
         ),
       ),
       actions: [
-        ..._buildActions(showStartSwitch, isDark, watermark, isPlain),
+        ..._buildActions(
+          showStartSwitch,
+          isDark,
+          watermark,
+          isPlain,
+          dashboardStyle,
+        ),
         if (inset > 4) SizedBox(width: isPlain ? inset - 4 : inset),
       ],
       body: ScrollEdgeRise(
-        builder: (_, rise) => Align(
-          alignment: Alignment.topCenter,
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final contentWidth = math.min(
-                constraints.maxWidth,
-                dashboardMaxGridWidth,
+        builder: (_, rise) {
+          final bottomReserve = isMobileView
+              ? getFloatingBottomBarReserveHeight(context)
+              : 0.0;
+          Widget bodyForStyle;
+          switch (dashboardStyle) {
+            case DashboardStyle.landmark:
+              bodyForStyle = LandmarkDashboardView(
+                key: const ValueKey('dashboard-landmark'),
+                topRise: rise,
+                bottomReserve: bottomReserve,
               );
-              final int columns = isMobileView
-                  ? 8
-                  : DashboardGridBand.of(contentWidth).columns;
-              final bottomReserve = isMobileView
-                  ? getFloatingBottomBarReserveHeight(context)
-                  : 0.0;
-              final verticalPadding = 32.0 + bottomReserve;
-              final unitHeight = dashboardUnitHeight(
-                contentWidth,
-                availableHeight: constraints.hasBoundedHeight
-                    ? constraints.maxHeight - rise
-                    : null,
-                spacing: spacing,
-                verticalPadding: verticalPadding,
+            case DashboardStyle.spotlight:
+              bodyForStyle = SpotlightDashboardView(
+                key: const ValueKey('dashboard-spotlight'),
+                topRise: rise,
+                bottomReserve: bottomReserve,
               );
+            case DashboardStyle.minimal:
+              bodyForStyle = MinimalDashboardView(
+                key: const ValueKey('dashboard-minimal'),
+                topRise: rise,
+                bottomReserve: bottomReserve,
+              );
+            case DashboardStyle.classic:
+              bodyForStyle = Align(
+                key: const ValueKey('dashboard-classic'),
+                alignment: Alignment.topCenter,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final contentWidth = math.min(
+                      constraints.maxWidth,
+                      dashboardMaxGridWidth,
+                    );
+                    final int columns = isMobileView
+                        ? 8
+                        : DashboardGridBand.of(contentWidth).columns;
+                    final verticalPadding = 32.0 + bottomReserve;
+                    final unitHeight = dashboardUnitHeight(
+                      contentWidth,
+                      availableHeight: constraints.hasBoundedHeight
+                          ? constraints.maxHeight - rise
+                          : null,
+                      spacing: spacing,
+                      verticalPadding: verticalPadding,
+                    );
 
-              final dashboardContent = ConstrainedBox(
-                constraints: const BoxConstraints(
-                  maxWidth: dashboardMaxGridWidth,
-                ),
-                child: SingleChildScrollView(
-                  padding: EdgeInsets.fromLTRB(
-                    16,
-                    16 + rise,
-                    16,
-                    16 + bottomReserve,
-                  ),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _buildIsEdit(
-                        (isEdit) => isEdit
-                            ? SystemBackBlock(
-                                child: CommonPopScope(
-                                  onPop: () {
-                                    _handleUpdateIsEdit();
-                                    return false;
-                                  },
-                                  child: const SizedBox.shrink(),
-                                ),
-                              )
-                            : const SizedBox.shrink(),
+                    final dashboardContent = ConstrainedBox(
+                      constraints: const BoxConstraints(
+                        maxWidth: dashboardMaxGridWidth,
                       ),
-                      _buildIsEdit(
-                        (isEdit) => AnimatedSize(
-                          duration: const Duration(milliseconds: 240),
-                          curve: Curves.easeOutCubic,
-                          alignment: Alignment.topCenter,
-                          child: isEdit
-                              ? const Padding(
-                                  padding: EdgeInsets.only(bottom: 12),
-                                  child: EditableGridTip(),
-                                )
-                              : const SizedBox(width: double.infinity),
+                      child: SingleChildScrollView(
+                        padding: EdgeInsets.fromLTRB(
+                          16,
+                          12 + rise,
+                          16,
+                          16 + bottomReserve,
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Consumer(
+                              builder: (_, ref, _) {
+                                final coreState = ref.watch(
+                                  coreManagerProvider,
+                                );
+                                return Padding(
+                                  padding: const EdgeInsets.only(bottom: 12),
+                                  child: VynBoxCoreCapabilityStrip(
+                                    activeCore: coreState.activeCore,
+                                    configMode: coreState.configMode,
+                                    compact: true,
+                                    onTap: _openCoreManager,
+                                  ),
+                                );
+                              },
+                            ),
+                            _buildIsEdit(
+                              (isEdit) => isEdit
+                                  ? SystemBackBlock(
+                                      child: CommonPopScope(
+                                        onPop: () {
+                                          _handleUpdateIsEdit();
+                                          return false;
+                                        },
+                                        child: const SizedBox.shrink(),
+                                      ),
+                                    )
+                                  : const SizedBox.shrink(),
+                            ),
+                            _buildIsEdit(
+                              (isEdit) => AnimatedSize(
+                                duration: const Duration(milliseconds: 240),
+                                curve: Curves.easeOutCubic,
+                                alignment: Alignment.topCenter,
+                                child: isEdit
+                                    ? const Padding(
+                                        padding: EdgeInsets.only(bottom: 12),
+                                        child: EditableGridTip(),
+                                      )
+                                    : const SizedBox(width: double.infinity),
+                              ),
+                            ),
+                            _buildIsEdit(
+                              (isEdit) => EditableGrid<DashboardTile>(
+                                key: const ValueKey('dashboard-grid'),
+                                items: children,
+                                editing: isEdit,
+                                crossAxisCount: columns,
+                                crossAxisSpacing: spacing,
+                                mainAxisSpacing: spacing,
+                                keyOf: (tile) => tile.widget.family,
+                                crossAxisCellCountOf: (tile) =>
+                                    tile.size.cross * 4,
+                                itemBuilder: (_, tile) =>
+                                    buildDashboardTile(tile),
+                                canResize: (tile) => tile.widget.resizable,
+                                onResize: _resizeWidget,
+                                canDelete: (tile) =>
+                                    tile.widget.widget.isDeletable ||
+                                    (showStartSwitch &&
+                                        tile.widget.family ==
+                                            DashboardWidget.startButton),
+                                onDelete: _deleteWidget,
+                                onMove: _moveWidget,
+                                overlayWrapper: (child) =>
+                                    DashboardWidgetMetrics(
+                                      unitHeight: unitHeight,
+                                      spacing: spacing,
+                                      columns: columns,
+                                      child: child,
+                                    ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                      _buildIsEdit(
-                        (isEdit) => EditableGrid<DashboardTile>(
-                          key: const ValueKey('dashboard-grid'),
-                          items: children,
-                          editing: isEdit,
-                          crossAxisCount: columns,
-                          crossAxisSpacing: spacing,
-                          mainAxisSpacing: spacing,
-                          keyOf: (tile) => tile.widget.family,
-                          crossAxisCellCountOf: (tile) => tile.size.cross * 4,
-                          itemBuilder: (_, tile) => buildDashboardTile(tile),
-                          canResize: (tile) => tile.widget.resizable,
-                          onResize: _resizeWidget,
-                          canDelete: (tile) =>
-                              tile.widget.widget.isDeletable ||
-                              (showStartSwitch &&
-                                  tile.widget.family ==
-                                      DashboardWidget.startButton),
-                          onDelete: _deleteWidget,
-                          onMove: _moveWidget,
-                          overlayWrapper: (child) => DashboardWidgetMetrics(
-                            unitHeight: unitHeight,
-                            spacing: spacing,
-                            columns: columns,
-                            child: child,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+                    );
+
+                    return DashboardWidgetMetrics(
+                      unitHeight: unitHeight,
+                      spacing: spacing,
+                      columns: columns,
+                      child: dashboardContent,
+                    );
+                  },
                 ),
               );
+          }
 
-              return DashboardWidgetMetrics(
-                unitHeight: unitHeight,
-                spacing: spacing,
-                columns: columns,
-                child: dashboardContent,
-              );
-            },
-          ),
-        ),
+          return AnimatedSwitcher(
+            duration: const Duration(milliseconds: 260),
+            switchInCurve: Curves.easeOutCubic,
+            switchOutCurve: Curves.easeInCubic,
+            child: bodyForStyle,
+          );
+        },
       ),
     );
   }

@@ -6,6 +6,7 @@ import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/providers/config.dart';
 import 'package:bett_box/state.dart';
+import 'package:bett_box/views/dashboard/widgets/dashboard_style_picker.dart';
 import 'package:bett_box/views/vynbox_theme_presets_section.dart';
 import 'package:bett_box/views/wallpaper.dart';
 import 'package:bett_box/widgets/widgets.dart';
@@ -54,7 +55,17 @@ class ThemeView extends ConsumerWidget {
       const _TextScaleFactorItem(),
     ];
 
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final items = <Widget>[
+      ...generateSection(
+        title: isZh ? '主页风格' : 'Home Style',
+        items: const [
+          Padding(
+            padding: EdgeInsets.all(16),
+            child: DashboardStylePreviewGrid(),
+          ),
+        ],
+      ),
       ...generateSection(
         title: appLocalizations.themeMode,
         items: [const _ThemeModeItem()],
@@ -71,48 +82,66 @@ class ThemeView extends ConsumerWidget {
   }
 }
 
+enum _AppearanceOption { system, light, dark, oledBlack }
+
 class _ThemeModeItem extends ConsumerWidget {
   const _ThemeModeItem();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final themeMode = ref.watch(
-      themeSettingProvider.select((state) => state.themeMode),
+    final (themeMode, pureBlackDark) = ref.watch(
+      themeSettingProvider.select((state) => (state.themeMode, state.pureBlackDark)),
     );
-    final themeModeItems = <ThemeModeItem>[
-      ThemeModeItem(
-        iconData: Icons.auto_mode,
-        label: appLocalizations.auto,
-        themeMode: ThemeMode.system,
-      ),
-      ThemeModeItem(
-        iconData: Icons.light_mode,
-        label: appLocalizations.light,
-        themeMode: ThemeMode.light,
-      ),
-      ThemeModeItem(
-        iconData: Icons.dark_mode,
-        label: appLocalizations.dark,
-        themeMode: ThemeMode.dark,
-      ),
-    ];
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    final selected = switch (themeMode) {
+      ThemeMode.system => _AppearanceOption.system,
+      ThemeMode.light => _AppearanceOption.light,
+      ThemeMode.dark =>
+        pureBlackDark ? _AppearanceOption.oledBlack : _AppearanceOption.dark,
+    };
+
     return Padding(
       padding: const EdgeInsets.all(16),
-      child: SegmentButtonGroup<ThemeMode>(
-        maxWidth: 480,
+      child: SegmentButtonGroup<_AppearanceOption>(
+        maxWidth: 520,
         options: [
-          for (final item in themeModeItems)
-            SegmentOption(
-              value: item.themeMode,
-              icon: AppIcon(item.iconData),
-              label: item.label,
-            ),
+          SegmentOption(
+            value: _AppearanceOption.system,
+            icon: const AppIcon(Icons.auto_mode),
+            label: appLocalizations.auto,
+          ),
+          SegmentOption(
+            value: _AppearanceOption.light,
+            icon: const AppIcon(Icons.light_mode),
+            label: appLocalizations.light,
+          ),
+          SegmentOption(
+            value: _AppearanceOption.dark,
+            icon: const AppIcon(Icons.dark_mode),
+            label: appLocalizations.dark,
+          ),
+          SegmentOption(
+            value: _AppearanceOption.oledBlack,
+            icon: const AppIcon(Icons.contrast_rounded),
+            label: isZh ? 'OLED 纯黑' : 'OLED Black',
+          ),
         ],
-        selected: themeMode,
-        onSelected: (mode) {
+        selected: selected,
+        onSelected: (option) {
+          final (nextMode, nextPureBlack) = switch (option) {
+            _AppearanceOption.system => (ThemeMode.system, false),
+            _AppearanceOption.light => (ThemeMode.light, false),
+            _AppearanceOption.dark => (ThemeMode.dark, false),
+            _AppearanceOption.oledBlack => (ThemeMode.dark, true),
+          };
           ref
               .read(themeSettingProvider.notifier)
-              .updateState((state) => state.copyWith(themeMode: mode));
+              .updateState(
+                (state) => state.copyWith(
+                  themeMode: nextMode,
+                  pureBlackDark: nextPureBlack,
+                ),
+              );
         },
       ),
     );
@@ -300,55 +329,101 @@ class _PrimaryColorItemState extends ConsumerState<_PrimaryColorItem> {
             type: CommonCardType.filled,
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: LayoutBuilder(
-                builder: (_, constraints) {
-                  final columns = _calcColumns(constraints.maxWidth);
-                  final itemWidth =
-                      (constraints.maxWidth - (columns - 1) * 16) / columns;
-                  return Wrap(
-                    spacing: 16,
-                    runSpacing: 16,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    Localizations.localeOf(context).languageCode == 'zh'
+                        ? '精选强调色'
+                        : 'Curated Accents',
+                    style: context.textTheme.labelMedium?.copyWith(
+                      color: context.colorScheme.onSurfaceVariant,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
                     children: [
-                      for (final color in primaryColors)
-                        SizedBox(
-                          width: itemWidth,
-                          height: itemWidth,
-                          child: EffectGestureDetector(
-                            onLongPress: color != null
-                                ? () {
-                                    _handleDel(color);
+                      for (final swatch in VynBoxAccentSwatch.curated)
+                        _CuratedAccentPill(
+                          swatch: swatch,
+                          selected: primaryColor == swatch.colorValue,
+                          onTap: () {
+                            ref
+                                .read(themeSettingProvider.notifier)
+                                .updateState((state) {
+                                  final colors = List<int>.from(
+                                    state.primaryColors,
+                                  );
+                                  if (!colors.contains(swatch.colorValue)) {
+                                    colors.add(swatch.colorValue);
                                   }
-                                : null,
-                            child: ColorSchemeBox(
-                              isSelected: color == primaryColor,
-                              primaryColor: color != null ? Color(color) : null,
-                              onPressed: () {
-                                ref
-                                    .read(themeSettingProvider.notifier)
-                                    .updateState(
-                                      (state) =>
-                                          state.copyWith(primaryColor: color),
-                                    );
-                              },
+                                  return state.copyWith(
+                                    primaryColor: swatch.colorValue,
+                                    primaryColors: colors,
+                                  );
+                                });
+                          },
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  LayoutBuilder(
+                    builder: (_, constraints) {
+                      final columns = _calcColumns(constraints.maxWidth);
+                      final itemWidth =
+                          (constraints.maxWidth - (columns - 1) * 16) / columns;
+                      return Wrap(
+                        spacing: 16,
+                        runSpacing: 16,
+                        children: [
+                          for (final color in primaryColors)
+                            SizedBox(
+                              width: itemWidth,
+                              height: itemWidth,
+                              child: EffectGestureDetector(
+                                onLongPress: color != null
+                                    ? () {
+                                        _handleDel(color);
+                                      }
+                                    : null,
+                                child: ColorSchemeBox(
+                                  isSelected: color == primaryColor,
+                                  primaryColor: color != null
+                                      ? Color(color)
+                                      : null,
+                                  onPressed: () {
+                                    ref
+                                        .read(themeSettingProvider.notifier)
+                                        .updateState(
+                                          (state) => state.copyWith(
+                                            primaryColor: color,
+                                          ),
+                                        );
+                                  },
+                                ),
+                              ),
+                            ),
+                          Container(
+                            width: itemWidth,
+                            height: itemWidth,
+                            padding: const EdgeInsets.all(4),
+                            child: IconButton.filledTonal(
+                              onPressed: _handleAdd,
+                              iconSize: 32,
+                              icon: AppIcon(
+                                color: context.colorScheme.primary,
+                                Icons.add,
+                              ),
                             ),
                           ),
-                        ),
-                      Container(
-                        width: itemWidth,
-                        height: itemWidth,
-                        padding: const EdgeInsets.all(4),
-                        child: IconButton.filledTonal(
-                          onPressed: _handleAdd,
-                          iconSize: 32,
-                          icon: AppIcon(
-                            color: context.colorScheme.primary,
-                            Icons.add,
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                },
+                        ],
+                      );
+                    },
+                  ),
+                ],
               ),
             ),
           ),
@@ -730,6 +805,73 @@ class _PaletteDialogState extends State<_PaletteDialog> {
             },
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+class _CuratedAccentPill extends StatelessWidget {
+  final VynBoxAccentSwatch swatch;
+  final bool selected;
+  final VoidCallback onTap;
+
+  const _CuratedAccentPill({
+    required this.swatch,
+    required this.selected,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final color = Color(swatch.colorValue);
+    final scheme = Theme.of(context).colorScheme;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected
+              ? color.withValues(alpha: 0.18)
+              : scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(
+            color: selected ? color : Colors.transparent,
+            width: 1.5,
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 14,
+              height: 14,
+              decoration: BoxDecoration(
+                color: color,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.55),
+                  width: 1,
+                ),
+              ),
+              child: selected
+                  ? const Icon(Icons.check, size: 10, color: Colors.white)
+                  : null,
+            ),
+            const SizedBox(width: 6),
+            Text(
+              isZh ? swatch.nameZh : swatch.nameEn,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: selected ? color : scheme.onSurface,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

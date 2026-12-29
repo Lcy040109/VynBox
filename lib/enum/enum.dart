@@ -892,3 +892,29 @@ enum WallpaperPage {
 enum WallpaperSidebar { card, fade, none }
 
 enum ActionStyle { plain, circle, group, capsule }
+
+/// Switchable home dashboard styles fused into VynBox's unified visual system.
+enum DashboardStyle {
+  landmark,
+  classic,
+  spotlight,
+  minimal;
+
+  String label({required bool isZh}) => switch (this) {
+    DashboardStyle.landmark => isZh ? '地标全景' : 'Landmark',
+    DashboardStyle.classic => isZh ? '经典卡片' : 'Classic Cards',
+    DashboardStyle.spotlight => isZh ? '沉浸聚光' : 'Spotlight',
+    DashboardStyle.minimal => isZh ? '极简列表' : 'Minimal List',
+  };
+
+  String subtitle({required bool isZh}) => switch (this) {
+    DashboardStyle.landmark =>
+      isZh ? '随出口地区动态呈现城市天际线与全景遥测' : 'Dynamic city skyline with panoramic telemetry',
+    DashboardStyle.classic =>
+      isZh ? '可自由拖拽、缩放与自定义增删的模块化卡片网格' : 'Customizable modular card grid layout',
+    DashboardStyle.spotlight =>
+      isZh ? '居中聚光拟态开关与沉浸式网络状态舞台' : 'Centered spotlight power hero with telemetry deck',
+    DashboardStyle.minimal =>
+      isZh ? '瑞士排版风格无卡片极简列表与全宽实时波形' : 'Cardless typographic list with full-bleed waveform',
+  };
+}

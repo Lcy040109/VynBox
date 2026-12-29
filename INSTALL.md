@@ -6,9 +6,9 @@ Apple 版本请先阅读 [Mac 安装和 iPhone、iPad 重签说明](docs/APPLE.m
 
 ## Android 和 Windows
 
-- Android ARM64 手机只安装 `VynBox-Android-v1.3.1-arm64-v8a.apk`。覆盖升级需保留原应用并使用同签名发行包。请先备份。已默认启用随 APK 内置的进程内 Concord（16 KB 对齐 `libconcord.so`，无需 Root 或手动导入），并可在内核管理中心随时切换至 Mihomo / Smart / sing-box（限 4 KB 内存页设备）/ Xray-core。
-- Windows x64 安装 `VynBox-Windows-v1.3.1-x64.exe`。安装包与便携版均已直接内置全部五核且**默认启用 Concord**（`cores/concord.exe`，同时内置 `VynBoxCore.exe`、`mihomo-smart.exe`、`sing-box.exe`、`xray.exe`），无需另行下载内核。本版未签署 Windows 代码签名。便携用户解压对应 Portable ZIP 至新目录，保留原有数据备份。
-- `VynBox-Windows-v1.3.1-x64-Optional-Cores.zip` 仅作为独立备用内核归档提供（已校验 SHA-256），普通安装用户无需手动解压。
+- Android ARM64 手机只安装 `VynBox-Android-v2.0.0-arm64-v8a.apk`。覆盖升级需保留原应用并使用同签名发行包。请先备份。v2.0.0 全新升级四套主页风格（地标全景/经典卡片/沉浸聚光/极简列表）与真 OLED 纯黑主题，已默认启用随 APK 内置的进程内 Concord（16 KB 对齐 `libconcord.so`，无需 Root 或手动导入），并可在内核管理中心随时切换至 Mihomo / Smart / sing-box（限 4 KB 内存页设备）/ Xray-core。
+- Windows x64 安装 `VynBox-Windows-v2.0.0-x64.exe`。安装包与便携版均已直接内置全部五核且**默认启用 Concord**（`cores/concord.exe`，同时内置 `VynBoxCore.exe`、`mihomo-smart.exe`、`sing-box.exe`、`xray.exe`），搭载 v2.0.0 全新四套主页风格与 OLED 纯黑主题，无需另行下载内核。本版未签署 Windows 代码签名。便携用户解压对应 Portable ZIP 至新目录，保留原有数据备份。
+- `VynBox-Windows-v2.0.0-x64-Optional-Cores.zip` 仅作为独立备用内核归档提供（已校验 SHA-256），普通安装用户无需手动解压。
 
 ### 1.1.3 升级注意事项
 
@@ -20,10 +20,10 @@ Apple 版本请先阅读 [Mac 安装和 iPhone、iPad 重签说明](docs/APPLE.m
 
 | 目标 | 架构检查 | 推荐安装包 |
 | --- | --- | --- |
-| 24.10 系列，opkg | `opkg print-architecture` | 单个 `VynBox-OpenWrt-24.10-v1.3.1-<架构>.ipk` |
-| 25.12 系列，apk | `apk --print-arch` | 单个 `VynBox-OpenWrt-25.12-v1.3.1-<架构>.apk` |
+| 24.10 系列，opkg | `opkg print-architecture` | 单个 `VynBox-OpenWrt-24.10-v2.0.0-<架构>.ipk` |
+| 25.12 系列，apk | `apk --print-arch` | 单个 `VynBox-OpenWrt-25.12-v2.0.0-<架构>.apk` |
 
-v1.3.1 单一安装包内置 `mihomo` 稳定版开箱即用，进入 **服务 → VynBox → 系统（五内核管理）** 或 **概览页内核栏** 可直接**一键自动下载并切换** `Mihomo (稳定/Alpha)`、`Mihomo Smart`、`sing-box (稳定/Alpha)`、`Xray-core`、`Concord (Rust)`，并支持随时删除不用的可选内核释放路由器闪存空间（亦保留独立包 `vynbox-core-concord` 供离线安装）。默认端口（`17890/17891/17982/18080/11080/11053/19090`）与防火墙标记均与 ClashOO / OpenClash 隔离。
+v2.0.0 单一安装包内置 `mihomo` 稳定版开箱即用，进入 **服务 → VynBox → 系统（五内核管理）** 或 **概览页内核栏** 可直接**一键自动下载并切换** `Mihomo (稳定/Alpha)`、`Mihomo Smart`、`sing-box (稳定/Alpha)`、`Xray-core`、`Concord (Rust)`，并支持随时删除不用的可选内核释放路由器闪存空间（亦保留独立包 `vynbox-core-concord` 供离线安装）。默认端口（`17890/17891/17982/18080/11080/11053/19090`）与防火墙标记均与 ClashOO / OpenClash 隔离。
 
 ### 升级前
 
