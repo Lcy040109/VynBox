@@ -24,6 +24,7 @@
 
 VynBox 将内核选择、节点管理和规则配置放在同一个客户端里。用户可以按设备和协议选择适合的内核。
 
+- **四套现代主页风格与真 OLED 纯黑视觉体系（v2.0.0 全新升级）**：内置 **城市地标全景（24 国/地区矢量天际线）**、**经典卡片（可拖拽编辑布局）**、**沉浸聚光** 与 **极简列表** 四种主页风格随时一键切换；支持 **浅色 / 深色 / 真 OLED 纯黑（`#000000`）** 主题、8 套精选个性化强调色、双曲线实时流量波形与动态五内核能力条，完整兼容旧版配置与订阅数据。
 - **一软五核，默认 Concord 驱动**：`v1.3.0` 起在 Android、Windows、macOS（及安装 `vynbox-core-concord` 后的 OpenWrt）默认首选 **Concord**（Rust）作为开箱内核；并可一键自由切换 **Mihomo**、**Mihomo Smart**、**sing-box** 与 **Xray-core**，Android 端单 VPN 统一接管无端口/TUN 争抢，桌面端支持独立内核校验、版本锁定、历史回滚与异常自动恢复。
 - **全格式通用订阅，来者不拒**：自动识别 **Clash / Mihomo YAML**、**Base64 / V2Ray 分享链接订阅**（`vless://` `vmess://` `trojan://` `ss://` `hysteria2://` `hy2://` `tuic://` `socks5://`）、**sing-box JSON** 与 **Xray JSON**，支持 URL 订阅、本地文件、剪贴板与扫码直导；同时保留「统一配置自动转换」与「内核原生 JSON」双模式。
 - **工程级安全门禁，拒绝静默泄漏**：内核二进制 SHA-256 完整性校验、切换失败自动回滚、切换期门控暂停转发与 DNS 中继、策略组隐藏 `REJECT` 防直连泄漏拦截、无 `no-resolve` IP 拒绝规则保护、禁止 TLS 明文降级与服务端证书固定校验误译、强制本机回环监听。
@@ -64,13 +65,13 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 
 前往 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择正式版，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-| 平台 | v1.3.1 安装包 | 使用范围 |
+| 平台 | v2.0.0 安装包 | 使用范围 |
 | --- | --- | --- |
-| Android ARM64 | `VynBox-Android-v1.3.1-arm64-v8a.apk` | 仅手机或平板，内置全部五核且**默认启用进程内 Concord（`libconcord.so`）**，可随时切回 Mihomo 等其余四核 |
-| Windows x64 | `VynBox-Windows-v1.3.1-x64.exe` | 安装版与 Portable.zip 均已内置全部五核且**默认启用 Concord**，另提供独立 Optional-Cores.zip |
-| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v1.3.1-架构.ipk` | 单包合并（内置 `mihomo` 稳定版，进入 **系统 → 五内核管理** 或 **概览页内核栏** 可按需一键自动下载并切换 Smart / sing-box / Xray-core / Concord，亦提供独立 `vynbox-core-concord` 包） |
-| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v1.3.1-架构.apk` | 单包合并（apk-tools）；界面内置五内核一键下载与切换管理，亦可单独安装 `vynbox-core-concord`。不可用于 Android |
-| macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)，Mac 临时签名（内置五核，默认 Concord），通用 IPA 需自行签名（默认 Mihomo） |
+| Android ARM64 | `VynBox-Android-v2.0.0-arm64-v8a.apk` | 仅手机或平板，全新 v2.0 融合界面 + 四套主页风格 + OLED 纯黑主题，内置全部五核且**默认启用进程内 Concord（`libconcord.so`）**，可随时切回 Mihomo 等其余四核 |
+| Windows x64 | `VynBox-Windows-v2.0.0-x64.exe` | 安装版与 Portable.zip 均已内置全部五核且**默认启用 Concord**，搭载全新 v2.0 融合界面与四套主页风格，另提供独立 Optional-Cores.zip |
+| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v2.0.0-架构.ipk` | 单包合并（内置 `mihomo` 稳定版，进入 **系统 → 五内核管理** 或 **概览页内核栏** 可按需一键自动下载并切换 Smart / sing-box / Xray-core / Concord，亦提供独立 `vynbox-core-concord` 包） |
+| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v2.0.0-架构.apk` | 单包合并（apk-tools）；界面内置五内核一键下载与切换管理，亦可单独安装 `vynbox-core-concord`。不可用于 Android |
+| macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)，搭载全新 v2.0 融合界面；Mac 临时签名（内置五核，默认 Concord），通用 IPA 需自行签名（默认 Mihomo） |
 
 ### 本地节点
 

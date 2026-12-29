@@ -579,7 +579,7 @@ final class DashboardStateProvider
   }
 }
 
-String _$dashboardStateHash() => r'83778c83f07a7a1b8ea85417f712f45a4a897cba';
+String _$dashboardStateHash() => r'fd71e29c0a1b7aefce8b50c0300ff279abedd0a0';
 
 @ProviderFor(startButtonSelectorState)
 final startButtonSelectorStateProvider = StartButtonSelectorStateProvider._();
@@ -2440,7 +2440,7 @@ final class GenColorSchemeProvider
   }
 }
 
-String _$genColorSchemeHash() => r'92cdac158caaeb5385c58e3ae8f4d99962c08bdf';
+String _$genColorSchemeHash() => r'b3a0c5f69ffdb49bb547567306c03029eb3642b0';
 
 final class GenColorSchemeFamily extends $Family
     with

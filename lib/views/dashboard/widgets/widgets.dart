@@ -21,3 +21,7 @@ export 'media_unlock.dart';
 export 'media_unlock_small.dart';
 export 'tile.dart';
 export 'toolbox_shortcut.dart';
+export 'country_landmark_art.dart';
+export 'traffic_beat_chart.dart';
+export 'dashboard_style_picker.dart';
+export 'fused_dashboard_views.dart';

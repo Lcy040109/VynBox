@@ -10,7 +10,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// Maps a cross-platform [VynBoxThemeConfig] onto Bettbox's persisted [ThemeProps]
+/// Maps a cross-platform [VynBoxThemeConfig] onto VynBox's persisted [ThemeProps]
 /// while preserving all existing user wallpaper, icon, font, and layout settings.
 ThemeProps applyVynBoxThemeConfig(
   ThemeProps current,
@@ -22,6 +22,7 @@ ThemeProps applyVynBoxThemeConfig(
     VynBoxThemeAppearance.dark ||
     VynBoxThemeAppearance.pureBlack => ThemeMode.dark,
   };
+  final pureBlack = config.appearance == VynBoxThemeAppearance.pureBlack;
   final variant = switch (config.id) {
     'vynbox-minimal' => DynamicSchemeVariant.monochrome,
     'vynbox-glass' || 'vynbox-tech' => DynamicSchemeVariant.vibrant,
@@ -34,6 +35,7 @@ ThemeProps applyVynBoxThemeConfig(
   }
   return current.copyWith(
     themeMode: mode,
+    pureBlackDark: pureBlack,
     primaryColor: config.primaryColorValue,
     primaryColors: colors,
     schemeVariant: variant,
@@ -47,11 +49,12 @@ VynBoxThemeConfig exportVynBoxThemeConfig(ThemeProps props) {
     ThemeMode.system => VynBoxThemeAppearance.system,
     ThemeMode.light => VynBoxThemeAppearance.light,
     ThemeMode.dark =>
-      props.schemeVariant == DynamicSchemeVariant.tonalSpot
+      props.pureBlackDark
           ? VynBoxThemeAppearance.pureBlack
           : VynBoxThemeAppearance.dark,
   };
-  final primary = props.primaryColor ?? VynBoxThemePresets.official.first.primaryColorValue;
+  final primary =
+      props.primaryColor ?? VynBoxThemePresets.official.first.primaryColorValue;
   return VynBoxThemeConfig(
     id: 'custom-flutter',
     name: 'VynBox Exported Theme',
@@ -60,6 +63,30 @@ VynBoxThemeConfig exportVynBoxThemeConfig(ThemeProps props) {
     primaryColorValue: primary,
     accentColorValue: primary,
   );
+}
+
+/// 8 curated personalized accent swatches tuned for light, dark, and OLED modes.
+class VynBoxAccentSwatch {
+  final String nameZh;
+  final String nameEn;
+  final int colorValue;
+
+  const VynBoxAccentSwatch({
+    required this.nameZh,
+    required this.nameEn,
+    required this.colorValue,
+  });
+
+  static const List<VynBoxAccentSwatch> curated = [
+    VynBoxAccentSwatch(nameZh: '海蓝', nameEn: 'Blue', colorValue: 0xFF007AFF),
+    VynBoxAccentSwatch(nameZh: '灵枢青', nameEn: 'Teal', colorValue: 0xFF00897B),
+    VynBoxAccentSwatch(nameZh: '紫罗兰', nameEn: 'Purple', colorValue: 0xFF9333EA),
+    VynBoxAccentSwatch(nameZh: '玫红', nameEn: 'Pink', colorValue: 0xFFFF2D55),
+    VynBoxAccentSwatch(nameZh: '珊瑚红', nameEn: 'Red', colorValue: 0xFFFF383C),
+    VynBoxAccentSwatch(nameZh: '暖橙', nameEn: 'Orange', colorValue: 0xFFEB7C16),
+    VynBoxAccentSwatch(nameZh: '翠绿', nameEn: 'Green', colorValue: 0xFF28B84E),
+    VynBoxAccentSwatch(nameZh: '石墨', nameEn: 'Graphite', colorValue: 0xFF636366),
+  ];
 }
 
 /// Bettbox-native section inside [ThemeView] adding VynBox's 7 official presets

@@ -10,6 +10,8 @@ import 'package:bett_box/views/about.dart';
 import 'package:bett_box/views/access.dart';
 import 'package:bett_box/views/application_setting.dart';
 import 'package:bett_box/views/core_manager.dart';
+import 'package:bett_box/views/dashboard/widgets/dashboard_style_picker.dart';
+import 'package:bett_box/views/dashboard/widgets/traffic_beat_chart.dart';
 import 'package:bett_box/views/network_diagnostics.dart';
 import 'package:bett_box/views/config/config.dart';
 import 'package:bett_box/views/config/experimental.dart';
@@ -349,6 +351,7 @@ class _ToolViewState extends ConsumerState<ToolsView> {
         : _buildSearchResults(searchItems);
 
     final items = [
+      const _VynBoxQuickHeaderCard(),
       Consumer(
         builder: (_, ref, _) {
           final state = ref.watch(moreToolsSelectorStateProvider);
@@ -723,6 +726,152 @@ class _DeveloperItem extends _ToolsItem {
       delegate: NextDelegate(
         title: appLocalizations.developerMode,
         builder: (_) => const DeveloperView(),
+      ),
+    );
+  }
+}
+
+
+class _VynBoxQuickHeaderCard extends ConsumerWidget {
+  const _VynBoxQuickHeaderCard();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final coreState = ref.watch(coreManagerProvider);
+    final dashboardStyle = ref.watch(
+      appSettingProvider.select((s) => s.dashboardStyle),
+    );
+    final (themeMode, pureBlackDark) = ref.watch(
+      themeSettingProvider.select((s) => (s.themeMode, s.pureBlackDark)),
+    );
+    final scheme = Theme.of(context).colorScheme;
+    final isDark = scheme.brightness == Brightness.dark;
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+
+    final appearanceLabel = switch (themeMode) {
+      ThemeMode.system => appLocalizations.auto,
+      ThemeMode.light => appLocalizations.light,
+      ThemeMode.dark =>
+        pureBlackDark
+            ? (isZh ? 'OLED 纯黑' : 'OLED Black')
+            : appLocalizations.dark,
+    };
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: scheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(22),
+          border: Border.all(
+            color: scheme.outlineVariant.withValues(
+              alpha: isDark ? 0.36 : 0.52,
+            ),
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'VynBox',
+                        style: Theme.of(context).textTheme.titleMedium
+                            ?.copyWith(fontWeight: FontWeight.w800),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        isZh
+                            ? '五大内核统一管理 · 一键切换视觉风格'
+                            : 'Multi-Core Engine · Unified Visual Workspace',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: scheme.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                FilledButton.tonalIcon(
+                  style: FilledButton.styleFrom(
+                    visualDensity: VisualDensity.compact,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                  ),
+                  onPressed: () => showDashboardStylePickerSheet(context),
+                  icon: const Icon(Icons.dashboard_customize_outlined, size: 16),
+                  label: Text(dashboardStyle.label(isZh: isZh)),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            VynBoxCoreCapabilityStrip(
+              activeCore: coreState.activeCore,
+              configMode: coreState.configMode,
+              compact: true,
+              onTap: () {
+                showExtend(
+                  context,
+                  props: const ExtendProps(forceFull: true),
+                  builder: (_, type) => AdaptiveSheetScaffold(
+                    type: type,
+                    title: appLocalizations.coreManagement,
+                    body: const CoreManagerView(),
+                  ),
+                );
+              },
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                ActionChip(
+                  avatar: Icon(
+                    pureBlackDark && themeMode == ThemeMode.dark
+                        ? Icons.contrast_rounded
+                        : isDark
+                        ? Icons.dark_mode_outlined
+                        : Icons.light_mode_outlined,
+                    size: 16,
+                  ),
+                  label: Text(appearanceLabel),
+                  onPressed: () {
+                    showExtend(
+                      context,
+                      props: const ExtendProps(forceFull: true),
+                      builder: (_, type) => AdaptiveSheetScaffold(
+                        type: type,
+                        title: appLocalizations.theme,
+                        body: const ThemeView(),
+                      ),
+                    );
+                  },
+                ),
+                const SizedBox(width: 8),
+                ActionChip(
+                  avatar: const Icon(Icons.memory_outlined, size: 16),
+                  label: Text(appLocalizations.coreManagement),
+                  onPressed: () {
+                    showExtend(
+                      context,
+                      props: const ExtendProps(forceFull: true),
+                      builder: (_, type) => AdaptiveSheetScaffold(
+                        type: type,
+                        title: appLocalizations.coreManagement,
+                        body: const CoreManagerView(),
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
