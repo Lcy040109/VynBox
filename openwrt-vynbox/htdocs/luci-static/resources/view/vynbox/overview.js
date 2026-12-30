@@ -495,7 +495,13 @@ return view.extend({
             href: 'https://ip.040130.xyz/',
             target: '_blank',
             rel: 'noopener noreferrer'
-          }, '完整检测站')
+          }, '完整检测站'),
+          E('a', {
+            'class': 'cl-update-btn',
+            href: 'https://lcy040109.github.io/VynBox/',
+            target: '_blank',
+            rel: 'noopener noreferrer'
+          }, 'VynBox 官网')
         ])
       ]),
       E('div', { id: 'cl-diag-grid', style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px' })

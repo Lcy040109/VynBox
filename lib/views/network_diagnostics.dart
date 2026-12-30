@@ -736,6 +736,11 @@ class _NetworkDiagnosticsViewState
                   icon: const Icon(Icons.history_rounded, size: 17),
                   label: const Text('历史与导出'),
                 ),
+                OutlinedButton.icon(
+                  onPressed: () => globalState.openUrl(officialWebsiteUrl),
+                  icon: const Icon(Icons.language_rounded, size: 17),
+                  label: const Text('VynBox 官网'),
+                ),
               ],
             ),
             if (isBusy || _progressLabel.isNotEmpty) ...[

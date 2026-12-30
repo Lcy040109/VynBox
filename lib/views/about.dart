@@ -29,6 +29,16 @@ class AboutView extends StatelessWidget {
   List<Widget> _buildMoreSection(BuildContext context) {
     final links = [
       _LinkTile(
+        title: 'VynBox 官网',
+        icon: Icons.language_rounded,
+        onTap: () => globalState.openUrl(officialWebsiteUrl),
+      ),
+      _LinkTile(
+        title: '使用文档',
+        icon: Icons.menu_book_outlined,
+        onTap: () => globalState.openUrl(officialDocsUrl),
+      ),
+      _LinkTile(
         title: 'VynBox GitHub',
         icon: Icons.star,
         onTap: () => globalState.openUrl('https://github.com/$repository'),
@@ -136,7 +146,41 @@ class AboutView extends StatelessWidget {
                 );
               },
             ),
-            const SizedBox(height: 24),
+            const SizedBox(height: 14),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => globalState.openUrl(officialWebsiteUrl),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      Icons.language_rounded,
+                      size: 16,
+                      color: context.colorScheme.primary,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        '官方网站：$officialWebsiteUrl',
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: context.colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      Icons.open_in_new_rounded,
+                      size: 14,
+                      color: context.colorScheme.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
             Text(
               appLocalizations.desc,
               style: Theme.of(context).textTheme.bodySmall,

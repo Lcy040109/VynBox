@@ -884,6 +884,11 @@ class _VynBoxQuickHeaderCard extends ConsumerWidget {
                   },
                 ),
                 ActionChip(
+                  avatar: const Icon(Icons.language_rounded, size: 16),
+                  label: Text(isZh ? '官方网站' : 'Website'),
+                  onPressed: () => globalState.openUrl(officialWebsiteUrl),
+                ),
+                ActionChip(
                   avatar: const Icon(Icons.vpn_lock_rounded, size: 16),
                   label: Text(isZh ? 'Tailscale 组网' : 'Tailscale'),
                   onPressed: () {
