@@ -118,7 +118,7 @@ CoreCompatibilityReport _analyzeMihomoFamilyYaml(
 class MihomoStandardAdapter extends CoreAdapter {
   static const _cap = CoreCapability(
     kind: CoreKind.mihomo,
-    status: CoreIntegrationStatus.activeBuiltIn,
+    status: CoreIntegrationStatus.optionalReady,
     isVariantOfMihomo: false,
     upstreamRepo: 'MetaCubeX/mihomo',
     license: 'GPL-3.0',
@@ -382,17 +382,17 @@ class PlannedCoreAdapter extends CoreAdapter {
 /// Central registry for all VynBox cores and their verified capability matrix.
 class CoreRegistry {
   static final Map<CoreKind, CoreAdapter> _adapters = {
+    CoreKind.concord: ConcordAdapter(),
     CoreKind.mihomo: MihomoStandardAdapter(),
     CoreKind.mihomoSmart: MihomoSmartAdapter(),
     CoreKind.singBox: SingBoxAdapter(),
     CoreKind.xray: XrayCoreAdapter(),
-    CoreKind.concord: ConcordAdapter(),
   };
 
   static CoreAdapter adapterFor(CoreKind kind) => _adapters[kind]!;
 
   static List<CoreCapability> get allCapabilities =>
-      CoreKind.values.map((k) => _adapters[k]!.capability).toList();
+      _adapters.values.map((a) => a.capability).toList();
 
   static List<CoreCapability> get selectableCapabilities =>
       allCapabilities.where((c) => c.isSelectable).toList();

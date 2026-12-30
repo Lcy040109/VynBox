@@ -80,17 +80,24 @@ rules:
       expect(result.error, isNotNull);
     });
 
-    test('CoreRegistry exposes all 5 selectable cores dynamically', () {
+    test('CoreRegistry exposes all 5 selectable cores dynamically with Concord as default', () {
       final selectable = CoreRegistry.selectableCapabilities;
       expect(selectable.length, 5);
+      expect(selectable.first.kind, CoreKind.concord);
+      expect(selectable.first.status, CoreIntegrationStatus.activeBuiltIn);
+      expect(
+        CoreRegistry.adapterFor(CoreKind.mihomo).capability.status,
+        CoreIntegrationStatus.optionalReady,
+      );
+      expect(const CoreManagerState().activeCore, CoreKind.concord);
       expect(
         selectable.map((c) => c.kind),
         containsAll([
+          CoreKind.concord,
           CoreKind.mihomo,
           CoreKind.mihomoSmart,
           CoreKind.singBox,
           CoreKind.xray,
-          CoreKind.concord,
         ]),
       );
     });

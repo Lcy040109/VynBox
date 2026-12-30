@@ -38,11 +38,11 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 
 | 内核 | 上游仓库 | 当前集成版本 | 开源许可证 | Android ARM64 | Windows AMD64 | 定位与特点 |
 | :--- | :--- | :---: | :---: | :---: | :---: | :--- |
-| **Mihomo（默认内置）** | `MetaCubeX/mihomo` | `v1.19.35` | GPL-3.0 | 内置原生 FFI/JNI + TUN | 内置独立进程 + IPC | 默认主力稳定内核，开箱即用 |
-| **Mihomo Smart** | `vernesong/mihomo` | `alpha-smart-1348c4d` | GPL-3.0 | 随 APK 原生集成 | 独立按需导入/管理 | Mihomo 衍生变体，原生支持 Smart 策略组与完整 Clash 规则 |
-| **sing-box** | `SagerNet/sing-box` | `v1.14.9` | GPL-3.0-or-later | 随 APK 集成（限 4 KB 页设备） | 独立按需导入/管理 | 现代化多协议与高级路由内核，支持 Hysteria2 / TUIC / REALITY |
-| **Xray-core** | `XTLS/Xray-core` | `v26.11.9` | MPL-2.0 | 随 APK 原生集成 | 独立按需导入/管理 | 专业协议引擎，支持 VLESS / REALITY / XHTTP / gRPC / WS / Trojan |
-| **Concord（v1.3.0 默认首选）** | `concord-net/concord` | `v0.1.1+3` | GPL-3.0-or-later | 默认首选，随 APK 内置 `libconcord.so`（进程内 C ABI/JNI，16 KB 对齐） | 默认首选，内置 `cores/concord.exe`（macOS 含 `concord`） | Rust 第五独立内核，原生 Clash YAML / `type: smart` / `dialer-proxy` / XHTTP / JSON-RPC & REST API；OpenWrt 安装 `vynbox-core-concord` 后自动设为默认 |
+| **Concord（默认内置）** | `concord-net/concord` | `v0.1.1+3` | GPL-3.0-or-later | 默认内置，随 APK 内置 `libconcord.so`（进程内 C ABI/JNI，16 KB 对齐） | 默认内置，内置 `cores/concord.exe`（macOS 含 `concord`） | Rust 默认独立内核，原生 Clash YAML / `type: smart` / `dialer-proxy` / XHTTP / JSON-RPC & REST API；OpenWrt 安装 `vynbox-core-concord` 后自动设为默认 |
+| **Mihomo（经典内置）** | `MetaCubeX/mihomo` | `v1.19.35` | GPL-3.0 | 内置原生 FFI/JNI + TUN | 内置独立进程 + IPC | 经典稳定内核，随时可一键切换 |
+| **Mihomo Smart** | `vernesong/mihomo` | `alpha-smart-1348c4d` | GPL-3.0 | 随 APK 原生集成 | 随包内置独立进程 | Mihomo 衍生变体，原生支持 Smart 策略组与完整 Clash 规则 |
+| **sing-box** | `SagerNet/sing-box` | `v1.14.9` | GPL-3.0-or-later | 随 APK 集成（限 4 KB 页设备） | 随包内置独立进程 | 现代化多协议与高级路由内核，支持 Hysteria2 / TUIC / REALITY |
+| **Xray-core** | `XTLS/Xray-core` | `v26.11.9` | MPL-2.0 | 随 APK 原生集成 | 随包内置独立进程 | 专业协议引擎，支持 VLESS / REALITY / XHTTP / gRPC / WS / Trojan |
 
 > **完整分层对比**：查看协议、安全层、传输层、策略组、防泄漏门禁与跨平台实测边界的逐项明细，请阅读 [**多内核能力与兼容矩阵（CORE_COMPATIBILITY_MATRIX.md）**](./docs/CORE_COMPATIBILITY_MATRIX.md)（App 内「更多 → 内核管理中心 → 多内核能力矩阵」亦可随时离线查阅）。
 >

@@ -230,7 +230,7 @@ class CoreManagerState {
   final String? lastError;
 
   const CoreManagerState({
-    this.activeCore = CoreKind.mihomo,
+    this.activeCore = CoreKind.concord,
     this.channel = CoreChannel.stable,
     this.configMode = CoreConfigMode.unified,
     this.versionLocked = false,

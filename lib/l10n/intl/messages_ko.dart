@@ -716,10 +716,10 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreOptionalBadge": MessageLookupByLibrary.simpleMessage("Optional Core"),
     "corePlannedBadge": MessageLookupByLibrary.simpleMessage("Planned"),
     "coreResetDefault": MessageLookupByLibrary.simpleMessage(
-      "Restore Built-in Mihomo",
+      "Restore Built-in Concord",
     ),
     "coreResetDefaultDesc": MessageLookupByLibrary.simpleMessage(
-      "Switch back to the bundled default stable Mihomo core",
+      "Switch back to the bundled default Concord core",
     ),
     "coreRollbackAction": MessageLookupByLibrary.simpleMessage("Rollback"),
     "coreStatus": MessageLookupByLibrary.simpleMessage("코어 부하 상세"),

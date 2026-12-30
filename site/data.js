@@ -199,6 +199,20 @@ export const PROTOCOLS = [
 
 export const RELEASES = [
   {
+    version: 'v2.1.1',
+    date: '2026-12-30',
+    titleZh: '全面统一默认内核与界面默认标识为 Concord',
+    titleEn: 'Unified Concord as the Default Built-in Core Across All UI Badges & Resets',
+    notesZh: [
+      '<strong>默认内置内核标识全面切换为 Concord</strong>：内核管理中心首位默认展示 <code>Concord · 默认内置内核</code>，消除旧版「Mihomo · 默认内置内核」及「恢复默认内置 Mihomo」残留标识。',
+      '<strong>默认状态与一键恢复默认同步对齐 Concord</strong>：初始化默认核心与「恢复默认内置 Concord」统一指向内置 Concord，老版本升级用户自动平滑切换至 Concord（手动切回其他内核仍完整持久化）。'
+    ],
+    notesEn: [
+      '<strong>Concord First & Default Everywhere</strong>: Promoted <code>Concord</code> to the primary <code>Default Built-in</code> badge and top slot in Core Manager, removing legacy Mihomo default labels.',
+      '<strong>Reset & Upgrade Migration Aligned</strong>: Initial default state and “Restore Built-in Concord” now target bundled Concord while preserving user-selected cores after migration.'
+    ]
+  },
+  {
     version: 'v2.1.0',
     date: '2026-12-30',
     titleZh: '内置五内核 Tailscale / Headscale 组网与本机回环 AI / MCP 控制台',

@@ -21,7 +21,7 @@ void main() {
       expect(caps.length, 5);
 
       final mihomo = CoreRegistry.adapterFor(CoreKind.mihomo).capability;
-      expect(mihomo.status, CoreIntegrationStatus.activeBuiltIn);
+      expect(mihomo.status, CoreIntegrationStatus.optionalReady);
       expect(mihomo.isVariantOfMihomo, isFalse);
       expect(mihomo.supportsSmartGroup, isFalse);
 
@@ -40,7 +40,7 @@ void main() {
       }
 
       final concord = CoreRegistry.adapterFor(CoreKind.concord);
-      expect(concord.capability.status, CoreIntegrationStatus.optionalReady);
+      expect(concord.capability.status, CoreIntegrationStatus.activeBuiltIn);
       expect(concord.capability.isSelectable, isTrue);
       expect(concord.capability.supportsSmartGroup, isTrue);
       expect(concord.capability.supportsDialerProxy, isTrue);

@@ -27,7 +27,7 @@ class CoreManager {
       rec != null && BundledCores.standaloneSmartDigests.contains(rec.sha256);
   static const int maxHistoryPerCore = 5;
   static const String stateFileName = 'core_state.json';
-  static const int _v130ConcordDefaultVersion = 130;
+  static const int _v130ConcordDefaultVersion = 211;
 
   int _defaultMigrationVersion = _v130ConcordDefaultVersion;
 
@@ -1069,20 +1069,21 @@ class CoreManager {
     );
   }
 
-  /// Restores the built-in default Mihomo core (respects version lock and
-  /// rolls back safely if restarting fails).
+  /// Restores the built-in default Concord core (falling back to bundled
+  /// Mihomo only if bundled Concord is absent), respecting version lock and
+  /// rolling back safely if restarting fails.
   Future<CoreSwitchResult> resetToBundledDefault({
     CoreApplyCallback? onApplyCore,
   }) async {
     if (isAndroid) {
       return CoreSwitchResult(
         success: true,
-        activeCore: CoreKind.mihomo,
-        message: '当前已运行随安装包内建的默认 Mihomo 内核。',
+        activeCore: CoreKind.concord,
+        message: '当前默认使用随安装包内建的 Concord 内核。',
       );
     }
     if (_state.versionLocked) {
-      const msg = '当前已锁定内核版本，请先解除锁定再恢复默认内置 Mihomo。';
+      const msg = '当前已锁定内核版本，请先解除锁定再恢复默认内置内核。';
       _state = _state.copyWith(lastError: msg);
       return CoreSwitchResult(
         success: false,
@@ -1090,13 +1091,56 @@ class CoreManager {
         message: msg,
       );
     }
-    if (!await File(bundledMihomoPath).exists()) {
-      final msg = '内置默认 Mihomo 内核文件缺失：$bundledMihomoPath';
-      _state = _state.copyWith(lastError: msg);
-      return CoreSwitchResult(
-        success: false,
-        activeCore: _state.activeCore,
-        message: msg,
+
+    // Prefer bundled Concord as the default core when shipped alongside the app.
+    final bundledConcord = _state.installed[CoreKind.concord];
+    final hasBundledConcord =
+        bundledConcord != null &&
+        bundledConcord.isBundled &&
+        await File(bundledConcord.filePath).exists();
+
+    final CoreKind targetKind;
+    final CoreBinaryRecord targetRecord;
+    if (hasBundledConcord) {
+      final sha = await computeFileSha256(bundledConcord.filePath);
+      final stat = await File(bundledConcord.filePath).stat();
+      targetKind = CoreKind.concord;
+      targetRecord = CoreBinaryRecord(
+        id: bundledConcord.id,
+        kind: CoreKind.concord,
+        version: bundledConcord.version,
+        channel: bundledConcord.channel,
+        filePath: bundledConcord.filePath,
+        sha256: sha,
+        sizeBytes: stat.size,
+        installedAt: stat.modified.toUtc(),
+        isBundled: true,
+        sourceNote: bundledConcord.sourceNote,
+      );
+    } else {
+      if (!await File(bundledMihomoPath).exists()) {
+        final msg = '内置默认内核文件缺失：$bundledMihomoPath';
+        _state = _state.copyWith(lastError: msg);
+        return CoreSwitchResult(
+          success: false,
+          activeCore: _state.activeCore,
+          message: msg,
+        );
+      }
+      final sha = await computeFileSha256(bundledMihomoPath);
+      final stat = await File(bundledMihomoPath).stat();
+      targetKind = CoreKind.mihomo;
+      targetRecord = CoreBinaryRecord(
+        id: 'bundled-mihomo-$bundledMihomoVersion',
+        kind: CoreKind.mihomo,
+        version: bundledMihomoVersion,
+        channel: CoreChannel.stable,
+        filePath: bundledMihomoPath,
+        sha256: sha,
+        sizeBytes: stat.size,
+        installedAt: stat.modified.toUtc(),
+        isBundled: true,
+        sourceNote: 'Bundled classic Mihomo core',
       );
     }
 
@@ -1106,27 +1150,12 @@ class CoreManager {
       _state.installed,
     );
 
-    final sha = await computeFileSha256(bundledMihomoPath);
-    final stat = await File(bundledMihomoPath).stat();
-    final bundled = CoreBinaryRecord(
-      id: 'bundled-mihomo-$bundledMihomoVersion',
-      kind: CoreKind.mihomo,
-      version: bundledMihomoVersion,
-      channel: CoreChannel.stable,
-      filePath: bundledMihomoPath,
-      sha256: sha,
-      sizeBytes: stat.size,
-      installedAt: stat.modified.toUtc(),
-      isBundled: true,
-      sourceNote: 'Bundled default Mihomo core',
-    );
-
     final updatedInstalled = Map<CoreKind, CoreBinaryRecord>.from(
       _state.installed,
     );
-    updatedInstalled[CoreKind.mihomo] = bundled;
+    updatedInstalled[targetKind] = targetRecord;
     _state = _state.copyWith(
-      activeCore: CoreKind.mihomo,
+      activeCore: targetKind,
       installed: Map.unmodifiable(updatedInstalled),
       isBusy: true,
       clearLastError: true,
@@ -1135,7 +1164,7 @@ class CoreManager {
 
     if (onApplyCore != null) {
       try {
-        await onApplyCore(CoreKind.mihomo, bundled.filePath);
+        await onApplyCore(targetKind, targetRecord.filePath);
       } catch (e) {
         _state = _state.copyWith(
           activeCore: previousActive,
@@ -1144,7 +1173,7 @@ class CoreManager {
           lastError: '正在恢复原内核。',
         );
         await _persist();
-        final restored = await _restore(previousActiveRecord,onApplyCore,e);
+        final restored = await _restore(previousActiveRecord, onApplyCore, e);
         return CoreSwitchResult(
           success: false,
           rolledBack: restored,
@@ -1158,8 +1187,8 @@ class CoreManager {
     await _persist();
     return CoreSwitchResult(
       success: true,
-      activeCore: CoreKind.mihomo,
-      message: '已恢复至默认内置 Mihomo 内核（$bundledMihomoVersion）。',
+      activeCore: targetKind,
+      message: '已恢复至默认内置 ${targetKind.displayName} 内核（${targetRecord.version}）。',
     );
   }
 

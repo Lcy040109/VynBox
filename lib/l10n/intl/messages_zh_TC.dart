@@ -633,9 +633,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreNotInstalled": MessageLookupByLibrary.simpleMessage("未匯入本機執行檔"),
     "coreOptionalBadge": MessageLookupByLibrary.simpleMessage("可選獨立核心"),
     "corePlannedBadge": MessageLookupByLibrary.simpleMessage("後續階段規劃"),
-    "coreResetDefault": MessageLookupByLibrary.simpleMessage("恢復預設內建 Mihomo"),
+    "coreResetDefault": MessageLookupByLibrary.simpleMessage("恢復預設內建 Concord"),
     "coreResetDefaultDesc": MessageLookupByLibrary.simpleMessage(
-      "立即切回隨安裝包附帶的預設穩定版 Mihomo 核心",
+      "立即切回隨安裝包附帶的預設內建 Concord 核心",
     ),
     "coreRollbackAction": MessageLookupByLibrary.simpleMessage("回滾至此版本"),
     "coreStatus": MessageLookupByLibrary.simpleMessage("核心負載詳情"),

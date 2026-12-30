@@ -49,7 +49,7 @@ class ConcordReleaseInfo {
 class ConcordAdapter extends CoreAdapter {
   static const CoreCapability _capability = CoreCapability(
     kind: CoreKind.concord,
-    status: CoreIntegrationStatus.optionalReady,
+    status: CoreIntegrationStatus.activeBuiltIn,
     isVariantOfMihomo: false,
     upstreamRepo: ConcordReleaseInfo.repo,
     license: ConcordReleaseInfo.license,

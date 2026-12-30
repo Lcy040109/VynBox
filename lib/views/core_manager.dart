@@ -392,7 +392,7 @@ class _CoreManagerViewState extends ConsumerState<CoreManagerView> {
           subtitle: Text(
             '${cap.upstreamRepo} · ${cap.license} · $statusText',
           ),
-          trailing: isActive && (state.isDesktopDynamicSwitchSupported || cap.kind == CoreKind.mihomo)
+          trailing: isActive
               ? Chip(
                   label: Text(
                     appLocalizations.coreCurrentInUse,

@@ -238,7 +238,7 @@ void main() {
 
     test('capability metadata matches pinned Concord v0.1.1+3', () {
       expect(adapter.kind, CoreKind.concord);
-      expect(adapter.capability.status, CoreIntegrationStatus.optionalReady);
+      expect(adapter.capability.status, CoreIntegrationStatus.activeBuiltIn);
       expect(adapter.capability.isSelectable, isTrue);
       expect(adapter.capability.upstreamRepo, 'concord-net/concord');
       expect(adapter.capability.license, 'GPL-3.0-or-later');

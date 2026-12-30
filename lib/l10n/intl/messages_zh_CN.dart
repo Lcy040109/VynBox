@@ -631,9 +631,9 @@ class MessageLookup extends MessageLookupByLibrary {
     "coreNotInstalled": MessageLookupByLibrary.simpleMessage("未导入本地二进制"),
     "coreOptionalBadge": MessageLookupByLibrary.simpleMessage("可选独立内核"),
     "corePlannedBadge": MessageLookupByLibrary.simpleMessage("后续阶段规划"),
-    "coreResetDefault": MessageLookupByLibrary.simpleMessage("恢复默认内置 Mihomo"),
+    "coreResetDefault": MessageLookupByLibrary.simpleMessage("恢复默认内置 Concord"),
     "coreResetDefaultDesc": MessageLookupByLibrary.simpleMessage(
-      "立即切回随安装包附带的默认稳定版 Mihomo 内核",
+      "立即切回随安装包附带的默认内置 Concord 内核",
     ),
     "coreRollbackAction": MessageLookupByLibrary.simpleMessage("回滚到此版本"),
     "coreStatus": MessageLookupByLibrary.simpleMessage("内核负载详情"),

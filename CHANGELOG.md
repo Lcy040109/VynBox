@@ -1,3 +1,10 @@
+## VynBox 2.1.1
+
+- **全面统一所有界面与默认逻辑为 Concord 默认内置内核**：
+  - 将 `ConcordAdapter` 设为 `activeBuiltIn`（默认内置内核）并置顶于五内核管理列表首位，同时将 `MihomoStandardAdapter` 徽章调整为可选内置，彻底消除界面上「Mihomo · 默认内置内核」的旧标识。
+  - 将 `CoreManagerState` 初始默认核心、`resetToBundledDefault()` 恢复默认内置操作及全部多语言文案统一改为 **Concord**（含 `恢复默认内置 Concord`）；对已升级用户执行平滑迁移（首次升级默认切换为内置 Concord，后续手动切换至其他内核仍完整持久化）。
+  - 完整保留 `v2.1.0` 全部特性（五内核 Tailscale / Headscale 组网、本机回环 AI / MCP 控制台、Windows 端 Smart YAML 原样导入与 Concord 离线地理库 + REST `/version` 就绪修复）。
+
 ## VynBox 2.1.0
 
 - **新增内置 Tailscale / Headscale 组网控制台与本机回环 AI / MCP 服务端（完整保留五大代理内核与 v2.0 四大主页风格）**：
