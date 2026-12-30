@@ -36,11 +36,25 @@ export function classifyVynBoxAsset(name) {
   return ''
 }
 
+export function summarizeReleaseNotes(body, maxLen = 420) {
+  const raw = String(body || '').replace(/\r\n/g, '\n').trim()
+  if (!raw) return ''
+  const lines = raw
+    .split('\n')
+    .map((line) => line.replace(/^#{1,6}\s*/, '').replace(/^[-*]\s+/, '• ').trim())
+    .filter((line) => line && !line.startsWith('|') && !line.startsWith('```') && !/^sha256/i.test(line))
+  const joined = lines.slice(0, 6).join('\n').trim()
+  if (joined.length <= maxLen) return joined
+  return `${joined.slice(0, maxLen - 1).trimEnd()}…`
+}
+
 export function buildFeedFromRelease(release, repository = DEFAULT_REPOSITORY) {
   if (!release || release.draft || release.prerelease || !Array.isArray(release.assets)) {
     throw new Error('Expected a published stable GitHub release with assets')
   }
   const tag = String(release.tag_name || '').trim()
+  const releaseName = String(release.name || tag).trim()
+  const releaseNotes = summarizeReleaseNotes(release.body)
   const prefix = `https://github.com/${repository}/releases/download/`
   const packages = {}
   for (const a of release.assets) {
@@ -63,6 +77,8 @@ export function buildFeedFromRelease(release, repository = DEFAULT_REPOSITORY) {
     repository,
     generatedAt: new Date().toISOString(),
     tag,
+    releaseName,
+    releaseNotes,
     publishedAt: String(release.published_at || '').slice(0, 10),
     htmlUrl: release.html_url || `https://github.com/${repository}/releases/tag/${tag}`,
     assetCount: Object.keys(packages).length,

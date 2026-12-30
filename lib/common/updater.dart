@@ -73,6 +73,12 @@ open "\$3"
         if (suffix == 'android-arm64-v8a.apk') {
           return 'VynBox-Android-v$version-arm64-v8a.apk';
         }
+        if (suffix == 'macos-arm64.dmg') {
+          return 'VynBox-macOS-v$version-arm64.dmg';
+        }
+        if (suffix == 'macos-x64.dmg') {
+          return 'VynBox-macOS-v$version-x64.dmg';
+        }
       }
     }
     return 'VynBox-$version-$suffix';

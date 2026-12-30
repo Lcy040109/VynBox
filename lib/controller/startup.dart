@@ -241,7 +241,7 @@ extension AppControllerStartup on AppController {
       Future.delayed(const Duration(seconds: 5), () {
         autoUpdateProfiles();
       });
-      if (!system.isIOS) _scheduleUpdateCheck();
+      _scheduleUpdateCheck();
 
       final isWindowVisible = await window?.isVisible ?? false;
       if (isWindowVisible) {

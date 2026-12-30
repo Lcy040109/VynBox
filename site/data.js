@@ -199,6 +199,22 @@ export const PROTOCOLS = [
 
 export const RELEASES = [
   {
+    version: 'v2.1.2',
+    date: '2026-12-30',
+    titleZh: '全平台应用内新版本推送弹窗与自主选择更新',
+    titleEn: 'All-Platform In-App Update Push Prompt & Explicit User Choice',
+    notesZh: [
+      '<strong>全平台自动弹窗提醒，由用户自主决定更新或不更新</strong>：Android、Windows、macOS、iOS / iPadOS、Linux 启动后自动检测新版本并弹出明确选择弹窗（<strong>立即更新 / 前往下载</strong>、<strong>暂不更新</strong>、<strong>跳过此版本</strong>），默认关闭后台静默下载；未连代理失败时在连接代理后自动补测。',
+      '<strong>双源版本检测与 macOS 直连校验更新</strong>：优先读取官方 CDN <code>updates/latest.json</code>（附带版本摘要）并回退 GitHub Releases，补齐 macOS ARM64 / Intel DMG 应用内 SHA-256 校验下载安装。',
+      '<strong>OpenWrt 控制台自动推送更新横幅</strong>：修复 <code>luci.vynbox</code> 远端版本识别并接入 <code>latest.json</code>，概览页顶部展示新版本提示与 <code>立即更新 / 下载安装包 / 暂不更新 / 跳过此版本</code> 操作。'
+    ],
+    notesEn: [
+      '<strong>All-Platform In-App Update Push Prompt</strong>: Android, Windows, macOS, iOS/iPadOS, and Linux automatically detect new releases and prompt with explicit choices (<strong>Update / Download Now</strong>, <strong>Not Now</strong>, <strong>Skip This Version</strong>), with silent background auto-download disabled by default.',
+      '<strong>Dual-Source Update Check & macOS SHA-256 Auto-Updater</strong>: Checks official CDN <code>updates/latest.json</code> first with GitHub Releases fallback, and wires macOS ARM64/Intel DMG builds into SHA-256 verified in-app downloads.',
+      '<strong>OpenWrt LuCI Update Banner</strong>: Fixed <code>luci.vynbox</code> release tag parsing and added a dismissible overview banner offering Update, Download, Not Now, or Skip.'
+    ]
+  },
+  {
     version: 'v2.1.1',
     date: '2026-12-30',
     titleZh: '全平台五内核 Smart / Concord 架构专项修复与 Concord 默认统一',

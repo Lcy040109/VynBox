@@ -1,6 +1,7 @@
 export 'android.dart';
 export 'app_icons.dart';
 export 'app_localizations.dart';
+export 'app_update_policy.dart';
 export 'color.dart';
 export 'constant.dart';
 export 'context.dart';

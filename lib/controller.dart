@@ -122,6 +122,8 @@ class AppController {
   bool _downloadWatched = false;
   bool _isUpdateDialogOpen = false;
   bool _isUpdateChecked = false;
+  String? _promptedUpdateTag;
+  Map<String, dynamic>? _latestUpdateData;
   Timer? _updateCheckTimer;
   bool _resumeAfterInstall = false;
   Future<void>? _initCoreFuture;
@@ -337,6 +339,7 @@ class AppController {
       final handler = clashCore.clashInterface as AppleClashHandler;
       await appleTunnel.change(handler.connectionConfig());
       globalState.showNotifier('已请求启动，请以系统 VPN 状态为准。');
+      _scheduleUpdateCheck();
     } on FormatException catch (e) {
       globalState.showNotifier(
         e.message.isNotEmpty
@@ -360,7 +363,6 @@ class AppController {
         _ref.read(runTimeProvider.notifier).value = 0;
       }
       if (globalState.isStart) _scheduleUpdateCheck();
-      unawaited(_autoDownloadAppUpdate());
     } else {
       final coreMgr = CoreManager.maybeInstance;
       if (system.isDesktop &&

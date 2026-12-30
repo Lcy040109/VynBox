@@ -1,3 +1,18 @@
+## VynBox 2.1.2
+
+- **全平台应用内新版本推送弹窗与自主选择更新机制（Android / Windows / macOS / iOS & iPadOS / Linux / OpenWrt）**：
+  - **全平台启动自动推送，由用户明确选择「更新」或「不更新」**：
+    - 移除 iOS / iPadOS 的更新检查屏蔽，Android、Windows、macOS、iOS / iPadOS 与 Linux 在启动后约 3–5 秒自动检测新版本（若未连代理前检测失败，在代理连接成功后自动补测）。
+    - 检测到新版本后自动弹出 **「发现新版本」选择弹窗**（展示当前版本 → 新版本、发布日期、版本摘要与完整更新说明入口），提供 **「立即更新 / 立即安装 / 前往下载」**、**「暂不更新」** 与 **「跳过此版本」** 三个明确选项；默认关闭后台静默自动下载（`autoDownloadUpdate = false`），用户未同意前绝不偷偷下载。
+    - 选择「跳过此版本」仅跳过当前版本，当后续发布更高版本时自动重新推送提醒。
+  - **双源高可用版本检测（连代理前 / 后均可及时收到推送）**：
+    - 优先读取官方 GitHub Pages CDN 清单 `https://lcy040109.github.io/VynBox/updates/latest.json`（含版本号、发布标题与更新摘要），并自动回退校验 GitHub Releases `latest` 重定向，确保新版本发布后第一时间触达所有端。
+  - **补齐 macOS ARM64 / Intel 应用内直连下载与 SHA-256 校验安装**：
+    - `AppUpdater.releaseFile` 新增 `macos-arm64.dmg` 与 `macos-x64.dmg` 映射，macOS 构建工作流同步注入 `APP_ASSET_SUFFIX`，与 Android APK、Windows 安装版一致支持应用内 SHA-256 校验后更新。
+  - **OpenWrt / ImmortalWrt 控制台自动更新提示横幅与检测修复**：
+    - 修复 `luci.vynbox` 远端版本解析未识别 `latest.json` 及 `VynBox-OpenWrt-*-vX.Y.Z-*` 资产名的问题；概览页顶部新增可自主选择 **「立即更新」**、**「下载安装包」**、**「暂不更新」**、**「跳过此版本」** 的新版本提示横幅。
+  - 完整保留五大代理内核（默认 Concord）、Tailscale / Headscale 组网控制台、本机回环 AI / MCP 服务端与 v2.0 四大主页风格。
+
 ## VynBox 2.1.1
 
 - **全平台五内核架构与兼容性专项修复，并全面统一默认内置内核为 Concord**：

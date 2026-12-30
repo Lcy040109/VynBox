@@ -1114,12 +1114,36 @@ for (let line in split(html, '\n')) {
 return '';
 }
 
-// 从 release expanded_assets HTML 抽 vynbox / luci 版本号
-function gh_assets_versions(html) {
+// 从 latest.json / GitHub Release JSON 或 expanded_assets HTML 抽 vynbox / luci 版本号
+function gh_assets_versions(raw) {
 let out = {};
-if (!html) return out;
-for (let line in split(html, '\n')) {
+if (!raw) return out;
+try {
+	let parsed = json(raw);
+	if (type(parsed) == 'object') {
+		let tag = trim('' + (parsed.tag || parsed.tag_name || ''));
+		let clean = replace(tag, /^[vV]/, '');
+		if (match(clean, /^[0-9]+\.[0-9]+/)) {
+			out.vynbox = clean;
+			out.luci = clean;
+			out.vynbox_tag = 'v' + clean;
+			out.vynbox_url = trim('' + (parsed.htmlUrl || parsed.html_url || ('https://github.com/' + GH_VYNBOX_REPO + '/releases/tag/v' + clean)));
+			if (parsed.releaseName || parsed.name) out.vynbox_title = trim('' + (parsed.releaseName || parsed.name));
+			return out;
+		}
+	}
+} catch (e) {}
+for (let line in split(raw, '\n')) {
 	let m;
+	if (!out.vynbox) {
+		m = match(line, /VynBox-OpenWrt-[0-9.]+-v([0-9]+\.[0-9]+\.[0-9]+)-[^"<>\/ ]+\.(ipk|apk)/);
+		if (m) {
+			out.vynbox = m[1];
+			out.luci = m[1];
+			out.vynbox_tag = 'v' + m[1];
+			out.vynbox_url = 'https://github.com/' + GH_VYNBOX_REPO + '/releases/tag/v' + m[1];
+		}
+	}
 	if (!out.vynbox) {
 		m = match(line, /(^|[\/" >])(vynbox_[^"<>\/ ]+_[^"<>\/ ]+\.ipk)/) || match(line, /(^|[\/" >])(vynbox-[^"<>\/ ]+\.apk)/);
 		if (m) {
@@ -1221,11 +1245,22 @@ for (let sdk in sdks) {
 	}
 	if (hit) break;
 }
-// R2 feed 缺啥用 GitHub 兜底
+// 官方 Pages feed 优先，GitHub Release 兜底
+if (!latest.vynbox || !latest.luci) {
+	let vf = gh_assets_versions(readfile(dir + '/vf') || '');
+	if (!latest.vynbox && vf.vynbox) latest.vynbox = vf.vynbox;
+	if (!latest.luci && vf.luci) latest.luci = vf.luci;
+	if (vf.vynbox_tag) latest.vynbox_tag = vf.vynbox_tag;
+	if (vf.vynbox_url) latest.vynbox_url = vf.vynbox_url;
+	if (vf.vynbox_title) latest.vynbox_title = vf.vynbox_title;
+}
 if (!latest.vynbox || !latest.luci) {
 	let gh = gh_assets_versions(readfile(dir + '/gc') || '');
 	if (!latest.vynbox && gh.vynbox) latest.vynbox = gh.vynbox;
 	if (!latest.luci && gh.luci) latest.luci = gh.luci;
+	if (!latest.vynbox_tag && gh.vynbox_tag) latest.vynbox_tag = gh.vynbox_tag;
+	if (!latest.vynbox_url && gh.vynbox_url) latest.vynbox_url = gh.vynbox_url;
+	if (!latest.vynbox_title && gh.vynbox_title) latest.vynbox_title = gh.vynbox_title;
 }
 return latest;
 }
@@ -1281,6 +1316,7 @@ cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'SagerNet/sing-
 if (FEED_BASE && pkg_arch)
 	for (let sdk in sdks)
 		cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(FEED_BASE + '/' + sdk + '/' + pkg_arch + '/' + FEED_MANIFEST_NAME) + ' >' + shell_quote(dir + '/b_' + sdk) + ' 2>/dev/null &\n';
+cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote('https://lcy040109.github.io/VynBox/updates/latest.json') + ' >' + shell_quote(dir + '/vf') + ' 2>/dev/null &\n';
 cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote('https://api.github.com/repos/' + GH_VYNBOX_REPO + '/releases/latest') + ' >' + shell_quote(dir + '/gc') + ' 2>/dev/null &\n';
 cmd += 'curl -fsSL --connect-timeout 3 -m 6 ' + shell_quote(GH + 'vernesong/mihomo/releases/expanded_assets/LightGBM-Model') + ' >' + shell_quote(dir + '/lg') + ' 2>/dev/null &\n';
 if (geoip_repo)

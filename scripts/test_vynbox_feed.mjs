@@ -17,6 +17,8 @@ test('classifyVynBoxAsset distinguishes Android APK, OpenWrt 25.12 APK, and Open
 test('buildFeedFromRelease maps published assets cleanly', () => {
   const feed = buildFeedFromRelease({
     tag_name: 'v2.0.0',
+    name: 'VynBox v2.0.0',
+    body: '## Highlights\n- All-platform in-app update prompt\n- Five-core stability',
     draft: false,
     prerelease: false,
     published_at: '2026-12-29T13:05:09Z',
@@ -38,6 +40,8 @@ test('buildFeedFromRelease maps published assets cleanly', () => {
   })
   assert.equal(feed.schemaVersion, 1)
   assert.equal(feed.tag, 'v2.0.0')
+  assert.equal(feed.releaseName, 'VynBox v2.0.0')
+  assert.match(feed.releaseNotes, /All-platform in-app update prompt/)
   assert.equal(feed.assetCount, 2)
   assert.equal(feed.packages['android-arm64-apk'].name, 'VynBox-Android-v2.0.0-arm64-v8a.apk')
   assert.equal(feed.packages['openwrt-2512-a53-apk'].name, 'VynBox-OpenWrt-25.12-v2.0.0-aarch64_cortex-a53.apk')

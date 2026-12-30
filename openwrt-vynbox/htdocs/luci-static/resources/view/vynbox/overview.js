@@ -8,6 +8,15 @@
 
 var CSS = [
   '.cl-wrap{padding:8px 0}',
+  '.cl-update-banner{display:none;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px;padding:11px 14px;border-radius:10px;border:1px solid rgba(56,134,161,.35);background:rgba(56,134,161,.08);color:inherit}',
+  '.cl-update-banner.is-visible{display:flex;animation:cl-fadein .25s ease}',
+  '.cl-update-banner-text{display:flex;flex-direction:column;gap:2px;font-size:12px;line-height:1.45}',
+  '.cl-update-banner-title{font-weight:700;font-size:13px}',
+  '.cl-update-banner-sub{opacity:.76;font-size:11px}',
+  '.cl-update-banner-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}',
+  '.cl-update-btn{padding:4px 12px;border-radius:7px;font-size:12px;font-weight:600;cursor:pointer;border:1px solid rgba(128,128,128,.3);background:transparent;color:inherit;text-decoration:none;display:inline-flex;align-items:center}',
+  '.cl-update-btn-primary{background:#2f7288;border-color:#2f7288;color:#fff!important}',
+  '.cl-update-btn:hover{opacity:.88}',
   '.cl-wrap{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC",sans-serif}',
   '.cl-wrap{--cl-live-title-color:rgba(40,50,68,.62);--cl-live-main-color:rgba(84,96,116,.92);--cl-live-sub-color:rgba(74,86,106,.72);--cl-live-foot-color:rgba(74,86,106,.72);--cl-live-zero-color:rgba(128,128,128,.5)}',
   'body.dark .cl-wrap,body.dark .cl-wrap,body[data-theme="dark"] .cl-wrap,body[data-darkmode="1"] .cl-wrap,body[data-darkmode="true"] .cl-wrap,html.dark .cl-wrap,html.dark .cl-wrap,html[data-theme="dark"] .cl-wrap,html[data-bs-theme="dark"] .cl-wrap,html[data-darkmode="1"] .cl-wrap,html[data-darkmode="true"] .cl-wrap{--cl-live-title-color:rgba(230,238,252,.74);--cl-live-main-color:rgba(228,236,248,.9);--cl-live-sub-color:rgba(208,219,238,.72);--cl-live-foot-color:rgba(208,219,238,.72)}',
@@ -357,6 +366,7 @@ return view.extend({
     this._overviewLoaded = false;
 
     var root = E('div', { 'class': 'cl-wrap vynbox-container cl-overview-page' }, [
+      E('div', { 'class': 'cl-update-banner', id: 'cl-update-banner' }),
       E('div', { 'class': 'cl-cards', id: 'cl-cards' }, this._cards(st, cfgData, ac)),
       E('div', { 'class': 'cl-traffic-wrap', id: 'cl-traffic-wrap' }, [
         this._card(_("Traffic Monitor"), this._renderRealtimePanel(), 'cl-card-traffic')
@@ -372,8 +382,116 @@ return view.extend({
 
     poll.add(L.bind(this._pollOverview, this), 5);
     this._pollOverview();
+    this._scheduleRouterUpdateCheck();
 
     return root;
+  },
+
+  _compareSemver: function (remoteRaw, localRaw) {
+    var parse = function (s) {
+      var m = String(s || '').trim().replace(/^[vV]/, '').match(/^(\d+)(?:\.(\d+))?(?:\.(\d+))?/);
+      if (!m) return null;
+      return [parseInt(m[1], 10) || 0, parseInt(m[2] || '0', 10) || 0, parseInt(m[3] || '0', 10) || 0];
+    };
+    var r = parse(remoteRaw);
+    var l = parse(localRaw);
+    if (!r || !l) return 0;
+    for (var i = 0; i < 3; i++) {
+      if (r[i] !== l[i]) return r[i] > l[i] ? 1 : -1;
+    }
+    return 0;
+  },
+
+  _showRouterUpdateBanner: function (currentVer, remoteTag, releaseUrl) {
+    var banner = document.getElementById('cl-update-banner');
+    if (!banner || !remoteTag) return;
+    var tag = /^v/i.test(remoteTag) ? ('v' + remoteTag.slice(1)) : ('v' + remoteTag);
+    try {
+      if (window.localStorage && localStorage.getItem('vynbox_update_skipped_tag') === tag) return;
+      if (window.sessionStorage && sessionStorage.getItem('vynbox_update_later_tag') === tag) return;
+    } catch (e) {}
+
+    var currentTag = currentVer ? ('v' + String(currentVer).replace(/^[vV]/, '')) : '';
+    var targetUrl = releaseUrl || ('https://github.com/Lcy040109/VynBox/releases/tag/' + tag);
+    var systemUrl = (typeof L !== 'undefined' && L.url) ? L.url('admin', 'services', 'vynbox', 'system') : '';
+
+    banner.innerHTML = '';
+    banner.appendChild(E('div', { 'class': 'cl-update-banner-text' }, [
+      E('div', { 'class': 'cl-update-banner-title' }, '发现 VynBox 新版本 ' + tag + (currentTag ? ('（当前 ' + currentTag + '）') : '')),
+      E('div', { 'class': 'cl-update-banner-sub' }, '您可以选择立即前往更新或下载新安装包，也可以选择暂不更新。')
+    ]));
+
+    var acts = E('div', { 'class': 'cl-update-banner-acts' }, [
+      systemUrl ? E('a', {
+        'class': 'cl-update-btn cl-update-btn-primary',
+        href: systemUrl
+      }, '立即更新') : null,
+      E('a', {
+        'class': systemUrl ? 'cl-update-btn' : 'cl-update-btn cl-update-btn-primary',
+        href: targetUrl,
+        target: '_blank',
+        rel: 'noopener noreferrer'
+      }, '下载安装包'),
+      E('button', {
+        type: 'button',
+        'class': 'cl-update-btn',
+        click: function () {
+          try { if (window.sessionStorage) sessionStorage.setItem('vynbox_update_later_tag', tag); } catch (e) {}
+          banner.classList.remove('is-visible');
+        }
+      }, '暂不更新'),
+      E('button', {
+        type: 'button',
+        'class': 'cl-update-btn',
+        click: function () {
+          try { if (window.localStorage) localStorage.setItem('vynbox_update_skipped_tag', tag); } catch (e) {}
+          banner.classList.remove('is-visible');
+        }
+      }, '跳过此版本')
+    ].filter(Boolean));
+    banner.appendChild(acts);
+    banner.classList.add('is-visible');
+  },
+
+  _scheduleRouterUpdateCheck: function () {
+    var self = this;
+    if (self._routerUpdateCheckScheduled) return;
+    self._routerUpdateCheckScheduled = true;
+    setTimeout(function () {
+      L.resolveDefault(vynbox.version(), {}).then(function (verInfo) {
+        var currentVer = String((verInfo && verInfo.app) || '').trim();
+        if (!currentVer) return;
+        var applyLatest = function (latest) {
+          if (!latest || typeof latest !== 'object') return false;
+          var remote = String(latest.vynbox_tag || latest.vynbox || latest.luci || '').trim();
+          if (!remote) return false;
+          if (self._compareSemver(remote, currentVer) > 0) {
+            self._showRouterUpdateBanner(currentVer, remote, latest.vynbox_url || '');
+            return true;
+          }
+          return true;
+        };
+
+        return L.resolveDefault(vynbox.componentCheckUpdates(), {}).then(function (res) {
+          if (res && res.latest && applyLatest(res.latest)) return;
+          setTimeout(function () {
+            L.resolveDefault(vynbox.componentStatus(), {}).then(function (st) {
+              if (st && st.latest && applyLatest(st.latest)) return;
+              if (typeof window.fetch === 'function') {
+                window.fetch('https://lcy040109.github.io/VynBox/updates/latest.json?t=' + Date.now(), { cache: 'no-store' })
+                  .then(function (r) { return r && r.ok ? r.json() : null; })
+                  .then(function (feed) {
+                    if (feed && feed.tag && self._compareSemver(feed.tag, currentVer) > 0) {
+                      self._showRouterUpdateBanner(currentVer, feed.tag, feed.htmlUrl || '');
+                    }
+                  })
+                  .catch(function () {});
+              }
+            });
+          }, 3500);
+        });
+      }).catch(function () {});
+    }, 1500);
   },
 
   _loadUciInBackground: function () {

@@ -103,7 +103,11 @@ jobs:
           done
           lipo -create "$RUNNER_TEMP/core-arm64" "$RUNNER_TEMP/core-amd64" -output libclash/macos/VynBoxCore
           chmod 755 libclash/macos/VynBoxCore
-          flutter build macos --release --no-pub --target lib/main.dart --dart-define=APP_ENV=stable
+          asset_suffix="macos-x64.dmg"
+          if [[ "$CPU" == "arm64" ]]; then
+            asset_suffix="macos-arm64.dmg"
+          fi
+          flutter build macos --release --no-pub --target lib/main.dart --dart-define=APP_ENV=stable --dart-define="APP_ASSET_SUFFIX=$asset_suffix"
           contents=build/macos/Build/Products/Release/VynBox.app/Contents
           test "$(plutil -extract CFBundleIdentifier raw "$contents/Info.plist")" = "com.vynbox.client"
           test "$(plutil -extract CFBundleShortVersionString raw "$contents/Info.plist")" = "$VERSION"

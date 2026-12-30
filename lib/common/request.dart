@@ -378,8 +378,50 @@ class Request {
   }
 
   Future<Map<String, dynamic>?> checkForUpdate() async {
+    final t = DateTime.now().millisecondsSinceEpoch;
+    final currentVersion = globalState.packageInfo.version;
+    final isPreRelease = globalState.isPreRelease;
+    var anySourceSucceeded = false;
+    Object? lastError;
+
+    // Source 1: Official VynBox GitHub Pages static release feed (fast CDN,
+    // works even before connecting proxy, includes release title & summary).
     try {
-      final t = DateTime.now().millisecondsSinceEpoch;
+      final feedResponse = await _dio
+          .get<dynamic>(
+            '$officialUpdateFeedUrl?t=$t',
+            options: Options(
+              responseType: ResponseType.json,
+              validateStatus: (status) => status != null && status == 200,
+            ),
+          )
+          .timeout(const Duration(seconds: 10));
+      final raw = feedResponse.data;
+      final Map<String, dynamic>? payload = raw is Map<String, dynamic>
+          ? raw
+          : (raw is String ? jsonDecode(raw) as Map<String, dynamic>? : null);
+      if (payload != null) {
+        anySourceSucceeded = true;
+        final feedUpdate = parseUpdateFeedPayload(
+          payload,
+          currentVersion: currentVersion,
+          isCurrentPreRelease: isPreRelease,
+        );
+        if (feedUpdate != null) {
+          return feedUpdate;
+        }
+      }
+    } catch (e) {
+      lastError = e;
+      commonPrint.warn(
+        'Feed update check failed: ${e.formatErrorLog}',
+        module: 'Update',
+      );
+    }
+
+    // Source 2: GitHub Releases latest redirect fallback (also catches a
+    // brand-new release immediately before GitHub Pages finishes syncing).
+    try {
       final response = await _dio
           .get(
             'https://github.com/$repository/releases/latest?t=$t',
@@ -389,27 +431,30 @@ class Request {
                   status != null && status >= 300 && status < 400,
             ),
           )
-          .timeout(const Duration(seconds: 15));
+          .timeout(const Duration(seconds: 12));
+      anySourceSucceeded = true;
       final location = response.headers['location']?.firstOrNull;
       if (location != null && location.contains('/releases/tag/')) {
-        final remoteVersion = location.split('/').last.trim();
-        if (remoteVersion.isNotEmpty) {
-          final version = globalState.packageInfo.version;
-          final compared = utils.compareVersions(
-            remoteVersion.replaceAll('v', ''),
-            version,
-          );
-          final hasUpdate =
-              compared > 0 || (compared == 0 && globalState.isPreRelease);
-          if (!hasUpdate) return null;
+        final remoteVersion = normalizeVersionTag(location.split('/').last);
+        if (remoteVersion.isNotEmpty &&
+            isNewerVersion(
+              remoteTag: remoteVersion,
+              currentVersion: currentVersion,
+              isCurrentPreRelease: isPreRelease,
+            )) {
           return {
             'tag_name': remoteVersion,
-            'html_url': 'https://github.com/$repository/releases/latest',
+            'html_url': 'https://github.com/$repository/releases/tag/$remoteVersion',
+            'source': 'github',
           };
         }
       }
     } catch (e) {
+      lastError = e;
       commonPrint.warn('Check failed: ${e.formatErrorLog}', module: 'Update');
+    }
+
+    if (!anySourceSucceeded && lastError != null) {
       throw appLocalizations.networkErrorRetryLater;
     }
     return null;

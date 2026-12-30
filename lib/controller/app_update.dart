@@ -3,7 +3,7 @@ part of '../controller.dart';
 extension AppControllerUpdate on AppController {
   void _scheduleUpdateCheck() {
     _updateCheckTimer?.cancel();
-    final delay = Duration(seconds: globalState.isStart ? 10 : 30);
+    final delay = Duration(seconds: globalState.isStart ? 3 : 5);
     _updateCheckTimer = Zone.root.run(
       () => Timer(delay, () => unawaited(autoCheckUpdate())),
     );
@@ -72,19 +72,86 @@ extension AppControllerUpdate on AppController {
   }
 
   Future<void> _handleNewVersion(Map<String, dynamic> data) async {
-    await _markAppUpdate(data['tag_name'] as String);
-    await _autoDownloadAppUpdate();
+    final tagName = normalizeVersionTag((data['tag_name'] ?? '').toString());
+    if (tagName.isEmpty) return;
+    final normalizedData = {...data, 'tag_name': tagName};
+    _latestUpdateData = normalizedData;
+    await _markAppUpdate(tagName);
+
+    final prefs = await preferences.sharedPreferencesCompleter.future;
+    final skippedTag = prefs?.getString(skippedUpdateTagKey);
+    if (!shouldAutoPromptUpdate(
+      tagName: tagName,
+      skippedTag: skippedTag,
+      promptedTag: _promptedUpdateTag,
+    )) {
+      return;
+    }
+    if (_isUpdateDialogOpen) return;
+    _promptedUpdateTag = tagName;
+
+    // Show the explicit user-choice update prompt on every platform so the
+    // user always decides whether to update/download or decline.
+    await _showUpdateChoiceDialog(normalizedData, allowSkip: true);
   }
 
-  bool get _isAutoDownloadUpdate {
-    final appSetting = _ref.read(appSettingProvider);
-    return appSetting.autoCheckUpdate && appSetting.autoDownloadUpdate;
-  }
+  Future<void> _showUpdateChoiceDialog(
+    Map<String, dynamic> data, {
+    required bool allowSkip,
+  }) async {
+    final tagName = normalizeVersionTag((data['tag_name'] ?? '').toString());
+    if (tagName.isEmpty) return;
+    await _markAppUpdate(tagName);
+    final status = _ref.read(appUpdateStateProvider)?.status;
+    final supported = appUpdater.isSupported;
+    if (supported && status == AppUpdateStatus.downloading) {
+      return _showUpdateDialog();
+    }
 
-  Future<void> _autoDownloadAppUpdate() async {
-    if (!appUpdater.isSupported || !_isAutoDownloadUpdate) return;
-    if (!globalState.isStart) return;
-    await downloadAppUpdate(silent: true);
+    final releaseUrl = (data['html_url'] ?? '').toString().trim().isNotEmpty
+        ? (data['html_url'] as String).trim()
+        : appUpdater.releaseTagUrl(tagName);
+    final releaseTitle = (data['title'] ?? '').toString().trim();
+    final releaseNotes = (data['notes'] ?? '').toString().trim();
+    final publishedAt = (data['published_at'] ?? '').toString().trim();
+
+    _isUpdateDialogOpen = true;
+    final action = await globalState.showCommonDialog<AppUpdatePromptAction>(
+      child: AppUpdatePromptDialog(
+        currentVersion: globalState.packageInfo.version,
+        tagName: tagName,
+        releaseTitle: releaseTitle.isNotEmpty ? releaseTitle : null,
+        releaseNotes: releaseNotes.isNotEmpty ? releaseNotes : null,
+        publishedAt: publishedAt.isNotEmpty ? publishedAt : null,
+        canDirectDownload: supported,
+        isReadyToInstall: supported && status == AppUpdateStatus.ready,
+        allowSkip: allowSkip,
+        onOpenReleaseNotes: () => globalState.openUrl(releaseUrl),
+      ),
+    );
+    _isUpdateDialogOpen = false;
+
+    if (action == AppUpdatePromptAction.skip) {
+      final prefs = await preferences.sharedPreferencesCompleter.future;
+      await prefs?.setString(skippedUpdateTagKey, tagName);
+      return;
+    }
+    if (action != AppUpdatePromptAction.update) {
+      return;
+    }
+
+    // Clear any previously skipped tag when the user explicitly chooses to update.
+    final prefs = await preferences.sharedPreferencesCompleter.future;
+    if (prefs?.getString(skippedUpdateTagKey) == tagName) {
+      await prefs?.remove(skippedUpdateTagKey);
+    }
+
+    if (!supported) {
+      return globalState.openUrl(releaseUrl);
+    }
+    return status == AppUpdateStatus.ready
+        ? installAppUpdate()
+        : downloadAppUpdate();
   }
 
   bool _isUpdateTag(String tagName) =>
@@ -195,7 +262,11 @@ extension AppControllerUpdate on AppController {
   Future<void> handleAppUpdate() async {
     final update = _ref.read(appUpdateStateProvider);
     if (update == null) return;
-    final data = {'tag_name': update.tagName};
+    final data = _latestUpdateData != null &&
+            normalizeVersionTag((_latestUpdateData!['tag_name'] ?? '').toString()) ==
+                normalizeVersionTag(update.tagName)
+        ? _latestUpdateData!
+        : {'tag_name': update.tagName};
     if (!appUpdater.isSupported) return checkUpdateResultHandle(data: data);
     switch (update.status) {
       case AppUpdateStatus.available:
@@ -203,7 +274,7 @@ extension AppControllerUpdate on AppController {
       case AppUpdateStatus.downloading:
         return _showUpdateDialog();
       case AppUpdateStatus.ready:
-        return installAppUpdate();
+        return _showUpdateChoiceDialog(data, allowSkip: false);
     }
   }
 
@@ -223,30 +294,14 @@ extension AppControllerUpdate on AppController {
       }
       return;
     }
-    final tagName = data['tag_name'] as String;
-    final tagStyle = this.context.textTheme.headlineSmall;
-    await _markAppUpdate(tagName);
-    final status = _ref.read(appUpdateStateProvider)?.status;
-    final supported = appUpdater.isSupported;
-    if (supported && status == AppUpdateStatus.downloading) {
-      return _showUpdateDialog();
-    }
-    final res = await globalState.showMessage(
-      title: appLocalizations.discoverNewVersion,
-      message: TextSpan(text: tagName, style: tagStyle),
-      confirmText: !supported
-          ? appLocalizations.goDownload
-          : status == AppUpdateStatus.ready
-          ? appLocalizations.install
-          : appLocalizations.download,
-      cancelText: supported ? appLocalizations.viewChangelog : null,
-    );
-    if (res == null || (!supported && !res)) return;
-    if (!supported || !res) {
-      return globalState.openUrl(appUpdater.releaseTagUrl(tagName));
-    }
-    return status == AppUpdateStatus.ready
-        ? installAppUpdate()
-        : downloadAppUpdate();
+    final mergedData = {
+      if (_latestUpdateData != null &&
+          normalizeVersionTag((_latestUpdateData!['tag_name'] ?? '').toString()) ==
+              normalizeVersionTag((data['tag_name'] ?? '').toString()))
+        ..._latestUpdateData!,
+      ...data,
+    };
+    _latestUpdateData = mergedData;
+    await _showUpdateChoiceDialog(mergedData, allowSkip: false);
   }
 }
