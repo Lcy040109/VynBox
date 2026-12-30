@@ -419,6 +419,7 @@ class _NetworkDiagnosticsViewState
   Future<void> _openSettingsDialog() async {
     final settings = ref.read(diagnosticsSettingsProvider);
     final urlCtrl = TextEditingController(text: settings.serviceBaseUrl);
+    var preset = settings.servicePreset;
     var maskIp = settings.maskSensitiveIp;
     var periodic = settings.autoPeriodicCheck;
     var interval = settings.periodicIntervalMinutes;
@@ -430,6 +431,7 @@ class _NetworkDiagnosticsViewState
           actions: [
             TextButton(
               onPressed: () {
+                preset = DiagnosticsServicePreset.defaultOneIp;
                 urlCtrl.text = defaultDiagnosticsServiceUrl;
                 setDialogState(() {});
               },
@@ -448,10 +450,44 @@ class _NetworkDiagnosticsViewState
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              DropdownButtonFormField<DiagnosticsServicePreset>(
+                initialValue: preset,
+                decoration: const InputDecoration(
+                  labelText: '出口与质量检测服务源',
+                  border: OutlineInputBorder(),
+                  isDense: true,
+                ),
+                items: [
+                  for (final p in DiagnosticsServicePreset.values)
+                    DropdownMenuItem(
+                      value: p,
+                      child: Text(p.label(isZh: true)),
+                    ),
+                ],
+                onChanged: (v) {
+                  if (v == null) return;
+                  setDialogState(() {
+                    preset = v;
+                    if (v == DiagnosticsServicePreset.defaultOneIp) {
+                      urlCtrl.text = defaultDiagnosticsServiceUrl;
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: 10),
               TextField(
                 controller: urlCtrl,
+                onChanged: (value) {
+                  final normalized = normalizeDiagnosticsBaseUrl(value);
+                  final nextPreset = normalized == defaultDiagnosticsServiceUrl
+                      ? DiagnosticsServicePreset.defaultOneIp
+                      : DiagnosticsServicePreset.vynIpCustom;
+                  if (nextPreset != preset) {
+                    setDialogState(() => preset = nextPreset);
+                  }
+                },
                 decoration: const InputDecoration(
-                  labelText: '自定义检测服务地址 (one-ip)',
+                  labelText: '检测服务地址 (默认 ip.040130.xyz · 支持更换 VynIP)',
                   hintText: defaultDiagnosticsServiceUrl,
                   border: OutlineInputBorder(),
                 ),

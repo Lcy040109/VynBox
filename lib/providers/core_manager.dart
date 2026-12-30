@@ -9,6 +9,7 @@ import 'package:flutter/services.dart';
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/cores/cores.dart';
+import 'package:bett_box/features/network_diagnostics/network_diagnostics.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/providers/app.dart';
 import 'package:bett_box/providers/config.dart';
@@ -551,6 +552,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           return false;
         }
         globalState.showNotifier('已切换并重载：$proxyName（${active.displayName}）');
+        ref.read(homeExitCardProvider.notifier).onProxyRouteSwitched();
         return true;
       }
 
@@ -588,6 +590,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
             await file.writeAsString(updated, flush: true);
           }
           globalState.showNotifier('已切换并重载：$proxyName（${active.displayName}）');
+          ref.read(homeExitCardProvider.notifier).onProxyRouteSwitched();
           return true;
         case ExternalReloadOutcome.validatedIdle:
           if (!p.equals(file.path, runtimePath)) {
@@ -928,17 +931,27 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       );
     }
     state = state.copyWith(isBusy: true, clearLastError: true);
+    CoreSwitchResult? result;
     try {
-      if (system.isAndroid) return await _selectAndroid(mgr, targetCore);
+      if (system.isAndroid) {
+        result = await _selectAndroid(mgr, targetCore);
+        return result;
+      }
       final cfg = await _readConfigForTarget(mgr, targetCore);
-      return await mgr.switchCore(
+      result = await mgr.switchCore(
         targetCore,
         activeProfileYaml: cfg,
         forceIgnoreCompatibilityWarnings: forceIgnoreCompatibilityWarnings,
         onApplyCore: _applyTransaction(mgr),
       );
+      return result;
     } finally {
       state = (system.isAndroid ? state : mgr.state).copyWith(isBusy: false);
+      if (result != null && !result.success) {
+        ref
+            .read(homeExitCardProvider.notifier)
+            .onRuntimeFailure('内核切换未完成或已回滚，已重新核验实际出口');
+      }
     }
   }
 

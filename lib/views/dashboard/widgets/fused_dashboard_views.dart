@@ -13,6 +13,7 @@ import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/state.dart';
 import 'package:bett_box/views/connection/connections.dart';
 import 'package:bett_box/views/core_manager.dart';
+import 'package:bett_box/views/network_diagnostics.dart';
 import 'package:bett_box/views/profiles/add_profile.dart';
 import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter/services.dart';
@@ -261,6 +262,19 @@ mixin _FusedDashboardMixin<T extends ConsumerStatefulWidget>
     );
   }
 
+  void openDiagnosticsCenter() {
+    final isZh = Localizations.localeOf(context).languageCode == 'zh';
+    showExtend(
+      context,
+      props: const ExtendProps(forceFull: true),
+      builder: (_, type) => AdaptiveSheetScaffold(
+        type: type,
+        title: isZh ? '网络检测中心' : 'Network Diagnostics Center',
+        body: const NetworkDiagnosticsView(),
+      ),
+    );
+  }
+
   void openActiveNodePicker(_FusedDashboardData data) {
     if (data.groupName != null && data.outboundMode != Mode.direct) {
       showGroupProxySheet(context, data.groupName!);
@@ -328,11 +342,9 @@ class _LandmarkDashboardViewState extends ConsumerState<LandmarkDashboardView>
       builder: (context, netState, _) {
         final realExitCc = (exitCardState.profile?.countryCode ?? '').trim();
         final countryCode = resolveLandmarkCountryCode(
-          liveCountryCode: realExitCc.isNotEmpty
-              ? realExitCc
-              : netState.ipInfo?.countryCode,
+          liveCountryCode: realExitCc.isNotEmpty ? realExitCc : null,
           activeNodeName: data.nodeName,
-          useProxyExit: data.outboundMode != Mode.direct,
+          useProxyExit: false,
         );
         final flag = countryCodeToFlagEmoji(countryCode);
         final cityLabel = landmarkCityLabel(countryCode, isZh: isZh);
@@ -706,11 +718,9 @@ class _SpotlightDashboardViewState extends ConsumerState<SpotlightDashboardView>
       builder: (context, netState, _) {
         final realExitCc = (exitCardState.profile?.countryCode ?? '').trim();
         final countryCode = resolveLandmarkCountryCode(
-          liveCountryCode: realExitCc.isNotEmpty
-              ? realExitCc
-              : netState.ipInfo?.countryCode,
+          liveCountryCode: realExitCc.isNotEmpty ? realExitCc : null,
           activeNodeName: data.nodeName,
-          useProxyExit: data.outboundMode != Mode.direct,
+          useProxyExit: false,
         );
         final flag = countryCodeToFlagEmoji(countryCode);
         final statusColor = data.displayStart
@@ -831,24 +841,12 @@ class _SpotlightDashboardViewState extends ConsumerState<SpotlightDashboardView>
                               label: data.intakeLabel(isZh),
                               onTap: () => showNetworkSheet(context),
                             ),
-                            if (netState.ipInfo != null)
+                            if (exitCardState.profile != null)
                               _CompactMetaPill(
                                 icon: Icons.public_rounded,
                                 label:
-                                    '${countryCodeToFlagEmoji(netState.ipInfo!.countryCode)} ${netState.ipInfo!.ip}',
-                                onTap: () {
-                                  final raw = detectionState.rawIpInfo;
-                                  if (raw != null) {
-                                    showIpDetailDialog(
-                                      context,
-                                      raw.ip,
-                                      preloaded: raw,
-                                      showRisk:
-                                          detectionState.riskyIp.value ==
-                                          raw.ip,
-                                    );
-                                  }
-                                },
+                                    '${exitCardState.actualMode.shortBadge(isZh: isZh)} · ${countryCodeToFlagEmoji(exitCardState.profile!.countryCode)} ${exitCardState.profile!.displayIp(masked: ref.watch(diagnosticsSettingsProvider).maskSensitiveIp)}',
+                                onTap: openDiagnosticsCenter,
                               ),
                           ],
                         ),
@@ -1023,11 +1021,9 @@ class _MinimalDashboardViewState extends ConsumerState<MinimalDashboardView>
       builder: (context, netState, _) {
         final realExitCc = (exitCardState.profile?.countryCode ?? '').trim();
         final countryCode = resolveLandmarkCountryCode(
-          liveCountryCode: realExitCc.isNotEmpty
-              ? realExitCc
-              : netState.ipInfo?.countryCode,
+          liveCountryCode: realExitCc.isNotEmpty ? realExitCc : null,
           activeNodeName: data.nodeName,
-          useProxyExit: data.outboundMode != Mode.direct,
+          useProxyExit: false,
         );
         final flag = countryCodeToFlagEmoji(countryCode);
         final dividerColor = scheme.outlineVariant.withValues(
@@ -1214,21 +1210,26 @@ class _MinimalDashboardViewState extends ConsumerState<MinimalDashboardView>
                   ),
                   Divider(height: 1, color: dividerColor),
                   _MinimalRow(
-                    label: isZh ? '出口 IP' : 'Egress IP',
-                    value: netState.isLoading
-                        ? (isZh ? '检测中…' : 'Checking…')
-                        : netState.ipInfo != null
-                        ? '${countryCodeToFlagEmoji(netState.ipInfo!.countryCode)} ${netState.ipInfo!.ip}'
+                    label: isZh ? '实际出口 IP' : 'Actual Exit IP',
+                    value: exitCardState.isLoading
+                        ? (isZh ? '核验中…' : 'Verifying…')
+                        : exitCardState.profile != null
+                        ? '${countryCodeToFlagEmoji(exitCardState.profile!.countryCode)} ${exitCardState.profile!.displayIp(masked: ref.watch(diagnosticsSettingsProvider).maskSensitiveIp)}'
                         : (isZh ? '未获取' : 'Unavailable'),
+                    subtitle: exitCardState.profile != null
+                        ? '${exitCardState.actualMode.label(isZh: isZh)} · ${isZh ? '纯净度' : 'Purity'} ${exitCardState.profile!.purityScore?.toString() ?? (isZh ? '未知' : 'Unknown')} · ${isZh ? '风险' : 'Risk'} ${exitCardState.profile!.riskScore?.toString() ?? (isZh ? '未知' : 'Unknown')}'
+                        : exitCardState.actualMode.label(isZh: isZh),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           iconSize: 17,
-                          onPressed: detectionState.toggleIpPrivacy,
+                          onPressed: () => ref
+                              .read(diagnosticsSettingsProvider.notifier)
+                              .toggleMaskIp(),
                           icon: Icon(
-                            detectionState.isIpMasked
+                            ref.watch(diagnosticsSettingsProvider).maskSensitiveIp
                                 ? Icons.visibility_off_outlined
                                 : Icons.visibility_outlined,
                             color: scheme.onSurfaceVariant,
@@ -1237,7 +1238,11 @@ class _MinimalDashboardViewState extends ConsumerState<MinimalDashboardView>
                         IconButton(
                           visualDensity: VisualDensity.compact,
                           iconSize: 17,
-                          onPressed: detectionState.manualRefresh,
+                          onPressed: () => unawaited(
+                            ref
+                                .read(homeExitCardProvider.notifier)
+                                .refresh(force: true),
+                          ),
                           icon: Icon(
                             Icons.refresh_rounded,
                             color: scheme.onSurfaceVariant,
@@ -1245,19 +1250,7 @@ class _MinimalDashboardViewState extends ConsumerState<MinimalDashboardView>
                         ),
                       ],
                     ),
-                    onTap: () {
-                      final raw = detectionState.rawIpInfo;
-                      if (raw != null) {
-                        showIpDetailDialog(
-                          context,
-                          raw.ip,
-                          preloaded: raw,
-                          showRisk: detectionState.riskyIp.value == raw.ip,
-                        );
-                      } else {
-                        detectionState.manualRefresh();
-                      }
-                    },
+                    onTap: openDiagnosticsCenter,
                   ),
                   Divider(height: 1, color: dividerColor),
                   _MinimalRow(

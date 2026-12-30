@@ -348,6 +348,7 @@ extension AppControllerProxies on AppController {
       }
     }
     addCheckIp();
+    _ref.read(homeExitCardProvider.notifier).onProxyRouteSwitched();
     return true;
   }
 

@@ -199,6 +199,22 @@ export const PROTOCOLS = [
 
 export const RELEASES = [
   {
+    version: 'v2.2.1',
+    date: '2026-12-30',
+    titleZh: '首页实际公网出口 IP、纯净度严格核验与全平台状态机优化',
+    titleEn: 'Strict Actual Public Egress IP & Purity Verification Across All Platforms',
+    notesZh: [
+      '<strong>严格以真实实测出口为准</strong>：启动未连代理、或仅选中节点尚未启动时，四套主页风格统一自动展示<strong>本地网络实际公网 IP</strong> 与纯净度/风险分，绝不提前展示未连接节点；仅在代理启动并核验真实出口后才切为已验证代理出口与对应城市地标。',
+      '<strong>切节点/切核/停止/故障闭环与 1:1 IP 绑定</strong>：停止代理或启动/切核失败立即清空旧代理出口并恢复核验本地公网出口；链式代理核验最终落地并预警中转泄漏；纯净度、风险评分、网络类型与归属地严格 1:1 绑定实测 IP（无可靠数据时诚实显未知），且与节点列表手动检测完全隔离。',
+      '<strong>默认 ip.040130.xyz 并预留 VynIP 切换 + OpenWrt 同步</strong>：设置内新增检测源预设（默认 <code>https://ip.040130.xyz/</code> / 后续 <code>VynIP</code> 自定义服务）；OpenWrt LuCI 概览页同步在启停与切核后自动核验实际公网出口与纯净度。'
+    ],
+    notesEn: [
+      '<strong>Strict Real-Probe Actual Egress</strong>: On launch or when selecting a node while disconnected, all 4 home styles strictly show the verified <strong>local network public IP</strong>, purity, and risk score — switching to proxy exit and matching city skyline only after real proxy egress is verified.',
+      '<strong>Lifecycle Recovery, 1:1 IP Binding & Strict Isolation</strong>: Stopping proxy or encountering start/core-switch failures immediately clears stale proxy exits and re-verifies local egress; chain mode warns if exit matches relay IP; purity/risk bind strictly 1:1 to the detected IP and stay isolated from manual per-node checks.',
+      '<strong>VynIP-Ready Service Preset & OpenWrt Parity</strong>: Defaults to <code>https://ip.040130.xyz/</code> with a ready preset for custom <code>VynIP</code> endpoints; OpenWrt LuCI overview now auto-verifies actual egress and purity on load, start/stop, and core switch.'
+    ]
+  },
+  {
     version: 'v2.2.0',
     date: '2026-12-30',
     titleZh: '全平台网络检测中心、IP 质量检测与链式落地可视化（对接 ip.040130.xyz）',

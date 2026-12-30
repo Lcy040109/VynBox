@@ -4751,7 +4751,8 @@ call: function(req) {
 		if (raw_prof) {
 			try {
 				let pf = json(raw_prof);
-				if (type(pf) == 'object') {
+				let pf_ip = (type(pf) == 'object' && pf.ip) ? trim('' + pf.ip) : '';
+				if (type(pf) == 'object' && (!pf_ip || pf_ip == out.ip)) {
 					out.network_type = '' + (pf.network_type || pf.asn_kind || '');
 					if (pf.risk && type(pf.risk) == 'object') out.risk_score = pf.risk.score;
 					if (pf.purity && type(pf.purity) == 'object') out.purity_score = pf.purity.score;
@@ -4768,11 +4769,25 @@ call: function(req) {
 	let running = is_running();
 	let proxy_res = running ? fetch_one(true) : null;
 	let direct_res = fetch_one(false);
+	let actual_mode = 'offline';
+	let actual_res = null;
+	if (running && proxy_res) {
+		actual_mode = 'verified_proxy';
+		actual_res = proxy_res;
+	} else if (running && direct_res) {
+		actual_mode = 'proxy_fallback_local';
+		actual_res = direct_res;
+	} else if (!running && direct_res) {
+		actual_mode = 'local_direct';
+		actual_res = direct_res;
+	}
 	return {
 		success: !!(proxy_res || direct_res),
 		service_url: base,
 		active_core: core,
 		running: running,
+		actual_mode: actual_mode,
+		actual: actual_res,
 		proxy: proxy_res,
 		direct: direct_res
 	};

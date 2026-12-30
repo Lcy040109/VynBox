@@ -386,6 +386,10 @@ return view.extend({
     poll.add(L.bind(this._pollOverview, this), 5);
     this._pollOverview();
     this._scheduleRouterUpdateCheck();
+    setTimeout(L.bind(function () {
+      if (!this._lastDiagRes && !this._diagRunning)
+        this._runRouterExitDiag();
+    }, this), 1200);
 
     return root;
   },
@@ -470,18 +474,26 @@ return view.extend({
     return '***';
   },
 
+  _getDiagServiceUrl: function () {
+    try {
+      var saved = window.localStorage && localStorage.getItem('vynbox_diag_service_url');
+      if (saved && /^https?:\/\//i.test(saved.trim())) return saved.trim().replace(/\/+$/, '');
+    } catch (e) {}
+    return 'https://ip.040130.xyz';
+  },
+
   _renderDiagPanel: function () {
     var self = this;
     var box = E('div', { id: 'cl-diag-body', style: 'display:flex;flex-direction:column;gap:8px;font-size:12px' }, [
       E('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap' }, [
-        E('span', { id: 'cl-diag-summary', style: 'opacity:.78' }, '默认不对后台持续探测；点击「立即检测出口」向 https://ip.040130.xyz/ 发起一次出口 IP 与风险质量检测。'),
+        E('span', { id: 'cl-diag-summary', style: 'opacity:.78' }, '正在准备检测当前路由器实际公网出口（未启动代理时仅展示本地公网出口）…'),
         E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
           E('button', {
             type: 'button',
             'class': 'cl-update-btn cl-update-btn-primary',
             id: 'cl-diag-run-btn',
             click: function () { self._runRouterExitDiag(); }
-          }, '立即检测出口'),
+          }, '刷新实际出口'),
           E('button', {
             type: 'button',
             'class': 'cl-update-btn',
@@ -492,7 +504,7 @@ return view.extend({
           }, '隐藏/显示 IP'),
           E('a', {
             'class': 'cl-update-btn',
-            href: 'https://ip.040130.xyz/',
+            href: self._getDiagServiceUrl() + '/',
             target: '_blank',
             rel: 'noopener noreferrer'
           }, '完整检测站'),
@@ -515,47 +527,62 @@ return view.extend({
     var res = this._lastDiagRes;
     if (!grid || !res) return;
     var mask = !!this._diagMaskIp;
-    var fmt = function (title, item) {
+    var modeMap = {
+      verified_proxy: '代理实际出口（已验证）',
+      local_direct: '本地网络实际出口',
+      proxy_fallback_local: '代理出口异常 · 当前为本地出口',
+      offline: '当前网络不可达'
+    };
+    var modeLabel = modeMap[res.actual_mode] || (res.running ? '代理出口核验中' : '本地网络实际出口');
+    var fmt = function (title, item, emptyHint) {
       if (!item) {
         return E('div', { style: 'padding:8px 10px;border-radius:8px;background:rgba(128,128,128,.06)' }, [
           E('div', { style: 'font-weight:700;margin-bottom:3px' }, title),
-          E('div', { style: 'opacity:.65' }, '未检测到（代理未启动或不可达）')
+          E('div', { style: 'opacity:.65' }, emptyHint || '未检测到（不可达）')
         ]);
       }
       var ipShown = mask ? this._maskIpText(item.ip) : item.ip;
       var loc = [item.country, item.region, item.city].filter(Boolean).join(' · ') || item.country_code || '未知';
       var bcast = item.broadcast === 'native' ? '原生 IP' : (item.broadcast === 'broadcast' ? '广播 IP' : '未知');
+      var purity = (item.purity_score !== null && item.purity_score !== undefined) ? String(item.purity_score) : '未知';
       var risk = (item.risk_score !== null && item.risk_score !== undefined) ? String(item.risk_score) : '未知';
       return E('div', { style: 'padding:8px 10px;border-radius:8px;background:rgba(128,128,128,.06)' }, [
         E('div', { style: 'font-weight:700;margin-bottom:3px' }, title + ' · ' + ipShown),
-        E('div', { style: 'opacity:.85' }, loc + ' · ' + (item.asn ? ('AS' + item.asn + ' ') : '') + (item.isp || '')),
-        E('div', { style: 'opacity:.7;margin-top:2px' }, '类型: ' + (item.network_type || '未知') + ' · ' + bcast + ' · 风险分: ' + risk)
+        E('div', { style: 'opacity:.85' }, loc + ' · ' + (item.asn ? ('AS' + item.asn + ' ') : '') + (item.isp || '未知运营商')),
+        E('div', { style: 'opacity:.75;margin-top:2px' }, '类型: ' + (item.network_type || '未知') + ' · ' + bcast + ' · 纯净度: ' + purity + ' · 风险分: ' + risk)
       ]);
     }.bind(this);
     if (summary) {
-      summary.textContent = '内核: ' + (res.active_core || '-') + ' · 检测源: ' + (res.service_url || 'https://ip.040130.xyz') + '（不上传任何密码或订阅）';
+      summary.textContent = '状态: ' + modeLabel + ' · 内核: ' + (res.active_core || '-') + ' · 检测源: ' + (res.service_url || this._getDiagServiceUrl()) + '（严格绑定真实公网 IP，不上传凭据）';
     }
     grid.innerHTML = '';
-    grid.appendChild(fmt('代理出口 (PROXY)', res.proxy));
-    grid.appendChild(fmt('本地直连 (DIRECT)', res.direct));
+    grid.appendChild(fmt('当前实际出口 · ' + modeLabel, res.actual, res.running ? '代理与本地出口均不可达' : '未检测到本地公网出口'));
+    if (res.running && res.direct) {
+      grid.appendChild(fmt('本地直连对照 (DIRECT)', res.direct, '本地直连不可达'));
+    }
   },
 
   _runRouterExitDiag: function () {
     var self = this;
     var btn = document.getElementById('cl-diag-run-btn');
     var summary = document.getElementById('cl-diag-summary');
-    if (self._diagRunning) return;
+    var svcUrl = self._getDiagServiceUrl();
+    self._diagGen = (self._diagGen || 0) + 1;
+    var myGen = self._diagGen;
     self._diagRunning = true;
-    if (btn) { btn.disabled = true; btn.textContent = '检测中…'; }
-    if (summary) summary.textContent = '正在向 https://ip.040130.xyz/ 检测代理出口与本地直连…';
-    L.resolveDefault(vynbox.diagExitIp('https://ip.040130.xyz'), { success: false }).then(function (res) {
+    if (btn) { btn.disabled = true; btn.textContent = '核验中…'; }
+    if (summary) summary.textContent = '正在向 ' + svcUrl + '/ 核验当前实际公网出口与纯净度…';
+    L.resolveDefault(vynbox.diagExitIp(svcUrl), { success: false }).then(function (res) {
+      if (myGen !== self._diagGen) return;
       self._lastDiagRes = res || {};
       self._paintRouterDiag();
     }).catch(function () {
+      if (myGen !== self._diagGen) return;
       if (summary) summary.textContent = '检测失败，请稍后重试（不影响路由器正常代理）';
     }).then(function () {
+      if (myGen !== self._diagGen) return;
       self._diagRunning = false;
-      if (btn) { btn.disabled = false; btn.textContent = '立即检测出口'; }
+      if (btn) { btn.disabled = false; btn.textContent = '刷新实际出口'; }
     });
   },
 
@@ -956,7 +983,10 @@ return view.extend({
         self._coreSwitchTarget = '';
         self._lastRenderSig = null;   /* 状态卡被进度文字覆盖过，强制重建 */
         self._showCoreSwitchHint(hint, hintMs);
-        return L.resolveDefault(self._pollOverview(true));
+        return L.resolveDefault(self._pollOverview(true)).then(function () {
+          self._lastDiagRes = null;
+          setTimeout(function () { self._runRouterExitDiag(); }, 1000);
+        });
       });
   },
 
@@ -2357,6 +2387,8 @@ return view.extend({
       self._op   = null;
       self._lastRenderSig = null;   /* 开关被提前翻转过，失败时也要还原 */
       self._pollOverview(true);
+      self._lastDiagRes = null;
+      setTimeout(function () { self._runRouterExitDiag(); }, opKey === 'stop' ? 350 : 1200);
     }
 
     Promise.resolve().then(fn).then(function (r) {

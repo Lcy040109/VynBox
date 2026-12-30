@@ -10,6 +10,7 @@ import 'package:archive/archive_io.dart';
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
+import 'package:bett_box/features/network_diagnostics/network_diagnostics.dart';
 import 'package:bett_box/features/phase5/profile_guard.dart';
 import 'package:bett_box/helper/helper.dart';
 import 'package:bett_box/models/local_nodes.dart';
@@ -321,10 +322,17 @@ class AppController {
 
   Future<void> _changeAppleVpn(bool start) async {
     try {
-      if (!start) return await appleTunnel.change(null);
+      if (!start) {
+        await appleTunnel.change(null);
+        _ref.read(homeExitCardProvider.notifier).onProxyStopped();
+        return;
+      }
       final state = await appleTunnel.refresh();
       if (state != AppleTunnelState.disconnected) {
         globalState.showNotifier('VPN 未就绪，请检查系统连接状态、签名与权限。');
+        _ref
+            .read(homeExitCardProvider.notifier)
+            .onRuntimeFailure('VPN 未就绪，已重新核验当前实际出口');
         return;
       }
       final approved = await globalState.showMessage(
@@ -334,11 +342,17 @@ class AppController {
       if (approved != true || !context.mounted) return;
       if (!await _setupCoreConfig(enableTun: false)) {
         globalState.showNotifier('请先添加节点或导入配置。');
+        _ref
+            .read(homeExitCardProvider.notifier)
+            .onRuntimeFailure('配置未就绪，保持本地实际出口');
         return;
       }
       final handler = clashCore.clashInterface as AppleClashHandler;
       await appleTunnel.change(handler.connectionConfig());
       globalState.showNotifier('已请求启动，请以系统 VPN 状态为准。');
+      _ref
+          .read(homeExitCardProvider.notifier)
+          .scheduleActualExitCheck(delay: const Duration(seconds: 2));
       _scheduleUpdateCheck();
     } on FormatException catch (e) {
       globalState.showNotifier(
@@ -346,8 +360,14 @@ class AppController {
             ? e.message
             : '当前内核不支持此配置，请检查节点参数或切回 Mihomo。',
       );
+      _ref
+          .read(homeExitCardProvider.notifier)
+          .onRuntimeFailure('当前内核配置不兼容，已重新核验本地出口');
     } catch (_) {
       globalState.showNotifier('VPN 操作未确认，请检查节点、签名和系统授权。');
+      _ref
+          .read(homeExitCardProvider.notifier)
+          .onRuntimeFailure('VPN 启动未确认，已重新核验本地出口');
     }
   }
 
@@ -362,7 +382,13 @@ class AppController {
       if (globalState.isStart && !_ref.read(runTimeProvider.notifier).isStart) {
         _ref.read(runTimeProvider.notifier).value = 0;
       }
-      if (globalState.isStart) _scheduleUpdateCheck();
+      if (globalState.isStart) {
+        _scheduleUpdateCheck();
+      } else {
+        _ref
+            .read(homeExitCardProvider.notifier)
+            .onRuntimeFailure('代理启动未成功，已重新核验当前实际出口');
+      }
     } else {
       final coreMgr = CoreManager.maybeInstance;
       if (system.isDesktop &&
@@ -377,6 +403,7 @@ class AppController {
       _ref.read(trafficsProvider.notifier).clear();
       _ref.read(totalTrafficProvider.notifier).value = Traffic();
       _ref.read(runTimeProvider.notifier).value = null;
+      _ref.read(homeExitCardProvider.notifier).onProxyStopped();
       addCheckIpNumDebounce();
     }
   }

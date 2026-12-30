@@ -286,8 +286,12 @@ class OneIpDiagnosticsClient {
     final bgpPeers = _parseBgpUpstreams(networkJson);
     final extraGeo = _parseLookupGeoSources(lookupJson);
 
+    final profileIp = (profileJson?['ip'] ?? '').toString().trim();
+    final profileMatchesIp =
+        profileJson != null && (profileIp.isEmpty || profileIp == ip);
+
     final OneIpProfile merged;
-    if (profileJson != null) {
+    if (profileMatchesIp) {
       merged = OneIpProfile.fromProfileJson(
         profileJson,
         base: baseProfile,

@@ -12,12 +12,14 @@ import 'package:material_ui/material_ui.dart';
 
 import 'country_landmark_art.dart';
 
-/// Entry Point #1: Real-time Exit IP & Network Quality Card on the Home screen.
+/// Entry Point #1: Real-time Actual Public Egress IP & Purity/Quality Card on Home.
 ///
-/// Displays public IP, country/region/city + flag, ISP, ASN, network type,
-/// IPv4/IPv6 status, active core, current proxy node, final landing IP,
-/// latency, hide-IP toggle, copy action, manual refresh, and a direct shortcut
-/// to the full Network Diagnostics Center.
+/// Strictly reflects the device's verified actual public egress IP:
+/// - Proxy stopped (even if a node is selected): shows verified local public IP.
+/// - Proxy running & egress verified: shows verified proxy exit IP (+ final landing IP).
+/// - Proxy failed / core rollback: clears stale proxy IP and shows actual fallback/offline state.
+/// - Purity score, risk score, network type, and location are bound 1:1 to [profile.ip];
+///   missing fields honestly display `未知` / `Unknown`.
 class VynBoxExitIpCard extends ConsumerWidget {
   final CoreKind activeCore;
   final String activeNodeName;
@@ -32,33 +34,7 @@ class VynBoxExitIpCard extends ConsumerWidget {
     this.compact = false,
   });
 
-  Future<void> _handleRefresh(BuildContext context, WidgetRef ref) async {
-    final settings = ref.read(diagnosticsSettingsProvider);
-    if (!settings.privacyNoticeAccepted) {
-      final isZh = Localizations.localeOf(context).languageCode == 'zh';
-      final approved = await globalState.showCommonDialog<bool>(
-        child: CommonDialog(
-          title: isZh ? '网络检测隐私告知' : 'Diagnostics Privacy Notice',
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: Text(isZh ? '取消' : 'Cancel'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: Text(isZh ? '知悉并检测' : 'Continue'),
-            ),
-          ],
-          child: Text(
-            isZh
-                ? '出口 IP 与质量检测会向您配置的检测服务（当前：${settings.serviceBaseUrl}）发起标准 HTTPS 探测请求，不会上传任何节点密码、订阅链接、私钥或认证凭据。\n\n默认不会在后台持续检测，仅在您手动刷新或自行开启定时检测时执行。'
-                : 'Exit IP & quality checks send standard HTTPS requests to your configured diagnostics service (${settings.serviceBaseUrl}). No node passwords, subscription URLs, private keys, or credentials are ever uploaded.',
-          ),
-        ),
-      );
-      if (approved != true) return;
-      await ref.read(diagnosticsSettingsProvider.notifier).acceptPrivacyNotice();
-    }
+  Future<void> _handleRefresh(WidgetRef ref) async {
     await ref.read(homeExitCardProvider.notifier).refresh(force: true);
   }
 
@@ -77,24 +53,48 @@ class VynBoxExitIpCard extends ConsumerWidget {
 
   Future<void> _copySummary(
     BuildContext context,
+    HomeExitCardState exitState,
     OneIpProfile profile, {
     required bool masked,
     required bool isZh,
   }) async {
     final ip = profile.displayIp(masked: masked);
+    final unknown = isZh ? '未知' : 'Unknown';
     final lines = [
+      '${isZh ? '出口状态' : 'Egress Mode'}: ${exitState.actualMode.label(isZh: isZh)}',
       'IP: $ip',
-      if (profile.locationText.isNotEmpty) '地区: ${profile.locationText}',
-      if (profile.isp.isNotEmpty) '运营商: ${profile.isp}',
-      if (profile.asnLabel.isNotEmpty) 'ASN: ${profile.asnLabel}',
-      '网络类型: ${profile.networkClass.label(isZh: isZh)} (${profile.broadcastKind.label(isZh: isZh)})',
-      '内核: ${activeCore.displayName}',
-      '节点: $activeNodeName',
-      if (profile.riskScore != null) '风险评分: ${profile.riskScore}',
-      if (profile.latencyMs != null) '延迟: ${profile.latencyMs}ms',
+      '${isZh ? '归属地' : 'Location'}: ${profile.locationText.isNotEmpty ? profile.locationText : unknown}',
+      '${isZh ? '运营商' : 'ISP'}: ${profile.isp.isNotEmpty ? profile.isp : unknown}',
+      'ASN: ${profile.asnLabel.isNotEmpty ? profile.asnLabel : unknown}',
+      '${isZh ? '网络类型' : 'Network Type'}: ${profile.networkClass.label(isZh: isZh)} (${profile.broadcastKind.label(isZh: isZh)})',
+      '${isZh ? '纯净度' : 'Purity'}: ${profile.purityScore != null ? '${profile.purityScore}' : unknown}',
+      '${isZh ? '风险评分' : 'Risk Score'}: ${profile.riskScore != null ? '${profile.riskScore} (${profile.riskLevel.label(isZh: isZh)})' : unknown}',
+      if (exitState.isVerifiedProxy) ...[
+        '${isZh ? '内核' : 'Core'}: ${exitState.verifiedCoreName ?? activeCore.displayName}',
+        if ((exitState.verifiedNodeName ?? '').isNotEmpty)
+          '${isZh ? '实际节点' : 'Verified Node'}: ${exitState.verifiedNodeName}',
+      ] else
+        '${isZh ? '实际路径' : 'Actual Path'}: ${isZh ? '本地网络直连' : 'Local Network Direct'}',
+      if (profile.latencyMs != null) '${isZh ? '探测延迟' : 'Probe RTT'}: ${profile.latencyMs}ms',
     ];
     await Clipboard.setData(ClipboardData(text: lines.join('\n')));
-    globalState.showNotifier(isZh ? '已复制出口信息' : 'Exit info copied');
+    globalState.showNotifier(isZh ? '已复制实际出口信息' : 'Actual exit info copied');
+  }
+
+  Color _modeBadgeColor(ActualEgressMode mode, ColorScheme scheme) {
+    return switch (mode) {
+      ActualEgressMode.verifiedProxy => const Color(0xFF16A34A),
+      ActualEgressMode.localDirect => scheme.primary,
+      ActualEgressMode.proxyFallbackLocal => const Color(0xFFD97706),
+      ActualEgressMode.networkOffline => scheme.error,
+    };
+  }
+
+  Color _purityColor(int? score, ColorScheme scheme) {
+    if (score == null) return scheme.onSurfaceVariant;
+    if (score >= 75) return const Color(0xFF16A34A);
+    if (score >= 50) return const Color(0xFFD97706);
+    return scheme.error;
   }
 
   @override
@@ -106,6 +106,7 @@ class VynBoxExitIpCard extends ConsumerWidget {
     final settings = ref.watch(diagnosticsSettingsProvider);
     final profile = exitState.profile;
     final masked = settings.maskSensitiveIp;
+    final unknown = isZh ? '未知' : 'Unknown';
 
     final flag = profile != null && profile.countryCode.length == 2
         ? countryCodeToFlagEmoji(profile.countryCode)
@@ -113,10 +114,14 @@ class VynBoxExitIpCard extends ConsumerWidget {
     final displayIp = profile != null
         ? profile.displayIp(masked: masked)
         : (exitState.isLoading
-              ? (isZh ? '正在检测实时出口…' : 'Probing exit IP…')
-              : (isZh ? '点击刷新检测出口 IP' : 'Tap refresh to probe exit IP'));
-    final latency = profile?.latencyMs ?? nodeDelayMs;
-    final hasChain = exitState.activeChain.length >= 4;
+              ? (isZh ? '正在检测当前实际公网出口…' : 'Probing actual public exit IP…')
+              : (exitState.actualMode == ActualEgressMode.networkOffline
+                    ? (isZh ? '当前网络不可达' : 'Network unreachable')
+                    : (isZh ? '点击刷新检测实际出口 IP' : 'Tap refresh to probe exit IP')));
+    final latency = profile?.latencyMs;
+    final hasChain = exitState.isVerifiedProxy && exitState.activeChain.length >= 4;
+    final modeColor = _modeBadgeColor(exitState.actualMode, scheme);
+    final serviceHost = Uri.tryParse(settings.serviceBaseUrl)?.host ?? settings.serviceBaseUrl;
 
     return Material(
       color: scheme.surfaceContainerHighest.withValues(
@@ -136,7 +141,35 @@ class VynBoxExitIpCard extends ConsumerWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              // Top bar: flag + public IP + action icons
+              // Authoritative actual egress status badge row
+              Row(
+                children: [
+                  _Pill(
+                    label: exitState.actualMode.label(isZh: isZh),
+                    color: modeColor,
+                  ),
+                  if (exitState.isLoading) ...[
+                    const SizedBox(width: 6),
+                    Text(
+                      isZh ? '核验中…' : 'Verifying…',
+                      style: context.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                  const Spacer(),
+                  if (profile != null)
+                    Text(
+                      '${profile.checkedAt.hour.toString().padLeft(2, '0')}:${profile.checkedAt.minute.toString().padLeft(2, '0')}:${profile.checkedAt.second.toString().padLeft(2, '0')}',
+                      style: context.textTheme.labelSmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              // Main bar: flag + public IP + action icons
               Row(
                 children: [
                   Text(flag, style: const TextStyle(fontSize: 20)),
@@ -173,9 +206,11 @@ class VynBoxExitIpCard extends ConsumerWidget {
                             ],
                           ],
                         ),
-                        if (profile != null && profile.locationText.isNotEmpty)
+                        if (profile != null)
                           Text(
-                            profile.locationText,
+                            profile.locationText.isNotEmpty
+                                ? profile.locationText
+                                : '${isZh ? '归属地' : 'Location'}: $unknown',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: context.textTheme.bodySmall?.copyWith(
@@ -185,7 +220,7 @@ class VynBoxExitIpCard extends ConsumerWidget {
                         else if (exitState.error != null)
                           Text(
                             exitState.error!,
-                            maxLines: 1,
+                            maxLines: 2,
                             overflow: TextOverflow.ellipsis,
                             style: context.textTheme.bodySmall?.copyWith(
                               color: scheme.error,
@@ -198,8 +233,9 @@ class VynBoxExitIpCard extends ConsumerWidget {
                     visualDensity: VisualDensity.compact,
                     iconSize: 17,
                     tooltip: isZh ? '隐藏/显示 IP' : 'Mask IP',
-                    onPressed: () =>
-                        ref.read(diagnosticsSettingsProvider.notifier).toggleMaskIp(),
+                    onPressed: () => ref
+                        .read(diagnosticsSettingsProvider.notifier)
+                        .toggleMaskIp(),
                     icon: Icon(
                       masked
                           ? Icons.visibility_off_outlined
@@ -214,6 +250,7 @@ class VynBoxExitIpCard extends ConsumerWidget {
                       onPressed: () => unawaited(
                         _copySummary(
                           context,
+                          exitState,
                           profile,
                           masked: masked,
                           isZh: isZh,
@@ -224,10 +261,10 @@ class VynBoxExitIpCard extends ConsumerWidget {
                   IconButton(
                     visualDensity: VisualDensity.compact,
                     iconSize: 18,
-                    tooltip: isZh ? '刷新出口检测' : 'Refresh exit check',
+                    tooltip: isZh ? '刷新实际出口检测' : 'Refresh actual exit check',
                     onPressed: exitState.isLoading
                         ? () => ref.read(homeExitCardProvider.notifier).cancel()
-                        : () => unawaited(_handleRefresh(context, ref)),
+                        : () => unawaited(_handleRefresh(ref)),
                     icon: exitState.isLoading
                         ? SizedBox(
                             width: 15,
@@ -241,31 +278,72 @@ class VynBoxExitIpCard extends ConsumerWidget {
                   ),
                 ],
               ),
+              if (exitState.statusNotice != null &&
+                  exitState.statusNotice!.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  exitState.statusNotice!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.textTheme.labelSmall?.copyWith(
+                    color: exitState.actualMode == ActualEgressMode.networkOffline
+                        ? scheme.error
+                        : const Color(0xFFD97706),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              if (exitState.chainWarning != null &&
+                  exitState.chainWarning!.trim().isNotEmpty) ...[
+                const SizedBox(height: 6),
+                Text(
+                  exitState.chainWarning!,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: context.textTheme.labelSmall?.copyWith(
+                    color: const Color(0xFFD97706),
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
               const SizedBox(height: 8),
-              // Detail pills: ISP / ASN / Network Type / Native / IPv4 / IPv6 / Risk
+              // Detail pills: Actual path / Core / ISP / ASN / Network Type / Purity / Risk / Landing
               Wrap(
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  _Pill(
-                    label: '${isZh ? '内核' : 'Core'}: ${activeCore.displayName}',
-                    color: scheme.primary,
-                  ),
-                  _Pill(
-                    label: '${isZh ? '节点' : 'Node'}: $activeNodeName',
-                    color: scheme.secondary,
-                  ),
-                  if (profile != null) ...[
-                    if (profile.asnLabel.isNotEmpty || profile.isp.isNotEmpty)
-                      _Pill(
-                        label: [
-                          profile.asnLabel,
-                          profile.isp,
-                        ].where((s) => s.isNotEmpty).join(' · '),
-                        color: scheme.onSurfaceVariant,
-                      ),
+                  if (exitState.isVerifiedProxy) ...[
                     _Pill(
-                      label: profile.networkClass.label(isZh: isZh),
+                      label:
+                          '${isZh ? '内核' : 'Core'}: ${exitState.verifiedCoreName ?? activeCore.displayName}',
+                      color: scheme.primary,
+                    ),
+                    if ((exitState.verifiedNodeName ?? '').isNotEmpty)
+                      _Pill(
+                        label:
+                            '${isZh ? '实际节点' : 'Node'}: ${exitState.verifiedNodeName}',
+                        color: scheme.secondary,
+                      ),
+                  ] else
+                    _Pill(
+                      label: isZh
+                          ? '实际路径: 本地网络直连'
+                          : 'Actual Path: Local Direct',
+                      color: scheme.onSurfaceVariant,
+                    ),
+                  if (profile != null) ...[
+                    _Pill(
+                      label: (profile.asnLabel.isNotEmpty || profile.isp.isNotEmpty)
+                          ? [
+                              profile.asnLabel,
+                              profile.isp,
+                            ].where((s) => s.isNotEmpty).join(' · ')
+                          : '${isZh ? '运营商' : 'ISP'}: $unknown',
+                      color: scheme.onSurfaceVariant,
+                    ),
+                    _Pill(
+                      label:
+                          '${isZh ? '类型' : 'Type'}: ${profile.networkClass.label(isZh: isZh)}',
                       color: scheme.tertiary,
                     ),
                     if (profile.broadcastKind != IpBroadcastKind.unknown)
@@ -276,27 +354,33 @@ class VynBoxExitIpCard extends ConsumerWidget {
                             : const Color(0xFFD97706),
                       ),
                     _Pill(
+                      label: profile.purityScore != null
+                          ? '${isZh ? '纯净度' : 'Purity'} ${profile.purityScore}'
+                          : '${isZh ? '纯净度' : 'Purity'}: $unknown',
+                      color: _purityColor(profile.purityScore, scheme),
+                    ),
+                    _Pill(
+                      label: profile.riskScore != null
+                          ? '${isZh ? '风险' : 'Risk'} ${profile.riskScore} (${profile.riskLevel.label(isZh: isZh)})'
+                          : '${isZh ? '风险评分' : 'Risk'}: $unknown',
+                      color: switch (profile.riskLevel) {
+                        DiagnosticRiskLevel.low => const Color(0xFF16A34A),
+                        DiagnosticRiskLevel.medium => const Color(0xFFD97706),
+                        DiagnosticRiskLevel.high ||
+                        DiagnosticRiskLevel.veryHigh => scheme.error,
+                        DiagnosticRiskLevel.unknown => scheme.onSurfaceVariant,
+                      },
+                    ),
+                    _Pill(
                       label:
                           'IPv4 ${profile.ipv4Address != null ? '✓' : '—'} · IPv6 ${profile.ipv6Address != null ? '✓' : '—'}',
                       color: scheme.onSurfaceVariant,
                     ),
-                    if (profile.riskScore != null)
-                      _Pill(
-                        label:
-                            '${isZh ? '风险' : 'Risk'} ${profile.riskScore} (${profile.riskLevel.label(isZh: isZh)})',
-                        color: switch (profile.riskLevel) {
-                          DiagnosticRiskLevel.low => const Color(0xFF16A34A),
-                          DiagnosticRiskLevel.medium => const Color(0xFFD97706),
-                          DiagnosticRiskLevel.high ||
-                          DiagnosticRiskLevel.veryHigh => scheme.error,
-                          DiagnosticRiskLevel.unknown => scheme.onSurfaceVariant,
-                        },
-                      ),
                     if (hasChain)
                       _Pill(
                         label:
                             '${isZh ? '最终落地' : 'Landing'}: ${profile.displayIp(masked: masked)}',
-                        color: scheme.primary,
+                        color: const Color(0xFF16A34A),
                       ),
                   ],
                 ],
@@ -314,8 +398,8 @@ class VynBoxExitIpCard extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         isZh
-                            ? '打开完整网络检测中心（one-ip · DNS/WebRTC/AI/流媒体/链式检测）'
-                            : 'Open Network Diagnostics Center (one-ip · DNS/AI/Streaming/Chain)',
+                            ? '检测源: $serviceHost · 打开完整网络检测中心'
+                            : 'Source: $serviceHost · Open Diagnostics Center',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: context.textTheme.labelSmall?.copyWith(

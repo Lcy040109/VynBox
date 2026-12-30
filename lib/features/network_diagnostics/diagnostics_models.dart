@@ -3,6 +3,48 @@ import 'package:bett_box/cores/cores.dart';
 /// Default upstream IP & network diagnostics service configured for VynBox.
 const defaultDiagnosticsServiceUrl = 'https://ip.040130.xyz';
 
+/// Preset identifier for diagnostics service selection (default `ip.040130.xyz`
+/// or future self-hosted VynIP service).
+enum DiagnosticsServicePreset {
+  defaultOneIp,
+  vynIpCustom;
+
+  String label({required bool isZh}) => switch (this) {
+    DiagnosticsServicePreset.defaultOneIp =>
+      isZh ? '默认服务 (ip.040130.xyz)' : 'Default (ip.040130.xyz)',
+    DiagnosticsServicePreset.vynIpCustom =>
+      isZh ? 'VynIP / 自定义服务' : 'VynIP / Custom Service',
+  };
+}
+
+/// Verified actual egress mode displayed on the Home Exit IP card.
+/// Always reflects real network probing — never inferred from UI toggle or
+/// selected-but-disconnected node state.
+enum ActualEgressMode {
+  localDirect,
+  verifiedProxy,
+  proxyFallbackLocal,
+  networkOffline;
+
+  String label({required bool isZh}) => switch (this) {
+    ActualEgressMode.localDirect =>
+      isZh ? '本地网络实际出口' : 'Local Network Exit',
+    ActualEgressMode.verifiedProxy =>
+      isZh ? '代理实际出口（已验证）' : 'Verified Proxy Exit',
+    ActualEgressMode.proxyFallbackLocal =>
+      isZh ? '代理出口异常 · 实测本地出口' : 'Proxy Unverified · Local Exit',
+    ActualEgressMode.networkOffline =>
+      isZh ? '网络异常 · 无法获取真实出口' : 'Network Offline / Unreachable',
+  };
+
+  String shortBadge({required bool isZh}) => switch (this) {
+    ActualEgressMode.localDirect => isZh ? '本地出口' : 'Local',
+    ActualEgressMode.verifiedProxy => isZh ? '代理出口' : 'Proxy',
+    ActualEgressMode.proxyFallbackLocal => isZh ? '回退本地' : 'Fallback',
+    ActualEgressMode.networkOffline => isZh ? '网络异常' : 'Offline',
+  };
+}
+
 /// SharedPreferences keys for diagnostics settings and history.
 const diagnosticsSettingsPrefKey = 'vynbox_diag_settings_v1';
 const diagnosticsHistoryPrefKey = 'vynbox_diag_history_v1';
@@ -134,6 +176,11 @@ class DiagnosticsSettings {
     this.autoPeriodicCheck = false,
     this.periodicIntervalMinutes = 15,
   });
+
+  DiagnosticsServicePreset get servicePreset =>
+      normalizeDiagnosticsBaseUrl(serviceBaseUrl) == defaultDiagnosticsServiceUrl
+      ? DiagnosticsServicePreset.defaultOneIp
+      : DiagnosticsServicePreset.vynIpCustom;
 
   DiagnosticsSettings copyWith({
     String? serviceBaseUrl,
@@ -390,6 +437,10 @@ class OneIpProfile {
 
   /// Parses the full `/api/ip/profile/{ip}` JSON response without fabricating
   /// missing fields (absent indicators stay `null` / `unknown`).
+  ///
+  /// Enforces strict 1:1 IP binding: if [base] carries a detected public IP and
+  /// [json] reports a *different* IP address, mismatched quality fields are
+  /// rejected so purity/risk/network-type never belong to another IP.
   factory OneIpProfile.fromProfileJson(
     Map<String, dynamic> json, {
     OneIpProfile? base,
@@ -403,9 +454,22 @@ class OneIpProfile {
     String? ipv6Address,
     String? dataSource,
   }) {
+    final jsonIp = (json['ip'] ?? '').toString().trim();
+    final baseIp = (base?.ip ?? '').trim();
+    if (baseIp.isNotEmpty && jsonIp.isNotEmpty && jsonIp != baseIp) {
+      // Strict IP-binding guard: reject mismatched quality payload.
+      return base!.copyWith(
+        coreKind: coreKind ?? base.coreKind,
+        routeMode: routeMode ?? base.routeMode,
+        routeLabel: routeLabel ?? base.routeLabel,
+        latencyMs: latencyMs ?? base.latencyMs,
+        ipv4Address: ipv4Address ?? base.ipv4Address,
+        ipv6Address: ipv6Address ?? base.ipv6Address,
+      );
+    }
     final ip = _firstNonEmpty([
-      json['ip']?.toString(),
-      base?.ip,
+      jsonIp,
+      baseIp,
     ]);
     final countryCode = _firstNonEmpty([
       json['countryCode']?.toString(),
