@@ -70,12 +70,12 @@ VynBox 将内核选择、节点管理和规则配置放在同一个客户端里�
 
 前往 [VynBox 官方网站](https://lcy040109.github.io/VynBox/) 或 [GitHub Releases](https://github.com/Lcy040109/VynBox/releases) 选择正式版，先核对 SHA256SUMS.txt。详见 [按平台安装、升级与回退](INSTALL.md)、[更新日志](CHANGELOG.md)、[网络检测矩阵](./docs/NETWORK_DIAGNOSTICS_MATRIX.md) 和 [第三方声明](THIRD_PARTY_NOTICES.md)。
 
-| 平台 | v2.2.1 安装包 | 使用范围 |
+| 平台 | v2.2.2 安装包 | 使用范围 |
 | --- | --- | --- |
-| Android ARM64 | `VynBox-Android-v2.2.1-arm64-v8a.apk` | 仅手机或平板，原签名 + 16 KB 对齐，内置全部五核（**默认 Concord `libconcord.so`**）、四套主页风格、OLED 纯黑、网络检测中心与应用内新版本推送 |
-| Windows x64 | `VynBox-Windows-v2.2.1-x64.exe` | 安装版与 Portable.zip 均内置全部五核（**默认 Concord**）、Tailscale / 本机回环 MCP 控制台与网络检测中心，另提供独立 Optional-Cores.zip |
-| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v2.2.1-架构.ipk` | 单包合并（内置 `mihomo` 稳定版，进入 **系统 → 五内核管理** 或 **概览页内核栏** 可按需一键下载切换五内核，亦提供独立 `vynbox-core-concord` 包） |
-| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v2.2.1-架构.apk` | 单包合并（apk-tools）；内置五内核一键下载切换与路由器出口 IP 质量检测，亦可单独安装 `vynbox-core-concord`。不可用于 Android |
+| Android ARM64 | `VynBox-Android-v2.2.2-arm64-v8a.apk` | 仅手机或平板，原签名 + 16 KB 对齐，内置全部五核（**默认 Concord `libconcord.so`**）、物理网络 / `VpnService.protect()` 真直连绕过、四套主页风格、OLED 纯黑、网络检测中心与应用内新版本推送 |
+| Windows x64 | `VynBox-Windows-v2.2.2-x64.exe` | 安装版与 Portable.zip 均内置全部五核（**默认 Concord**）、Tailscale / 本机回环 MCP 控制台与多源交叉验证网络检测中心，另提供独立 Optional-Cores.zip |
+| OpenWrt / ImmortalWrt 24.10 | `VynBox-OpenWrt-24.10-v2.2.2-架构.ipk` | 单包合并（内置 `mihomo` 稳定版，进入 **系统 → 五内核管理** 或 **概览页内核栏** 可按需一键下载切换五内核，亦提供独立 `vynbox-core-concord` 包） |
+| OpenWrt / ImmortalWrt 25.12 | `VynBox-OpenWrt-25.12-v2.2.2-架构.apk` | 单包合并（apk-tools）；内置五内核一键下载切换与物理 WAN 绕过出口检测，亦可单独安装 `vynbox-core-concord`。不可用于 Android |
 | macOS、iOS、iPadOS | 两种 DMG 和通用 IPA | [Apple 支持范围与签名条件](docs/APPLE.md)；Mac（ARM64 / Intel）内置五核默认 Concord，通用 IPA 需自行签名 |
 
 ### 本地节点

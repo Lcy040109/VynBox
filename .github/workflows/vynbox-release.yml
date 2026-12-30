@@ -299,8 +299,8 @@ jobs:
 
   sign:
     needs: [version, android]
-    # v1.1.5..v2.2.1 use offline Android signing and a combined, verified release.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1' && github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' && github.ref_name != 'v2.1.2' && github.ref_name != 'v2.2.0' && github.ref_name != 'v2.2.1'
+    # v1.1.5..v2.2.2 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1' && github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' && github.ref_name != 'v2.1.2' && github.ref_name != 'v2.2.0' && github.ref_name != 'v2.2.1' && github.ref_name != 'v2.2.2'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -509,8 +509,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    # v1.1.5..v2.2.1 use offline Android signing and a combined, verified release.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1' && github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' && github.ref_name != 'v2.1.2' && github.ref_name != 'v2.2.0' && github.ref_name != 'v2.2.1'
+    # v1.1.5..v2.2.2 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1' && github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' && github.ref_name != 'v2.1.2' && github.ref_name != 'v2.2.0' && github.ref_name != 'v2.2.1' && github.ref_name != 'v2.2.2'
     needs: [version, sign, windows, openwrt]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

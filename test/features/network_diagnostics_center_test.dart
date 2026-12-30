@@ -1,3 +1,6 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/features/network_diagnostics/network_diagnostics.dart';
@@ -100,6 +103,328 @@ void main() {
       expect(matched.ip, '198.51.100.42');
       expect(matched.riskScore, 18);
       expect(matched.purityScore, 91);
+    });
+
+    test('isPublicRoutableIp & parseCloudflareTraceEcho validate real public IPs without filtering public ASNs', () {
+      expect(isPublicRoutableIp('64.81.38.83'), isTrue);
+      expect(isPublicRoutableIp('36.213.203.232'), isTrue);
+      // Never blocklist public Cloudflare IPs (e.g. legitimate WARP exits)
+      expect(isPublicRoutableIp('104.28.1.1'), isTrue);
+      expect(isPublicRoutableIp('2606:4700:4700::1111'), isTrue);
+      // Reject private / loopback / CGNAT / doc ranges
+      expect(isPublicRoutableIp('127.0.0.1'), isFalse);
+      expect(isPublicRoutableIp('10.0.0.1'), isFalse);
+      expect(isPublicRoutableIp('172.16.0.1'), isFalse);
+      expect(isPublicRoutableIp('192.168.1.1'), isFalse);
+      expect(isPublicRoutableIp('100.64.0.1'), isFalse);
+      expect(isPublicRoutableIp('169.254.1.1'), isFalse);
+      expect(isPublicRoutableIp('::1'), isFalse);
+      expect(isPublicRoutableIp('2001:db8::1'), isFalse);
+
+      final parsed = parseCloudflareTraceEcho(
+        'fl=445f277\nh=ip.040130.xyz\nip=64.81.38.83\ncolo=LAX\nloc=US\n',
+      );
+      expect(parsed, isNotNull);
+      expect(parsed!.ip, '64.81.38.83');
+      expect(parsed.countryCode, 'US');
+      expect(parsed.colo, 'LAX');
+    });
+
+    test('Regression: prefers Cloudflare edge trace IP (64.81.38.83) over reverse-proxy /api/me IP (172.64.217.73)', () async {
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      var meCalled = false;
+      String? requestedProfilePath;
+      server.listen((req) async {
+        if (req.uri.path == '/cdn-cgi/trace') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.text
+            ..write('fl=445f277\nh=ip.040130.xyz\nip=64.81.38.83\ncolo=LAX\nloc=US\n');
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/api/me') {
+          meCalled = true;
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({
+              'ip': '172.64.217.73',
+              'isp': 'Cloudflare, Inc.',
+              'asn': 13335,
+            }));
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/api/ip/profile/64.81.38.83') {
+          requestedProfilePath = req.uri.path;
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({
+              'ip': '64.81.38.83',
+              'country': 'United States',
+              'countryCode': 'us',
+              'registered_country_code': 'us',
+              'region': 'California',
+              'city': 'Los Angeles',
+              'isp': 'GTT Communications Inc.',
+              'asn': 3257,
+              'asn_kind': 'transit',
+              'network_type': 'unknown',
+              'risk': {'score': 0},
+              'purity': {'score': null},
+              'trust_score': 100,
+            }));
+          await req.response.close();
+          return;
+        }
+        req.response.statusCode = HttpStatus.notFound;
+        await req.response.close();
+      });
+      addTearDown(() async {
+        await server.close(force: true);
+        HttpOverrides.global = prevOverrides;
+      });
+
+      final client = OneIpDiagnosticsClient();
+      final result = await client.fetchCurrentExit(
+        baseUrl: 'http://127.0.0.1:${server.port}',
+        proxyDirective: 'DIRECT',
+        coreKind: CoreKind.concord,
+        routeMode: DiagnosticRouteMode.currentProxy,
+        routeLabel: 'Concord · US',
+        includeDualStack: false,
+        forceRefresh: true,
+      );
+      expect(meCalled, isFalse);
+      expect(requestedProfilePath, '/api/ip/profile/64.81.38.83');
+      expect(result.ip, '64.81.38.83');
+      expect(result.asn, 3257);
+      expect(result.isp, 'GTT Communications Inc.');
+      expect(result.broadcastKind, IpBroadcastKind.nativeIp);
+      expect(result.networkClass, IpNetworkClass.business);
+      expect(result.riskScore, 0);
+      expect(result.purityScore, isNull);
+    });
+
+    test('Custom non-Cloudflare server without /cdn-cgi/trace uses /api/me cleanly', () async {
+      final prevOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      server.listen((req) async {
+        if (req.uri.path == '/cdn-cgi/trace') {
+          req.response.statusCode = HttpStatus.notFound;
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/api/me') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({'ip': '8.8.8.8', 'country_code': 'US'}));
+          await req.response.close();
+          return;
+        }
+        if (req.uri.path == '/api/ip/profile/8.8.8.8') {
+          req.response
+            ..statusCode = HttpStatus.ok
+            ..headers.contentType = ContentType.json
+            ..write(jsonEncode({
+              'ip': '8.8.8.8',
+              'country': 'United States',
+              'countryCode': 'US',
+              'registered_country_code': 'US',
+              'isp': 'Google LLC',
+              'asn': 15169,
+              'is_public_service': true,
+              'risk': {'score': 5},
+              'purity': {'score': 96},
+            }));
+          await req.response.close();
+          return;
+        }
+        req.response.statusCode = HttpStatus.notFound;
+        await req.response.close();
+      });
+      addTearDown(() async {
+        await server.close(force: true);
+        HttpOverrides.global = prevOverrides;
+      });
+
+      final client = OneIpDiagnosticsClient();
+      final result = await client.fetchCurrentExit(
+        baseUrl: 'http://127.0.0.1:${server.port}',
+        proxyDirective: 'DIRECT',
+        coreKind: CoreKind.mihomo,
+        routeMode: DiagnosticRouteMode.localDirect,
+        routeLabel: '本地直连',
+        includeDualStack: false,
+        forceRefresh: true,
+      );
+      expect(result.ip, '8.8.8.8');
+      expect(result.asn, 15169);
+      expect(result.isp, 'Google LLC');
+      expect(result.purityScore, 96);
+    });
+
+    test('selectConsensusPublicIp picks consensus across independent echoes and ignores private IPs', () {
+      final consensus = selectConsensusPublicIp(const [
+        IpEchoObservation(ip: '127.0.0.1', sourceName: 'loopback', priority: 0),
+        IpEchoObservation(ip: '172.70.206.29', sourceName: 'broken-origin', priority: 0),
+        IpEchoObservation(ip: '64.81.38.83', countryCode: 'US', sourceName: 'cdn-cgi/trace', priority: 0),
+        IpEchoObservation(ip: '64.81.38.83', sourceName: 'api4.ipbot.net', priority: 1),
+        IpEchoObservation(ip: '64.81.38.83', sourceName: 'api.ip.sb', priority: 2),
+      ]);
+      expect(consensus, isNotNull);
+      expect(consensus!.ip, '64.81.38.83');
+      expect(consensus.countryCode, 'US');
+      expect(consensus.agreedCount, 3);
+      expect(consensus.totalValidCount, 4);
+    });
+
+    test('DualEgressComparison reports 代理未启用 when only direct exit exists (never 出口相同)', () {
+      final direct = OneIpProfile(
+        ip: '36.213.203.232',
+        countryCode: 'CN',
+        checkedAt: DateTime(2026, 12, 30),
+      );
+      final proxy = OneIpProfile(
+        ip: '64.81.38.83',
+        countryCode: 'US',
+        checkedAt: DateTime(2026, 12, 30),
+      );
+      final proxyOff = DualEgressComparison(
+        directExit: direct,
+        proxyExit: null,
+        proxyEnabled: false,
+        proxyError: '代理未启用',
+        checkedAt: DateTime(2026, 12, 30),
+      );
+      expect(proxyOff.isSplitExit, isFalse);
+      expect(proxyOff.conclusionLabel(isZh: true), '代理未启用');
+
+      final split = DualEgressComparison(
+        directExit: direct,
+        proxyExit: proxy,
+        proxyEnabled: true,
+        checkedAt: DateTime(2026, 12, 30),
+      );
+      expect(split.isSplitExit, isTrue);
+      expect(split.conclusionLabel(isZh: true), contains('已隔离'));
+
+      final same = DualEgressComparison(
+        directExit: direct,
+        proxyExit: direct,
+        proxyEnabled: true,
+        checkedAt: DateTime(2026, 12, 30),
+      );
+      expect(same.isSplitExit, isFalse);
+      expect(same.conclusionLabel(isZh: true), contains('出口相同'));
+    });
+
+    test('All-platform & 5-core local-direct VPN/TUN isolation fails closed when bypass is unavailable', () async {
+      for (final core in CoreKind.values) {
+        // Android with active VPN -> native physical network / VpnService.protect() bypass
+        final androidVpn = await CoreDiagnosticsAdapter.acquireRoute(
+          activeCore: core,
+          coreRunning: true,
+          mixedPort: 7890,
+          mode: DiagnosticRouteMode.localDirect,
+          isTunOrVpnActive: true,
+          isAndroidOverride: true,
+          isIOSOverride: false,
+          isMacOSOverride: false,
+          isLinuxOverride: false,
+          isWindowsOverride: false,
+        );
+        expect(androidVpn.supported, isTrue);
+        expect(
+          androidVpn.directTransport,
+          DiagnosticDirectTransport.androidPhysicalBypass,
+        );
+        await androidVpn.dispose();
+
+        // Windows System Proxy mode (TUN OFF) -> standard DIRECT bypasses system proxy
+        final winSysProxy = await CoreDiagnosticsAdapter.acquireRoute(
+          activeCore: core,
+          coreRunning: true,
+          mixedPort: 7890,
+          mode: DiagnosticRouteMode.localDirect,
+          isTunOrVpnActive: false,
+          isAndroidOverride: false,
+          isIOSOverride: false,
+          isMacOSOverride: false,
+          isLinuxOverride: false,
+          isWindowsOverride: true,
+        );
+        expect(winSysProxy.supported, isTrue);
+        expect(
+          winSysProxy.directTransport,
+          DiagnosticDirectTransport.standardDirect,
+        );
+        await winSysProxy.dispose();
+
+        // iOS with active VPN -> fails closed explicitly (never returns VPN IP as direct)
+        final iosVpn = await CoreDiagnosticsAdapter.acquireRoute(
+          activeCore: core,
+          coreRunning: true,
+          mixedPort: 7890,
+          mode: DiagnosticRouteMode.localDirect,
+          isTunOrVpnActive: true,
+          isAndroidOverride: false,
+          isIOSOverride: true,
+          isMacOSOverride: false,
+          isLinuxOverride: false,
+          isWindowsOverride: false,
+        );
+        expect(iosVpn.supported, isFalse);
+        expect(iosVpn.unsupportedReason, contains('iOS'));
+        await iosVpn.dispose();
+      }
+
+      // Windows TUN ON + standalone Concord/sing-box/Xray -> fails closed explicitly
+      for (final core in const [CoreKind.concord, CoreKind.singBox, CoreKind.xray]) {
+        final winTun = await CoreDiagnosticsAdapter.acquireRoute(
+          activeCore: core,
+          coreRunning: true,
+          mixedPort: 7890,
+          mode: DiagnosticRouteMode.localDirect,
+          isTunOrVpnActive: true,
+          isAndroidOverride: false,
+          isIOSOverride: false,
+          isMacOSOverride: false,
+          isLinuxOverride: false,
+          isWindowsOverride: true,
+        );
+        expect(winTun.supported, isFalse);
+        expect(winTun.unsupportedReason, contains('TUN'));
+        await winTun.dispose();
+
+        // macOS TUN ON + physical en0 -> kernel --interface en0 bypass
+        final macTun = await CoreDiagnosticsAdapter.acquireRoute(
+          activeCore: core,
+          coreRunning: true,
+          mixedPort: 7890,
+          mode: DiagnosticRouteMode.localDirect,
+          isTunOrVpnActive: true,
+          isAndroidOverride: false,
+          isIOSOverride: false,
+          isMacOSOverride: true,
+          isLinuxOverride: false,
+          isWindowsOverride: false,
+          posixInterfaceLookup: () async => 'en0',
+        );
+        expect(macTun.supported, isTrue);
+        expect(
+          macTun.directTransport,
+          DiagnosticDirectTransport.posixPhysicalInterface,
+        );
+        expect(macTun.physicalInterfaceName, 'en0');
+        await macTun.dispose();
+      }
     });
 
     test('masks IPv4 and IPv6 addresses and validates custom / VynIP service URLs', () {

@@ -199,6 +199,22 @@ export const PROTOCOLS = [
 
 export const RELEASES = [
   {
+    version: 'v2.2.2',
+    date: '2026-12-31',
+    titleZh: '网络检测中心真实公网 IP 多源交叉验证与全平台 VPN/TUN 直连路径隔离修复',
+    titleEn: 'Multi-Echo Public IP Cross-Verification & Cross-Platform VPN/TUN Direct Path Isolation',
+    notesZh: [
+      '<strong>彻底根治误识别 Cloudflare 边缘 IP 问题</strong>：采用多独立 IP 回显源并发交叉验证（边缘 <code>/cdn-cgi/trace</code> + <code>api4.ipbot.net</code> + <code>api.ip.sb</code> + <code>ipwho.is</code>，零写死零黑名单），按真实请求来源公网 IP 查询 <code>ip.040130.xyz</code> 纯净度、ASN、运营商与风险评分；同步修复 VynIP 服务端 <code>CF-Connecting-IP</code> / <code>X-Real-IP</code> 识别逻辑。',
+      '<strong>全平台真「本地直连」隔离（无需关闭正在运行的代理）</strong>：Android 全五内核通过原生 <code>ConnectivityManager</code> 物理网络绑定与 <code>VpnService.protect()</code> 绕过 VPN；桌面端按系统代理 / TUN 机制隔离（Mihomo/Smart 物理网卡 <code>DIRECT</code>、macOS/Linux 物理网卡 <code>--interface</code>），OpenWrt 绑定物理 WAN 接口；无法实现指定路径时明确报错，绝不静默替代。',
+      '<strong>切模式即时清缓存 & 诚实分流结论</strong>：切换检测路径立即取消旧请求、清空旧结果与路径缓存并重新探测；仅本地直连时明确展示 <strong>「代理未启用」</strong>，不再误显示「出口相同」。'
+    ],
+    notesEn: [
+      '<strong>Fixed Cloudflare Edge IP Misattribution</strong>: Cross-verifies the real source IP across multiple independent echo endpoints (<code>/cdn-cgi/trace</code>, <code>api4.ipbot.net</code>, <code>api.ip.sb</code>, <code>ipwho.is</code>) with zero IP blocklisting before querying <code>ip.040130.xyz</code> profiles, plus server-side VynIP <code>CF-Connecting-IP</code> / <code>X-Real-IP</code> fixes.',
+      '<strong>True Local-Direct VPN/TUN Bypass Across Platforms</strong>: Android binds physical non-VPN networks / <code>VpnService.protect()</code> across all 5 cores without stopping VPN; Desktop isolates System Proxy & TUN (Mihomo/Smart <code>DIRECT</code>, macOS/Linux <code>--interface</code>), OpenWrt binds physical WAN interface, and unsupported TUN/sandbox modes fail explicitly.',
+      '<strong>Instant Cache Reset on Mode Switch & Honest Dual-Exit Status</strong>: Switching route modes immediately cancels in-flight probes, clears prior results/caches, and re-probes; direct-only comparisons honestly report <strong>Proxy Not Enabled</strong> instead of “Same Exit”.'
+    ]
+  },
+  {
     version: 'v2.2.1',
     date: '2026-12-30',
     titleZh: '首页实际公网出口 IP、纯净度严格核验与全平台状态机优化',

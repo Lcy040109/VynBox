@@ -66,6 +66,15 @@ enum DiagnosticRouteMode {
   };
 }
 
+/// Transport mechanism used to guarantee true local-direct isolation (bypassing
+/// system proxy, VPN, or TUN) without stopping or disrupting the running proxy.
+enum DiagnosticDirectTransport {
+  standardDirect,
+  androidPhysicalBypass,
+  coreDirectToolProxy,
+  posixPhysicalInterface;
+}
+
 /// Native vs. broadcast IP determination based strictly on registry vs. geo.
 enum IpBroadcastKind {
   nativeIp,
@@ -525,7 +534,9 @@ class OneIpProfile {
     } else if (netTypeRaw == 'business' ||
         netTypeRaw == 'isp' ||
         asnKindRaw == 'isp' ||
-        asnKindRaw == 'business') {
+        asnKindRaw == 'business' ||
+        asnKindRaw == 'transit' ||
+        asnKindRaw == 'nsp') {
       networkClass = IpNetworkClass.business;
     } else {
       networkClass = IpNetworkClass.unknown;
@@ -861,6 +872,7 @@ class DualEgressComparison {
   final OneIpProfile? proxyExit;
   final String? directError;
   final String? proxyError;
+  final bool proxyEnabled;
   final DateTime checkedAt;
 
   const DualEgressComparison({
@@ -868,15 +880,41 @@ class DualEgressComparison {
     this.proxyExit,
     this.directError,
     this.proxyError,
+    this.proxyEnabled = true,
     required this.checkedAt,
   });
 
   bool get isSplitExit =>
+      proxyEnabled &&
       directExit != null &&
       proxyExit != null &&
       directExit!.ip.isNotEmpty &&
       proxyExit!.ip.isNotEmpty &&
       directExit!.ip != proxyExit!.ip;
+
+  /// Honest comparison conclusion: NEVER reports "出口相同" when proxy is not
+  /// enabled or when only one path produced a result.
+  String conclusionLabel({required bool isZh}) {
+    if (!proxyEnabled) {
+      if (directExit != null) {
+        return isZh ? '代理未启用' : 'Proxy Not Enabled';
+      }
+      return isZh ? '代理未启用 · 本地直连不可达' : 'Proxy Off · Direct Unreachable';
+    }
+    if (proxyExit == null && directExit != null) {
+      return isZh ? '代理出口不可达（仅本地直连可用）' : 'Proxy Unreachable (Direct Only)';
+    }
+    if (directExit == null && proxyExit != null) {
+      return isZh ? '本地直连不可达（仅代理出口可用）' : 'Direct Unreachable (Proxy Only)';
+    }
+    if (directExit == null && proxyExit == null) {
+      return isZh ? '直连与代理均不可达' : 'Both Paths Unreachable';
+    }
+    if (isSplitExit) {
+      return isZh ? '已生效（直连与代理出口已隔离）' : 'Active (Direct & Proxy Isolated)';
+    }
+    return isZh ? '出口相同（代理未分流或直连未绕过）' : 'Same Exit IP';
+  }
 }
 
 /// DNS leak & resolver probe result.

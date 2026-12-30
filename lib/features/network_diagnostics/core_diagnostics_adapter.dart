@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bett_box/clash/clash.dart';
+import 'package:bett_box/common/common.dart';
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/features/phase5/chain_proxy_engine.dart';
 import 'package:bett_box/models/models.dart';
@@ -106,6 +108,8 @@ class CoreDiagnosticsCapability {
 /// Active proxy routing lease for a diagnostic probe. Always call [dispose].
 class DiagnosticRouteLease {
   final String proxyDirective; // 'DIRECT' or 'PROXY ...'
+  final DiagnosticDirectTransport directTransport;
+  final String? physicalInterfaceName;
   final CoreKind activeCore;
   final DiagnosticRouteMode routeMode;
   final String routeLabel;
@@ -115,6 +119,8 @@ class DiagnosticRouteLease {
 
   const DiagnosticRouteLease({
     required this.proxyDirective,
+    this.directTransport = DiagnosticDirectTransport.standardDirect,
+    this.physicalInterfaceName,
     required this.activeCore,
     required this.routeMode,
     required this.routeLabel,
@@ -133,22 +139,191 @@ class DiagnosticRouteLease {
 
 /// Multi-core routing adapter & chain-path parser for VynBox diagnostics.
 class CoreDiagnosticsAdapter {
-  /// Acquires an honest HTTP proxy directive for the requested route mode
-  /// without disturbing the user's active proxy connection.
+  /// Returns the name of an active physical (non-TUN / non-VPN / non-loopback)
+  /// network interface on POSIX desktop systems (macOS / Linux) for kernel-level
+  /// `--interface` bypass when TUN is active.
+  static Future<String?> findPosixPhysicalInterface() async {
+    try {
+      final ifaces = await NetworkInterface.list(
+        includeLoopback: false,
+        includeLinkLocal: false,
+        type: InternetAddressType.IPv4,
+      );
+      bool isVirtual(String name) {
+        final n = name.toLowerCase();
+        return n.startsWith('utun') ||
+            n.startsWith('tun') ||
+            n.startsWith('tap') ||
+            n.startsWith('tailscale') ||
+            n.startsWith('wg') ||
+            n.startsWith('lo') ||
+            n.startsWith('docker') ||
+            n.startsWith('br-') ||
+            n.startsWith('veth') ||
+            n.startsWith('vynbox') ||
+            n.startsWith('mihomo') ||
+            n.startsWith('sing') ||
+            n.startsWith('bridge') ||
+            n.startsWith('awdl') ||
+            n.startsWith('llw');
+      }
+
+      for (final iface in ifaces) {
+        if (!isVirtual(iface.name) && iface.addresses.isNotEmpty) {
+          return iface.name;
+        }
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  /// Acquires an honest, strictly isolated route lease for the requested
+  /// [mode] without stopping or disturbing the user's active proxy connection.
+  ///
+  /// When [mode] is [DiagnosticRouteMode.localDirect] while VPN/TUN is active:
+  /// - Android (all 5 cores): uses native `ConnectivityManager` physical network
+  ///   binding / `VpnService.protect()` (`androidPhysicalBypass`).
+  /// - Desktop Mihomo / Mihomo Smart with TUN ON: uses core's own `DIRECT`
+  ///   toolProxy (`coreDirectToolProxy`), which binds to the physical NIC via
+  ///   OS `IP_UNICAST_IF` / `IP_BOUND_IF` / `SO_BINDTODEVICE`.
+  /// - macOS / Linux standalone cores with TUN ON: binds to physical NIC via
+  ///   `posixPhysicalInterface` (`curl --noproxy "*" --interface <ifname>`).
+  /// - Windows standalone cores with TUN ON / iOS with VPN ON: fails explicitly
+  ///   instead of silently returning the proxied exit IP as "Local Direct".
   static Future<DiagnosticRouteLease> acquireRoute({
     required CoreKind activeCore,
     required bool coreRunning,
     required int mixedPort,
     required DiagnosticRouteMode mode,
+    bool isTunOrVpnActive = false,
+    bool? isAndroidOverride,
+    bool? isIOSOverride,
+    bool? isMacOSOverride,
+    bool? isLinuxOverride,
+    bool? isWindowsOverride,
+    Future<String?> Function()? posixInterfaceLookup,
     String? targetNodeName,
     String? targetGroupName,
     String? activeOutboundNodeName,
   }) async {
     final cap = CoreDiagnosticsCapability.forCore(activeCore);
+    final onAndroid = isAndroidOverride ?? system.isAndroid;
+    final onIOS = isIOSOverride ?? system.isIOS;
+    final onMacOS = isMacOSOverride ?? system.isMacOS;
+    final onLinux = isLinuxOverride ?? system.isLinux;
+    final onWindows = isWindowsOverride ?? system.isWindows;
 
     if (mode == DiagnosticRouteMode.localDirect) {
+      // Proxy/VPN stopped or desktop system-proxy-only (no TUN): standard
+      // HttpClient DIRECT completely bypasses system proxy across all 5 cores.
+      if (!coreRunning || !isTunOrVpnActive) {
+        return DiagnosticRouteLease(
+          proxyDirective: 'DIRECT',
+          directTransport: DiagnosticDirectTransport.standardDirect,
+          activeCore: activeCore,
+          routeMode: mode,
+          routeLabel: '本地直连 (DIRECT · 绕过系统代理)',
+        );
+      }
+
+      // Android with active VpnService: bind to underlying physical network or
+      // VpnService.protect() across all 5 cores without touching VPN.
+      if (onAndroid) {
+        return DiagnosticRouteLease(
+          proxyDirective: 'DIRECT',
+          directTransport: DiagnosticDirectTransport.androidPhysicalBypass,
+          activeCore: activeCore,
+          routeMode: mode,
+          routeLabel: '本地直连 (Android 物理网络绕过 VPN)',
+        );
+      }
+
+      // iOS with active PacketTunnel VPN: sandbox prevents bypassing system VPN.
+      if (onIOS) {
+        return DiagnosticRouteLease(
+          proxyDirective: 'DIRECT',
+          directTransport: DiagnosticDirectTransport.standardDirect,
+          activeCore: activeCore,
+          routeMode: mode,
+          routeLabel: '本地直连 (不可用)',
+          supported: false,
+          unsupportedReason:
+              'iOS / iPadOS VPN 运行期间应用沙盒无法绕过系统 PacketTunnel 隧道发起独立本地直连；为避免将代理出口误判为本地直连，已拒绝本次直连探测。',
+        );
+      }
+
+      // Desktop with TUN active: Mihomo / Mihomo Smart expose a DIRECT
+      // toolProxy that binds outbound sockets directly to the physical NIC.
+      if (cap.supportsIsolatedNodeProbe) {
+        try {
+          final port = await clashCore.startToolProxy();
+          if (port > 0) {
+            return DiagnosticRouteLease(
+              proxyDirective: clashCore.toolProxyRoute('DIRECT', port),
+              directTransport: DiagnosticDirectTransport.coreDirectToolProxy,
+              activeCore: activeCore,
+              routeMode: mode,
+              routeLabel: '本地直连 (核心 DIRECT 物理网卡绕过 TUN)',
+              onDispose: () => clashCore.stopToolProxy(),
+            );
+          }
+        } catch (_) {}
+        return DiagnosticRouteLease(
+          proxyDirective: 'DIRECT',
+          directTransport: DiagnosticDirectTransport.standardDirect,
+          activeCore: activeCore,
+          routeMode: mode,
+          routeLabel: '本地直连 (不可用)',
+          supported: false,
+          unsupportedReason:
+              '当前已开启 TUN 模式，且无法创建隔离 DIRECT 旁路通道；为避免将代理出口误判为本地直连，已拒绝本次探测。',
+        );
+      }
+
+      // macOS / Linux standalone cores (Concord / sing-box / Xray) with TUN ON:
+      // bind directly to physical NIC via kernel SO_BINDTODEVICE / IP_BOUND_IF.
+      if (onMacOS || onLinux) {
+        final iface = await (posixInterfaceLookup ?? findPosixPhysicalInterface)();
+        if (iface != null && iface.isNotEmpty) {
+          return DiagnosticRouteLease(
+            proxyDirective: 'DIRECT',
+            directTransport: DiagnosticDirectTransport.posixPhysicalInterface,
+            physicalInterfaceName: iface,
+            activeCore: activeCore,
+            routeMode: mode,
+            routeLabel: '本地直连 (物理网卡 $iface 绕过 TUN)',
+          );
+        }
+        return DiagnosticRouteLease(
+          proxyDirective: 'DIRECT',
+          directTransport: DiagnosticDirectTransport.standardDirect,
+          activeCore: activeCore,
+          routeMode: mode,
+          routeLabel: '本地直连 (不可用)',
+          supported: false,
+          unsupportedReason:
+              '当前已开启 TUN 模式，未找到可用的非虚拟物理网卡绕过 TUN；为避免误测代理出口，已拒绝本次直连探测。',
+        );
+      }
+
+      // Windows with TUN ON + standalone core (Concord / sing-box / Xray):
+      // Wintun hijacks default OS sockets; fail explicitly rather than faking!
+      if (onWindows) {
+        return DiagnosticRouteLease(
+          proxyDirective: 'DIRECT',
+          directTransport: DiagnosticDirectTransport.standardDirect,
+          activeCore: activeCore,
+          routeMode: mode,
+          routeLabel: '本地直连 (不可用)',
+          supported: false,
+          unsupportedReason:
+              'Windows 开启 TUN 模式运行 ${activeCore.displayName} 时，应用层直连套接字会被系统 Wintun 隧道接管，无法在不中断代理的前提下绕过 TUN。请改用系统代理模式（关闭 TUN）或切换至 Mihomo / Mihomo Smart 执行隔离直连检测（绝不静默返回代理出口）。',
+        );
+      }
+
       return DiagnosticRouteLease(
         proxyDirective: 'DIRECT',
+        directTransport: DiagnosticDirectTransport.standardDirect,
         activeCore: activeCore,
         routeMode: mode,
         routeLabel: '本地直连 (DIRECT)',

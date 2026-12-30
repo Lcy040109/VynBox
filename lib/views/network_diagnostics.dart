@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/features/network_diagnostics/network_diagnostics.dart';
 import 'package:bett_box/features/phase5/network_diagnostics.dart';
 import 'package:bett_box/pages/speed_test.dart';
@@ -76,7 +77,104 @@ class _NetworkDiagnosticsViewState
   @override
   void initState() {
     super.initState();
-    _exitProfile = ref.read(homeExitCardProvider).profile;
+    final running = ref.read(runTimeProvider) != null;
+    _routeMode = running
+        ? DiagnosticRouteMode.currentProxy
+        : DiagnosticRouteMode.localDirect;
+    final homeState = ref.read(homeExitCardProvider);
+    if ((_routeMode == DiagnosticRouteMode.localDirect &&
+            homeState.actualMode == ActualEgressMode.localDirect) ||
+        (_routeMode == DiagnosticRouteMode.currentProxy &&
+            homeState.actualMode == ActualEgressMode.verifiedProxy)) {
+      _exitProfile = homeState.profile;
+    }
+  }
+
+  /// Clears ALL prior route-scoped results and cache immediately upon switching
+  /// route mode, node, or policy group, then triggers a fresh probe for the
+  /// newly selected path without stopping or disturbing the running proxy.
+  void _switchRouteSelection({
+    DiagnosticRouteMode? nextMode,
+    String? nextNode,
+    String? nextGroup,
+  }) {
+    _cancelToken?.cancel();
+    _cancelToken = null;
+    oneIpDiagnosticsClient.clearCache();
+    setState(() {
+      if (nextMode != null) _routeMode = nextMode;
+      if (nextNode != null) _selectedNode = nextNode;
+      if (nextGroup != null) _selectedGroup = nextGroup;
+      _runningAll = false;
+      _runningSingle = false;
+      _exitProfile = null;
+      _dualEgress = null;
+      _dnsLeak = null;
+      _ipv6Report = null;
+      _envReport = null;
+      _aiChecks = const [];
+      _streamingChecks = const [];
+      _siteChecks = const [];
+      _speedReport = null;
+      _chainReport = null;
+      _lastError = null;
+      _progressLabel = '已切换检测路径，正在重新探测…';
+    });
+    unawaited(_probeSelectedRouteExitOnly());
+  }
+
+  Future<void> _probeSelectedRouteExitOnly() async {
+    final token = _cancelToken = CancelToken();
+    final settings = ref.read(diagnosticsSettingsProvider);
+    final lease = await _acquireLease();
+    if (lease == null || token.isCancelled || !mounted) {
+      if (mounted) setState(() => _progressLabel = '');
+      return;
+    }
+    setState(() {
+      _runningSingle = true;
+      _lastError = null;
+      _progressLabel = '正在按「${lease.routeLabel}」重新核验公网出口…';
+    });
+    try {
+      final profile = await oneIpDiagnosticsClient.fetchCurrentExit(
+        baseUrl: settings.serviceBaseUrl,
+        proxyDirective: lease.proxyDirective,
+        directTransport: lease.directTransport,
+        physicalInterfaceName: lease.physicalInterfaceName,
+        coreKind: lease.activeCore,
+        routeMode: lease.routeMode,
+        routeLabel: lease.routeLabel,
+        includeNetworkBgp: true,
+        includeDualStack: true,
+        forceRefresh: true,
+        cancelToken: token,
+      );
+      if (token.isCancelled || !mounted) return;
+      setState(() {
+        _exitProfile = profile;
+        _progressLabel = '已更新「${lease.routeLabel}」实际出口';
+      });
+    } on DioException catch (e) {
+      if (e.type != DioExceptionType.cancel && mounted) {
+        setState(() {
+          _lastError = '检测失败（${lease.routeLabel}）：${e.message ?? e}';
+          _progressLabel = '';
+        });
+      }
+    } catch (e) {
+      if (!token.isCancelled && mounted) {
+        setState(() {
+          _lastError = '检测失败（${lease.routeLabel}）：$e';
+          _progressLabel = '';
+        });
+      }
+    } finally {
+      await lease.dispose();
+      if (mounted && identical(_cancelToken, token)) {
+        setState(() => _runningSingle = false);
+      }
+    }
   }
 
   @override
@@ -119,7 +217,20 @@ class _NetworkDiagnosticsViewState
     return false;
   }
 
-  Future<DiagnosticRouteLease?> _acquireLease() async {
+  bool _isTunOrVpnActive() {
+    final running = ref.read(runTimeProvider) != null;
+    if (!running) return false;
+    if (system.isAndroid) {
+      return ref.read(vpnSettingProvider).enable;
+    }
+    if (system.isIOS) return true;
+    return ref.read(patchClashConfigProvider).tun.enable;
+  }
+
+  Future<DiagnosticRouteLease?> _acquireLease({
+    DiagnosticRouteMode? overrideMode,
+    bool showError = true,
+  }) async {
     final coreState = ref.read(coreManagerProvider);
     final running = ref.read(runTimeProvider) != null;
     final mixedPort = ref.read(patchClashConfigProvider).mixedPort;
@@ -132,19 +243,78 @@ class _NetworkDiagnosticsViewState
       activeCore: coreState.activeCore,
       coreRunning: running,
       mixedPort: mixedPort,
-      mode: _routeMode,
+      mode: overrideMode ?? _routeMode,
+      isTunOrVpnActive: _isTunOrVpnActive(),
       targetNodeName: _selectedNode ?? activeNode,
       targetGroupName: _selectedGroup ?? mainGroup,
       activeOutboundNodeName: activeNode,
     );
     if (!lease.supported) {
-      if (mounted) {
+      if (showError && mounted) {
         setState(() => _lastError = lease.unsupportedReason);
       }
       await lease.dispose();
       return null;
     }
     return lease;
+  }
+
+  Future<DualEgressComparison> _runDualComparison({
+    required DiagnosticRouteLease primaryLease,
+    required DiagnosticsSettings settings,
+    required CancelToken token,
+  }) async {
+    final running = ref.read(runTimeProvider) != null;
+    final coreState = ref.read(coreManagerProvider);
+    final mixedPort = ref.read(patchClashConfigProvider).mixedPort;
+    final mainGroup = ref.read(currentMainGroupNameProvider);
+    final activeNode = mainGroup != null
+        ? ref.read(getProxyCardStateProvider(mainGroup)).proxyName
+        : '';
+
+    // Acquire a dedicated, isolated DIRECT lease (bypassing VPN/TUN!)
+    final directLease = primaryLease.routeMode == DiagnosticRouteMode.localDirect
+        ? primaryLease
+        : await CoreDiagnosticsAdapter.acquireRoute(
+            activeCore: coreState.activeCore,
+            coreRunning: running,
+            mixedPort: mixedPort,
+            mode: DiagnosticRouteMode.localDirect,
+            isTunOrVpnActive: _isTunOrVpnActive(),
+          );
+    final ownsDirectLease = !identical(directLease, primaryLease);
+    try {
+      final proxyEnabled = running &&
+          ref.read(patchClashConfigProvider).mode != Mode.direct;
+      final proxyDirective = primaryLease.routeMode != DiagnosticRouteMode.localDirect
+          ? primaryLease.proxyDirective
+          : (proxyEnabled && !system.isIOS
+                ? 'PROXY 127.0.0.1:$mixedPort'
+                : 'DIRECT');
+      final proxyLabel = primaryLease.routeMode != DiagnosticRouteMode.localDirect
+          ? primaryLease.routeLabel
+          : (activeNode.isNotEmpty
+                ? '${coreState.activeCore.displayName} · $activeNode'
+                : coreState.activeCore.displayName);
+
+      return await oneIpDiagnosticsClient.compareDirectVsProxy(
+        baseUrl: settings.serviceBaseUrl,
+        proxyDirective: proxyDirective,
+        proxyEnabled: proxyEnabled && !system.isIOS,
+        directProxyDirective: directLease.proxyDirective,
+        directTransport: directLease.directTransport,
+        directPhysicalInterface: directLease.physicalInterfaceName,
+        directUnavailableReason:
+            directLease.supported ? null : directLease.unsupportedReason,
+        coreKind: coreState.activeCore,
+        routeLabel: proxyLabel,
+        cancelToken: token,
+      );
+    } finally {
+      if (ownsDirectLease) {
+        await directLease.dispose();
+      }
+    }
   }
 
   void _cancelActive() {
@@ -182,6 +352,8 @@ class _NetworkDiagnosticsViewState
       final exitFut = oneIpDiagnosticsClient.fetchCurrentExit(
         baseUrl: settings.serviceBaseUrl,
         proxyDirective: lease.proxyDirective,
+        directTransport: lease.directTransport,
+        physicalInterfaceName: lease.physicalInterfaceName,
         coreKind: lease.activeCore,
         routeMode: lease.routeMode,
         routeLabel: lease.routeLabel,
@@ -190,16 +362,16 @@ class _NetworkDiagnosticsViewState
         forceRefresh: true,
         cancelToken: token,
       );
-      final dualFut = oneIpDiagnosticsClient.compareDirectVsProxy(
-        baseUrl: settings.serviceBaseUrl,
-        proxyDirective: lease.proxyDirective,
-        coreKind: lease.activeCore,
-        routeLabel: lease.routeLabel,
-        cancelToken: token,
+      final dualFut = _runDualComparison(
+        primaryLease: lease,
+        settings: settings,
+        token: token,
       );
       final ipv6Fut = oneIpDiagnosticsClient.checkIpv6(
         baseUrl: settings.serviceBaseUrl,
         proxyDirective: lease.proxyDirective,
+        directTransport: lease.directTransport,
+        physicalInterfaceName: lease.physicalInterfaceName,
         cancelToken: token,
       );
 
@@ -683,7 +855,7 @@ class _NetworkDiagnosticsViewState
               ),
             ),
             const SizedBox(height: 10),
-            // Route mode selector chips
+            // Route mode selector chips (switching clears old results & re-probes)
             Wrap(
               spacing: 6,
               runSpacing: 6,
@@ -692,12 +864,10 @@ class _NetworkDiagnosticsViewState
                   ChoiceChip(
                     label: Text(mode.label(isZh: true)),
                     selected: _routeMode == mode,
-                    onSelected: isBusy
-                        ? null
-                        : (_) => setState(() {
-                            _routeMode = mode;
-                            _lastError = null;
-                          }),
+                    onSelected: (_) {
+                      if (_routeMode == mode) return;
+                      _switchRouteSelection(nextMode: mode);
+                    },
                   ),
               ],
             ),
@@ -721,7 +891,10 @@ class _NetworkDiagnosticsViewState
                       child: Text(n, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged: isBusy ? null : (v) => setState(() => _selectedNode = v),
+                onChanged: (v) {
+                  if (v == null || v == _selectedNode) return;
+                  _switchRouteSelection(nextNode: v);
+                },
               ),
             ],
             if (_routeMode == DiagnosticRouteMode.specificGroup &&
@@ -743,8 +916,10 @@ class _NetworkDiagnosticsViewState
                       child: Text(g.name, overflow: TextOverflow.ellipsis),
                     ),
                 ],
-                onChanged:
-                    isBusy ? null : (v) => setState(() => _selectedGroup = v),
+                onChanged: (v) {
+                  if (v == null || v == _selectedGroup) return;
+                  _switchRouteSelection(nextGroup: v);
+                },
               ),
             ],
             const SizedBox(height: 10),
@@ -832,6 +1007,8 @@ class _NetworkDiagnosticsViewState
                         final res = await oneIpDiagnosticsClient.fetchCurrentExit(
                           baseUrl: settings.serviceBaseUrl,
                           proxyDirective: lease.proxyDirective,
+                          directTransport: lease.directTransport,
+                          physicalInterfaceName: lease.physicalInterfaceName,
                           coreKind: lease.activeCore,
                           routeMode: lease.routeMode,
                           routeLabel: lease.routeLabel,
@@ -849,14 +1026,11 @@ class _NetworkDiagnosticsViewState
                   FilledButton.tonalIcon(
                     onPressed: () => unawaited(
                       _runSingleAction('国内外出口对比', (lease, settings, token) async {
-                        final res =
-                            await oneIpDiagnosticsClient.compareDirectVsProxy(
-                              baseUrl: settings.serviceBaseUrl,
-                              proxyDirective: lease.proxyDirective,
-                              coreKind: lease.activeCore,
-                              routeLabel: lease.routeLabel,
-                              cancelToken: token,
-                            );
+                        final res = await _runDualComparison(
+                          primaryLease: lease,
+                          settings: settings,
+                          token: token,
+                        );
                         if (mounted) setState(() => _dualEgress = res);
                       }),
                     ),
@@ -954,10 +1128,12 @@ class _NetworkDiagnosticsViewState
               ListItem(
                 title: const Text('出口分流结论'),
                 trailing: Text(
-                  dual.isSplitExit ? '已生效（直连与代理出口不同）' : '出口相同或仅单路可用',
+                  dual.conclusionLabel(isZh: true),
                   style: context.textTheme.labelMedium?.copyWith(
                     color: dual.isSplitExit
                         ? const Color(0xFF16A34A)
+                        : !dual.proxyEnabled
+                        ? scheme.onSurfaceVariant
                         : scheme.tertiary,
                     fontWeight: FontWeight.w700,
                   ),

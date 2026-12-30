@@ -200,6 +200,22 @@ class App {
   Future<String?> getAndroidId() async {
     return await methodChannel.invokeMethod<String>('getAndroidId');
   }
+
+  /// Performs a native Android HTTP(S) GET bound directly to an underlying
+  /// physical non-VPN network (or `VpnService.protect()`), failing closed if
+  /// VPN is running and physical bypass cannot be established.
+  Future<Map<String, dynamic>?> directHttpGet(
+    String url, {
+    int timeoutMs = 8000,
+  }) async {
+    if (!system.isAndroid) return null;
+    final raw = await methodChannel.invokeMethod<Map<dynamic, dynamic>>(
+      'directHttpGet',
+      {'url': url, 'timeoutMs': timeoutMs},
+    );
+    if (raw == null) return null;
+    return Map<String, dynamic>.from(raw);
+  }
 }
 
 final app = App();

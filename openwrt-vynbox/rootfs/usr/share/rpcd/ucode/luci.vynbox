@@ -4727,33 +4727,118 @@ call: function(req) {
 	let mixed = uci_get('vynbox', 'config', 'mixed_port') || '17890';
 	let proxy_url = 'http://127.0.0.1:' + mixed;
 
+	let running = is_running();
+	let wan_dev = '';
+	if (running) {
+		let raw_wan = shell_read("ubus call network.interface.wan status 2>/dev/null") || '';
+		if (raw_wan) {
+			try {
+				let wj = json(raw_wan);
+				if (type(wj) == 'object') {
+					let cand = trim('' + (wj.l3_device || wj.device || ''));
+					if (cand && !match(cand, /^(tun|utun|tap|vynbox|mihomo|sing|lo)/))
+						wan_dev = cand;
+				}
+			} catch (e) {}
+		}
+		if (!wan_dev) {
+			let rt = shell_read("ip -4 route show default 2>/dev/null") || '';
+			let md = match(rt, /\bdev\s+([^\s]+)/);
+			if (md && md[1] && !match(md[1], /^(tun|utun|tap|vynbox|mihomo|sing|lo)/))
+				wan_dev = trim(md[1]);
+		}
+	}
+
 	let fetch_one = function(use_proxy) {
-		let px = use_proxy ? ('--proxy ' + shell_quote(proxy_url) + ' ') : '--noproxy "*" ';
-		let raw_me = shell_read('curl -4 -fsS --connect-timeout 4 -m 8 ' + px + shell_quote(base + '/api/me') + ' 2>/dev/null') || '';
-		if (!raw_me) return null;
+		let px;
+		if (use_proxy) {
+			px = '--proxy ' + shell_quote(proxy_url) + ' ';
+		} else if (running) {
+			if (!wan_dev) return null;
+			px = '--noproxy "*" --interface ' + shell_quote(wan_dev) + ' ';
+		} else {
+			px = '--noproxy "*" ';
+		}
+		let candidates = [];
+		let trace_cc = '';
+
+		// 1. Cloudflare edge /cdn-cgi/trace (true client source IP before origin reverse proxy)
+		let raw_trace = shell_read('curl -4 -fsS --connect-timeout 4 -m 8 ' + px + shell_quote(base + '/cdn-cgi/trace') + ' 2>/dev/null') || '';
+		if (raw_trace) {
+			let m_ip = match(raw_trace, /(?:^|\n)ip=([0-9a-fA-F.:]+)/);
+			if (m_ip && m_ip[1]) push(candidates, trim(m_ip[1]));
+			let m_loc = match(raw_trace, /(?:^|\n)loc=([A-Za-z]{2})/);
+			if (m_loc && m_loc[1]) trace_cc = uc(m_loc[1]);
+		}
+
+		// 2. Cross-verify with VynIP frontend IP echo (api4.ipbot.net/api/me) and api.ip.sb/geoip
 		let me = null;
-		try { me = json(raw_me); } catch (e) { return null; }
-		if (type(me) != 'object' || !me.ip) return null;
+		if (base == 'https://ip.040130.xyz') {
+			let raw_echo = shell_read('curl -4 -fsS --connect-timeout 4 -m 8 ' + px + shell_quote('https://api4.ipbot.net/api/me') + ' 2>/dev/null') || '';
+			if (raw_echo) {
+				try {
+					let ej = json(raw_echo);
+					if (type(ej) == 'object' && ej.ip) push(candidates, trim('' + ej.ip));
+				} catch (e) {}
+			}
+			let raw_sb = shell_read('curl -4 -fsS --connect-timeout 4 -m 8 ' + px + shell_quote('https://api.ip.sb/geoip') + ' 2>/dev/null') || '';
+			if (raw_sb) {
+				try {
+					let sj = json(raw_sb);
+					if (type(sj) == 'object' && sj.ip) {
+						me = sj;
+						push(candidates, trim('' + sj.ip));
+					}
+				} catch (e) {}
+			}
+		} else if (!length(candidates)) {
+			let raw_me = shell_read('curl -4 -fsS --connect-timeout 4 -m 8 ' + px + shell_quote(base + '/api/me') + ' 2>/dev/null') || '';
+			if (raw_me) {
+				try {
+					me = json(raw_me);
+					if (type(me) == 'object' && me.ip) push(candidates, trim('' + me.ip));
+				} catch (e) {}
+			}
+		}
+
+		// Pick consensus IP agreed by >=2 independent echoes, else first valid echo
+		let real_ip = '';
+		let counts = {};
+		for (let cip in candidates) {
+			if (!cip) continue;
+			counts[cip] = (counts[cip] || 0) + 1;
+			if (!real_ip || counts[cip] > (counts[real_ip] || 0))
+				real_ip = cip;
+		}
+		if (!real_ip) return null;
+
 		let out = {
-			ip: '' + me.ip,
-			country: '' + (me.country || ''),
-			country_code: uc('' + (me.country_code || '')),
-			region: '' + (me.region || ''),
-			city: '' + (me.city || ''),
-			isp: '' + (me.isp || ''),
-			asn: me.asn || null,
+			ip: real_ip,
+			country: '' + ((me && me.country) || ''),
+			country_code: uc('' + ((me && (me.country_code || me.countryCode)) || trace_cc || '')),
+			region: '' + ((me && me.region) || ''),
+			city: '' + ((me && me.city) || ''),
+			isp: '' + ((me && (me.isp || me.organization)) || ''),
+			asn: (me && me.asn) || null,
 			network_type: '',
 			broadcast: 'unknown',
 			risk_score: null,
 			purity_score: null
 		};
-		let raw_prof = shell_read('curl -4 -fsS --connect-timeout 4 -m 8 ' + px + shell_quote(base + '/api/ip/profile/' + me.ip) + ' 2>/dev/null') || '';
+		let raw_prof = shell_read('curl -4 -fsS --connect-timeout 4 -m 8 ' + px + shell_quote(base + '/api/ip/profile/' + real_ip) + ' 2>/dev/null') || '';
 		if (raw_prof) {
 			try {
 				let pf = json(raw_prof);
 				let pf_ip = (type(pf) == 'object' && pf.ip) ? trim('' + pf.ip) : '';
 				if (type(pf) == 'object' && (!pf_ip || pf_ip == out.ip)) {
-					out.network_type = '' + (pf.network_type || pf.asn_kind || '');
+					if (pf.country) out.country = '' + pf.country;
+					if (pf.countryCode || pf.country_code) out.country_code = uc('' + (pf.countryCode || pf.country_code));
+					if (pf.region) out.region = '' + pf.region;
+					if (pf.city) out.city = '' + pf.city;
+					if (pf.isp || pf.asOrganization) out.isp = '' + (pf.isp || pf.asOrganization);
+					if (pf.asn) out.asn = pf.asn;
+					let nt = '' + (pf.network_type || '');
+					out.network_type = (nt && nt != 'unknown') ? nt : ('' + (pf.asn_kind || ''));
 					if (pf.risk && type(pf.risk) == 'object') out.risk_score = pf.risk.score;
 					if (pf.purity && type(pf.purity) == 'object') out.purity_score = pf.purity.score;
 					let gc = uc('' + (pf.countryCode || out.country_code || ''));
@@ -4766,7 +4851,6 @@ call: function(req) {
 		return out;
 	};
 
-	let running = is_running();
 	let proxy_res = running ? fetch_one(true) : null;
 	let direct_res = fetch_one(false);
 	let actual_mode = 'offline';

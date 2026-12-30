@@ -1,3 +1,18 @@
+## VynBox 2.2.2
+
+- **全平台网络检测中心真实公网 IP 回显与路径隔离专项修复（五内核 + 全平台 + VynIP 服务端联动）**：
+  - **彻底根治将 Cloudflare 边缘反代地址误识别为用户公网 IP**：
+    - 定位根因：当检测服务位于 Cloudflare 代理 → Nginx 之后且未信任 `CF-Connecting-IP` 时，`/api/me` 会误返回 Cloudflare 边缘节点 IP（如 `172.64.x.x` / `172.70.x.x` / `104.22.x.x`）。
+    - 客户端与 OpenWrt 全面重构为**多独立 IP 回显源并发交叉验证**（`/cdn-cgi/trace` + `api4.ipbot.net/api/me` + `api.ip.sb/geoip` + `ipwho.is`，无硬编码、无 Cloudflare IP 过滤黑名单），取得多数源一致的真实请求来源公网 IP 后，再严格按该真实 IP 查询 `https://ip.040130.xyz/api/ip/profile/{ip}` 获取纯净度、风险评分、ASN、运营商与网络类型。
+    - 同步修复 **VynIP 服务端**（[Lcy040109/VynIP `91ddefa`](https://github.com/Lcy040109/VynIP/commit/91ddefa)）：支持校验可信代理上游是否为 Cloudflare 官方代理段后自动安全信任 `CF-Connecting-IP`，并兼容 `X-Real-IP` 且防止伪造。
+  - **全平台真「本地直连」隔离（绕过代理 / VPN / TUN，无需关闭代理）**：
+    - **Android（全部五内核）**：新增原生 `VpnPlugin.directHttpGet` 通道，优先通过 `ConnectivityManager` 绑定底层非 VPN 物理网络（`network.openConnection(url, Proxy.NO_PROXY)`），次选显式 `VpnService.protect(socket)`；VPN 运行期间若物理旁路不可用则明确失败，绝不静默走 VPN 隧道。
+    - **桌面端（Windows / macOS / Linux）**：系统代理模式默认 `DIRECT` 绕过；开启 TUN 模式时，Mihomo / Smart 通过独立 `DIRECT` 物理网卡通道绕过 TUN，macOS / Linux 独立内核通过物理网卡 `--interface` 绕过 TUN；Windows 独立内核开启 TUN 或 iOS VPN 运行期间无法旁路时明确提示失败，绝不误报代理出口为本地直连。
+    - **OpenWrt / ImmortalWrt**：`luci.vynbox.diag_exit_ip` 自动定位物理 WAN 接口并通过 `curl --noproxy "*" --interface <wan_dev>` 绕过路由器透明代理，同步多源交叉验证真实公网 IP。
+  - **切换检测模式即时清缓存 & 诚实对比结论**：
+    - 切换「本地直连 / 当前代理 / 指定节点 / 指定策略组 / 链式代理」或变更目标节点/策略组时，立即取消旧任务、清除旧结果与缓存并按新路径重新发起真实探测。
+    - 修复「国内外出口对比」在仅有本地直连结果时误显示「出口相同或仅单路可用」的问题，明确显示 **「代理未启用」**。
+
 ## VynBox 2.2.1
 
 - **首页实际公网出口 IP 与纯净度检测逻辑专项优化（全平台 · 五内核统一）**：

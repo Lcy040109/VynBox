@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/models/media_unlock.dart';
+import 'package:bett_box/plugins/app.dart';
 import 'package:dio/dio.dart';
 import 'package:dio/io.dart';
 
@@ -24,6 +25,163 @@ class _CacheItem<T> {
 /// concurrency control, and real public-API fallbacks when an upstream route
 /// returns 502/HTML/rate-limit. Never uploads credentials, node configs, or
 /// subscription URLs, and never fabricates diagnostic results.
+/// Validates whether [raw] is a syntactically valid, publicly routable unicast
+/// IPv4 or IPv6 address (rejecting loopback, RFC 1918, CGNAT, link-local,
+/// multicast, and reserved ranges — without filtering any public ASN/CDN).
+bool isPublicRoutableIp(String raw) {
+  final s = raw.trim();
+  if (s.isEmpty || s.contains('%')) return false;
+  final addr = InternetAddress.tryParse(s);
+  if (addr == null) return false;
+  if (addr.isLoopback || addr.isLinkLocal || addr.isMulticast) return false;
+  final bytes = addr.rawAddress;
+  if (addr.type == InternetAddressType.IPv4 && bytes.length == 4) {
+    final a = bytes[0];
+    final b = bytes[1];
+    final c = bytes[2];
+    if (a == 0 || a == 10 || a == 127 || a >= 224) return false;
+    if (a == 169 && b == 254) return false;
+    if (a == 172 && b >= 16 && b <= 31) return false;
+    if (a == 192 && b == 168) return false;
+    if (a == 192 && b == 0 && (c == 0 || c == 2)) return false;
+    if (a == 192 && b == 88 && c == 99) return false;
+    if (a == 100 && b >= 64 && b <= 127) return false;
+    if (a == 198 && (b == 18 || b == 19 || (b == 51 && c == 100))) return false;
+    if (a == 203 && b == 0 && c == 113) return false;
+    return true;
+  }
+  if (addr.type == InternetAddressType.IPv6 && bytes.length == 16) {
+    // Require global unicast (2000::/3) and reject documentation/teredo/6to4.
+    final first = bytes[0];
+    if ((first & 0xE0) != 0x20) return false;
+    final norm = addr.address.toLowerCase();
+    if (norm.startsWith('2002:') ||
+        norm.startsWith('2001:db8:') ||
+        norm.startsWith('2001:0db8:') ||
+        norm.startsWith('2001::')) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
+
+/// Parses a Cloudflare edge `/cdn-cgi/trace` key=value payload into fields and
+/// extracts the verified public client source IP (or `null` if invalid).
+({String ip, String countryCode, String colo})? parseCloudflareTraceEcho(
+  String body,
+) {
+  final map = <String, String>{};
+  for (final line in body.split('\n')) {
+    final idx = line.indexOf('=');
+    if (idx > 0) {
+      map[line.substring(0, idx).trim()] = line.substring(idx + 1).trim();
+    }
+  }
+  final ip = (map['ip'] ?? '').trim();
+  if (!isPublicRoutableIp(ip)) return null;
+  final loc = (map['loc'] ?? '').trim().toUpperCase();
+  final colo = (map['colo'] ?? '').trim().toUpperCase();
+  return (
+    ip: ip,
+    countryCode: loc.length == 2 ? loc : '',
+    colo: colo,
+  );
+}
+
+/// Single observation from an independent public IP echo endpoint.
+class IpEchoObservation {
+  final String ip;
+  final String countryCode;
+  final String sourceName;
+  final int priority;
+  final int latencyMs;
+  final OneIpProfile? fallbackProfile;
+
+  const IpEchoObservation({
+    required this.ip,
+    this.countryCode = '',
+    required this.sourceName,
+    required this.priority,
+    this.latencyMs = 0,
+    this.fallbackProfile,
+  });
+}
+
+/// Consensus result selected across multiple independent IP echo observations.
+class ConsensusIpEcho {
+  final String ip;
+  final String countryCode;
+  final String sourceSummary;
+  final int latencyMs;
+  final OneIpProfile? fallbackProfile;
+  final int agreedCount;
+  final int totalValidCount;
+
+  const ConsensusIpEcho({
+    required this.ip,
+    this.countryCode = '',
+    required this.sourceSummary,
+    required this.latencyMs,
+    this.fallbackProfile,
+    required this.agreedCount,
+    required this.totalValidCount,
+  });
+}
+
+/// Cross-verifies multiple independent IP echo observations and selects the
+/// consensus public routable IP (preferring an IP agreed upon by >= 2 distinct
+/// echo services, breaking ties by priority order — never hardcoding or
+/// filtering any public ASN/Cloudflare IP).
+ConsensusIpEcho? selectConsensusPublicIp(
+  List<IpEchoObservation> observations,
+) {
+  final validBySource = <String, IpEchoObservation>{};
+  for (final obs in observations) {
+    final ip = obs.ip.trim();
+    if (!isPublicRoutableIp(ip)) continue;
+    validBySource.putIfAbsent(obs.sourceName, () => obs);
+  }
+  if (validBySource.isEmpty) return null;
+
+  final byIp = <String, List<IpEchoObservation>>{};
+  for (final obs in validBySource.values) {
+    byIp.putIfAbsent(obs.ip.trim(), () => []).add(obs);
+  }
+
+  final sortedGroups = byIp.entries.toList()
+    ..sort((a, b) {
+      final countCmp = b.value.length.compareTo(a.value.length);
+      if (countCmp != 0) return countCmp;
+      final minPriA = a.value.map((e) => e.priority).reduce((x, y) => x < y ? x : y);
+      final minPriB = b.value.map((e) => e.priority).reduce((x, y) => x < y ? x : y);
+      return minPriA.compareTo(minPriB);
+    });
+
+  final winner = sortedGroups.first;
+  final group = winner.value..sort((a, b) => a.priority.compareTo(b.priority));
+  final primary = group.first;
+  final cc = group
+      .map((e) => e.countryCode.trim().toUpperCase())
+      .firstWhere((c) => c.length == 2, orElse: () => '');
+  final fb = group.map((e) => e.fallbackProfile).whereType<OneIpProfile>().firstOrNull;
+  final sources = group.map((e) => e.sourceName).join(', ');
+  final total = validBySource.length;
+  final summary = total > 1
+      ? '交叉验证 ${group.length}/$total 源一致: $sources'
+      : sources;
+
+  return ConsensusIpEcho(
+    ip: winner.key,
+    countryCode: cc,
+    sourceSummary: summary,
+    latencyMs: primary.latencyMs,
+    fallbackProfile: fb,
+    agreedCount: group.length,
+    totalValidCount: total,
+  );
+}
+
 class OneIpDiagnosticsClient {
   static const _defaultTimeout = Duration(seconds: 10);
   static const _cacheTtl = Duration(minutes: 5);
@@ -107,11 +265,130 @@ class OneIpDiagnosticsClient {
     return null;
   }
 
+  Future<String?> _getTextViaTransport({
+    required Dio dio,
+    required String url,
+    required DiagnosticDirectTransport directTransport,
+    String? physicalInterfaceName,
+    CancelToken? cancelToken,
+    bool failClosedOnDirectBypass = false,
+  }) async {
+    if (cancelToken?.isCancelled ?? false) {
+      throw DioException(
+        requestOptions: RequestOptions(path: url),
+        type: DioExceptionType.cancel,
+      );
+    }
+    if (directTransport == DiagnosticDirectTransport.androidPhysicalBypass) {
+      final res = await app.directHttpGet(url, timeoutMs: 9000);
+      if (res == null || res['ok'] != true) {
+        final err = (res?['error'] ?? 'Android 物理网络直连绕过不可用').toString();
+        if (failClosedOnDirectBypass) {
+          throw Exception(err);
+        }
+        return null;
+      }
+      final code = (res['statusCode'] as num?)?.toInt() ?? 0;
+      if (code < 200 || code >= 300) return null;
+      return res['body']?.toString();
+    }
+    if (directTransport == DiagnosticDirectTransport.posixPhysicalInterface &&
+        physicalInterfaceName != null &&
+        physicalInterfaceName.isNotEmpty) {
+      try {
+        final proc = await Process.run(
+          'curl',
+          [
+            '-4',
+            '-fsS',
+            '--noproxy',
+            '*',
+            '--interface',
+            physicalInterfaceName,
+            '--connect-timeout',
+            '5',
+            '--max-time',
+            '9',
+            '-A',
+            'VynBox-Diagnostics/2.2.2',
+            url,
+          ],
+        ).timeout(const Duration(seconds: 10));
+        if (proc.exitCode == 0) {
+          return proc.stdout.toString();
+        }
+        if (failClosedOnDirectBypass) {
+          throw Exception(
+            '物理网卡 $physicalInterfaceName 直连探测失败: ${proc.stderr.toString().trim()}',
+          );
+        }
+        return null;
+      } catch (e) {
+        if (failClosedOnDirectBypass) rethrow;
+        return null;
+      }
+    }
+    try {
+      final res = await dio.get<String>(
+        url,
+        cancelToken: cancelToken,
+        options: Options(
+          responseType: ResponseType.plain,
+          headers: const {'Cache-Control': 'no-cache'},
+        ),
+      );
+      if (res.statusCode == 200) return res.data;
+      return null;
+    } on DioException catch (e) {
+      if (e.type == DioExceptionType.cancel) rethrow;
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, dynamic>?> _getJsonMapViaTransport({
+    required Dio dio,
+    required String url,
+    required DiagnosticDirectTransport directTransport,
+    String? physicalInterfaceName,
+    CancelToken? cancelToken,
+    int retries = 0,
+  }) async {
+    if (directTransport == DiagnosticDirectTransport.standardDirect ||
+        directTransport == DiagnosticDirectTransport.coreDirectToolProxy) {
+      return _getJsonMap(
+        dio,
+        url,
+        cancelToken: cancelToken,
+        retries: retries,
+      );
+    }
+    final raw = await _getTextViaTransport(
+      dio: dio,
+      url: url,
+      directTransport: directTransport,
+      physicalInterfaceName: physicalInterfaceName,
+      cancelToken: cancelToken,
+    );
+    if (raw == null || raw.trim().isEmpty) return null;
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic>) return decoded;
+    } catch (_) {}
+    return null;
+  }
+
   /// Fetches the current public exit IP & full quality profile through
-  /// [proxyDirective] (`DIRECT` or `PROXY ...`).
+  /// [proxyDirective] (`DIRECT` or `PROXY ...`) and [directTransport], using
+  /// multi-source independent IP echo cross-verification before enriching
+  /// purity, risk score, ASN, ISP, and network type via `$base/api/ip/profile/{ip}`.
   Future<OneIpProfile> fetchCurrentExit({
     String baseUrl = defaultDiagnosticsServiceUrl,
     required String proxyDirective,
+    DiagnosticDirectTransport directTransport =
+        DiagnosticDirectTransport.standardDirect,
+    String? physicalInterfaceName,
     required CoreKind coreKind,
     required DiagnosticRouteMode routeMode,
     required String routeLabel,
@@ -123,56 +400,60 @@ class OneIpDiagnosticsClient {
     final base = normalizeDiagnosticsBaseUrl(baseUrl);
     final dio = _buildDio(proxyDirective: proxyDirective);
     try {
-      final sw = Stopwatch()..start();
-      final me = await _getJsonMap(
-        dio,
-        '$base/api/me',
+      final echo = await _resolveRealClientSourceIp(
+        dio: dio,
+        base: base,
+        directTransport: directTransport,
+        physicalInterfaceName: physicalInterfaceName,
+        coreKind: coreKind,
+        routeMode: routeMode,
+        routeLabel: routeLabel,
         cancelToken: cancelToken,
-        retries: 1,
       );
-      sw.stop();
-      OneIpProfile? baseProfile;
-      if (me != null && (me['ip']?.toString().trim().isNotEmpty ?? false)) {
-        baseProfile = OneIpProfile.fromMeJson(
-          me,
-          coreKind: coreKind,
-          routeMode: routeMode,
-          routeLabel: routeLabel,
-          latencyMs: sw.elapsedMilliseconds,
-          dataSource: base,
-        );
-      } else if (base == defaultDiagnosticsServiceUrl) {
-        // Real public-API fallback only when the default upstream service has
-        // a momentary outage/timeout; custom user URLs fail explicitly so
-        // misconfiguration is never hidden.
-        baseProfile = await _fetchFallbackExit(
-          dio: dio,
-          coreKind: coreKind,
-          routeMode: routeMode,
-          routeLabel: routeLabel,
-          cancelToken: cancelToken,
-        );
-      }
-      if (baseProfile == null) {
-        throw Exception('检测服务 $base/api/me 暂不可用或未返回有效 IP 信息');
+      if (echo == null || !isPublicRoutableIp(echo.ip)) {
+        if (directTransport == DiagnosticDirectTransport.androidPhysicalBypass) {
+          throw Exception('Android VPN 运行期间无法通过物理网络或 VpnService.protect() 获取本地直连公网 IP');
+        }
+        if (directTransport == DiagnosticDirectTransport.posixPhysicalInterface) {
+          throw Exception('无法通过物理网卡 ${physicalInterfaceName ?? ''} 绕过 TUN 获取本地直连公网 IP');
+        }
+        throw Exception('无法通过真实 IP 回显接口获取公网出口 IP（$base）');
       }
 
-      final enriched = baseProfile.dataSource == base
-          ? await _enrichIpProfile(
-              dio: dio,
-              base: base,
-              ip: baseProfile.ip,
-              baseProfile: baseProfile,
-              includeNetworkBgp: includeNetworkBgp,
-              forceRefresh: forceRefresh,
-              cancelToken: cancelToken,
-            )
-          : baseProfile;
+      final baseProfile =
+          echo.fallbackProfile ??
+          OneIpProfile(
+            ip: echo.ip,
+            countryCode: echo.countryCode,
+            coreKind: coreKind,
+            routeMode: routeMode,
+            routeLabel: routeLabel,
+            latencyMs: echo.latencyMs,
+            ipv4Address: echo.ip.contains('.') ? echo.ip : null,
+            ipv6Address: echo.ip.contains(':') ? echo.ip : null,
+            checkedAt: DateTime.now(),
+            dataSource: '$base (${echo.sourceSummary})',
+          );
+
+      final enriched = await _enrichIpProfile(
+        dio: dio,
+        base: base,
+        ip: echo.ip,
+        proxyDirective: proxyDirective,
+        directTransport: directTransport,
+        physicalInterfaceName: physicalInterfaceName,
+        baseProfile: baseProfile,
+        includeNetworkBgp: includeNetworkBgp,
+        forceRefresh: forceRefresh,
+        cancelToken: cancelToken,
+      );
 
       if (!includeDualStack) return enriched;
       final dual = await checkIpv6(
         baseUrl: base,
         proxyDirective: proxyDirective,
+        directTransport: directTransport,
+        physicalInterfaceName: physicalInterfaceName,
         cancelToken: cancelToken,
       );
       return enriched.copyWith(
@@ -182,6 +463,236 @@ class OneIpDiagnosticsClient {
     } finally {
       dio.close(force: true);
     }
+  }
+
+  /// Cross-verifies the true request source IP across multiple independent IP
+  /// echo services over the exact same isolated transport:
+  /// - For default `ip.040130.xyz`: runs `$base/cdn-cgi/trace`,
+  ///   `https://api4.ipbot.net/api/me`, `https://api.ip.sb/geoip`, and
+  ///   `https://ipwho.is/` in parallel and picks the consensus public IP.
+  /// - For custom hosts: prefers `$base/cdn-cgi/trace` when behind Cloudflare,
+  ///   otherwise queries `$base/api/me` directly so private/direct-origin VynIP
+  ///   instances stay self-contained.
+  Future<ConsensusIpEcho?> _resolveRealClientSourceIp({
+    required Dio dio,
+    required String base,
+    required DiagnosticDirectTransport directTransport,
+    String? physicalInterfaceName,
+    required CoreKind coreKind,
+    required DiagnosticRouteMode routeMode,
+    required String routeLabel,
+    CancelToken? cancelToken,
+  }) async {
+    final isDefaultService = base == defaultDiagnosticsServiceUrl;
+
+    Future<IpEchoObservation?> probeTrace() async {
+      final sw = Stopwatch()..start();
+      final text = await _getTextViaTransport(
+        dio: dio,
+        url: '$base/cdn-cgi/trace',
+        directTransport: directTransport,
+        physicalInterfaceName: physicalInterfaceName,
+        cancelToken: cancelToken,
+      );
+      sw.stop();
+      if (text == null) return null;
+      final parsed = parseCloudflareTraceEcho(text);
+      if (parsed == null) return null;
+      return IpEchoObservation(
+        ip: parsed.ip,
+        countryCode: parsed.countryCode,
+        sourceName: 'cdn-cgi/trace',
+        priority: 0,
+        latencyMs: sw.elapsedMilliseconds,
+      );
+    }
+
+    if (!isDefaultService) {
+      final traceObs = await probeTrace();
+      if (traceObs != null) {
+        return selectConsensusPublicIp([traceObs]);
+      }
+      final swMe = Stopwatch()..start();
+      final me = await _getJsonMapViaTransport(
+        dio: dio,
+        url: '$base/api/me',
+        directTransport: directTransport,
+        physicalInterfaceName: physicalInterfaceName,
+        cancelToken: cancelToken,
+        retries: 1,
+      );
+      swMe.stop();
+      final ip = (me?['ip'] ?? '').toString().trim();
+      if (me != null && isPublicRoutableIp(ip)) {
+        return selectConsensusPublicIp([
+          IpEchoObservation(
+            ip: ip,
+            countryCode: (me['country_code'] ?? me['countryCode'] ?? '')
+                .toString()
+                .trim()
+                .toUpperCase(),
+            sourceName: 'api/me',
+            priority: 1,
+            latencyMs: swMe.elapsedMilliseconds,
+            fallbackProfile: OneIpProfile.fromMeJson(
+              me,
+              coreKind: coreKind,
+              routeMode: routeMode,
+              routeLabel: routeLabel,
+              latencyMs: swMe.elapsedMilliseconds,
+              dataSource: base,
+            ),
+          ),
+        ]);
+      }
+      return null;
+    }
+
+    // Default service (ip.040130.xyz): cross-verify across 4 independent IP
+    // echo services in parallel over the exact same route/transport.
+    Future<IpEchoObservation?> probeIpbot4() async {
+      final sw = Stopwatch()..start();
+      final data = await _getJsonMapViaTransport(
+        dio: dio,
+        url: 'https://api4.ipbot.net/api/me',
+        directTransport: directTransport,
+        physicalInterfaceName: physicalInterfaceName,
+        cancelToken: cancelToken,
+      );
+      sw.stop();
+      final ip = (data?['ip'] ?? '').toString().trim();
+      if (!isPublicRoutableIp(ip)) return null;
+      return IpEchoObservation(
+        ip: ip,
+        sourceName: 'api4.ipbot.net',
+        priority: 1,
+        latencyMs: sw.elapsedMilliseconds,
+      );
+    }
+
+    Future<IpEchoObservation?> probeIpSb() async {
+      final sw = Stopwatch()..start();
+      final data = await _getJsonMapViaTransport(
+        dio: dio,
+        url: 'https://api.ip.sb/geoip',
+        directTransport: directTransport,
+        physicalInterfaceName: physicalInterfaceName,
+        cancelToken: cancelToken,
+      );
+      sw.stop();
+      final ip = (data?['ip'] ?? '').toString().trim();
+      if (data == null || !isPublicRoutableIp(ip)) return null;
+      final profile = OneIpProfile(
+        ip: ip,
+        country: (data['country'] ?? '').toString().trim(),
+        countryCode: (data['country_code'] ?? '').toString().trim().toUpperCase(),
+        region: (data['region'] ?? '').toString().trim(),
+        city: (data['city'] ?? '').toString().trim(),
+        latitude: (data['latitude'] as num?)?.toDouble(),
+        longitude: (data['longitude'] as num?)?.toDouble(),
+        timezone: data['timezone']?.toString(),
+        isp: (data['isp'] ?? data['organization'] ?? '').toString().trim(),
+        asOrganization:
+            (data['asn_organization'] ?? data['organization'] ?? '').toString().trim(),
+        asn: (data['asn'] as num?)?.toInt(),
+        coreKind: coreKind,
+        routeMode: routeMode,
+        routeLabel: routeLabel,
+        latencyMs: sw.elapsedMilliseconds,
+        ipv4Address: ip.contains('.') ? ip : null,
+        ipv6Address: ip.contains(':') ? ip : null,
+        checkedAt: DateTime.now(),
+        dataSource: 'api.ip.sb',
+      );
+      return IpEchoObservation(
+        ip: ip,
+        countryCode: profile.countryCode,
+        sourceName: 'api.ip.sb',
+        priority: 2,
+        latencyMs: sw.elapsedMilliseconds,
+        fallbackProfile: profile,
+      );
+    }
+
+    Future<IpEchoObservation?> probeIpWho() async {
+      final sw = Stopwatch()..start();
+      final data = await _getJsonMapViaTransport(
+        dio: dio,
+        url: 'https://ipwho.is/',
+        directTransport: directTransport,
+        physicalInterfaceName: physicalInterfaceName,
+        cancelToken: cancelToken,
+      );
+      sw.stop();
+      if (data == null || data['success'] == false) return null;
+      final ip = (data['ip'] ?? '').toString().trim();
+      if (!isPublicRoutableIp(ip)) return null;
+      final conn = data['connection'] is Map ? data['connection'] as Map : const {};
+      final tz = data['timezone'] is Map ? data['timezone'] as Map : const {};
+      final profile = OneIpProfile(
+        ip: ip,
+        country: (data['country'] ?? '').toString().trim(),
+        countryCode: (data['country_code'] ?? '').toString().trim().toUpperCase(),
+        region: (data['region'] ?? '').toString().trim(),
+        city: (data['city'] ?? '').toString().trim(),
+        latitude: (data['latitude'] as num?)?.toDouble(),
+        longitude: (data['longitude'] as num?)?.toDouble(),
+        timezone: tz['id']?.toString(),
+        isp: (conn['isp'] ?? conn['org'] ?? '').toString().trim(),
+        asOrganization: (conn['org'] ?? conn['isp'] ?? '').toString().trim(),
+        asn: (conn['asn'] as num?)?.toInt(),
+        asnDomain: conn['domain']?.toString(),
+        coreKind: coreKind,
+        routeMode: routeMode,
+        routeLabel: routeLabel,
+        latencyMs: sw.elapsedMilliseconds,
+        ipv4Address: ip.contains('.') ? ip : null,
+        ipv6Address: ip.contains(':') ? ip : null,
+        checkedAt: DateTime.now(),
+        dataSource: 'ipwho.is',
+      );
+      return IpEchoObservation(
+        ip: ip,
+        countryCode: profile.countryCode,
+        sourceName: 'ipwho.is',
+        priority: 3,
+        latencyMs: sw.elapsedMilliseconds,
+        fallbackProfile: profile,
+      );
+    }
+
+    final batch = await Future.wait([
+      probeTrace(),
+      probeIpbot4(),
+      probeIpSb(),
+      probeIpWho(),
+    ]);
+    final consensus = selectConsensusPublicIp(
+      batch.whereType<IpEchoObservation>().toList(),
+    );
+    if (consensus != null) return consensus;
+
+    final swIpify = Stopwatch()..start();
+    final ipify = await _getJsonMapViaTransport(
+      dio: dio,
+      url: 'https://api.ipify.org?format=json',
+      directTransport: directTransport,
+      physicalInterfaceName: physicalInterfaceName,
+      cancelToken: cancelToken,
+    );
+    swIpify.stop();
+    final ipifyIp = (ipify?['ip'] ?? '').toString().trim();
+    if (isPublicRoutableIp(ipifyIp)) {
+      return selectConsensusPublicIp([
+        IpEchoObservation(
+          ip: ipifyIp,
+          sourceName: 'api.ipify.org',
+          priority: 4,
+          latencyMs: swIpify.elapsedMilliseconds,
+        ),
+      ]);
+    }
+    return null;
   }
 
   /// Queries IP intelligence, multi-source GeoIP, and BGP routing for any IP.
@@ -207,6 +718,8 @@ class OneIpDiagnosticsClient {
         dio: dio,
         base: base,
         ip: cleanIp,
+        proxyDirective: proxyDirective,
+        directTransport: DiagnosticDirectTransport.standardDirect,
         baseProfile: OneIpProfile(
           ip: cleanIp,
           coreKind: coreKind,
@@ -231,13 +744,18 @@ class OneIpDiagnosticsClient {
     required Dio dio,
     required String base,
     required String ip,
+    required String proxyDirective,
+    DiagnosticDirectTransport directTransport =
+        DiagnosticDirectTransport.standardDirect,
+    String? physicalInterfaceName,
     required OneIpProfile baseProfile,
     bool includeNetworkBgp = false,
     bool includeMultiGeo = false,
     bool forceRefresh = false,
     CancelToken? cancelToken,
   }) async {
-    final cacheKey = '$base|$ip|$includeNetworkBgp|$includeMultiGeo';
+    final cacheKey =
+        '$base|$ip|${baseProfile.routeMode.name}|$proxyDirective|${directTransport.name}|$includeNetworkBgp|$includeMultiGeo';
     if (!forceRefresh) {
       final cached = _profileCache[cacheKey];
       if (cached != null && cached.isValid) {
@@ -252,25 +770,31 @@ class OneIpDiagnosticsClient {
 
     final encodedIp = Uri.encodeComponent(ip);
     final futures = <Future<Map<String, dynamic>?>>[
-      _getJsonMap(
-        dio,
-        '$base/api/ip/profile/$encodedIp',
+      _getJsonMapViaTransport(
+        dio: dio,
+        url: '$base/api/ip/profile/$encodedIp',
+        directTransport: directTransport,
+        physicalInterfaceName: physicalInterfaceName,
         cancelToken: cancelToken,
         retries: 1,
       ),
       if (includeNetworkBgp)
-        _getJsonMap(
-          dio,
-          '$base/api/ip/network/$encodedIp',
+        _getJsonMapViaTransport(
+          dio: dio,
+          url: '$base/api/ip/network/$encodedIp',
+          directTransport: directTransport,
+          physicalInterfaceName: physicalInterfaceName,
           cancelToken: cancelToken,
           retries: 0,
         )
       else
         Future.value(null),
       if (includeMultiGeo)
-        _getJsonMap(
-          dio,
-          '$base/api/ip/lookup/$encodedIp',
+        _getJsonMapViaTransport(
+          dio: dio,
+          url: '$base/api/ip/lookup/$encodedIp',
+          directTransport: directTransport,
+          physicalInterfaceName: physicalInterfaceName,
           cancelToken: cancelToken,
           retries: 0,
         )
@@ -327,82 +851,6 @@ class OneIpDiagnosticsClient {
       DateTime.now().add(_cacheTtl),
     );
     return merged;
-  }
-
-  Future<OneIpProfile?> _fetchFallbackExit({
-    required Dio dio,
-    required CoreKind coreKind,
-    required DiagnosticRouteMode routeMode,
-    required String routeLabel,
-    CancelToken? cancelToken,
-  }) async {
-    final sw = Stopwatch()..start();
-    final ipwho = await _getJsonMap(
-      dio,
-      'https://ipwho.is/',
-      cancelToken: cancelToken,
-      retries: 0,
-    );
-    sw.stop();
-    if (ipwho != null && ipwho['success'] != false && ipwho['ip'] != null) {
-      final conn = ipwho['connection'] is Map ? ipwho['connection'] as Map : const {};
-      final tz = ipwho['timezone'] is Map ? ipwho['timezone'] as Map : const {};
-      return OneIpProfile(
-        ip: ipwho['ip'].toString().trim(),
-        country: (ipwho['country'] ?? '').toString().trim(),
-        countryCode: (ipwho['country_code'] ?? '').toString().trim().toUpperCase(),
-        region: (ipwho['region'] ?? '').toString().trim(),
-        city: (ipwho['city'] ?? '').toString().trim(),
-        latitude: (ipwho['latitude'] as num?)?.toDouble(),
-        longitude: (ipwho['longitude'] as num?)?.toDouble(),
-        timezone: tz['id']?.toString(),
-        isp: (conn['isp'] ?? conn['org'] ?? '').toString().trim(),
-        asOrganization: (conn['org'] ?? conn['isp'] ?? '').toString().trim(),
-        asn: (conn['asn'] as num?)?.toInt(),
-        asnDomain: conn['domain']?.toString(),
-        coreKind: coreKind,
-        routeMode: routeMode,
-        routeLabel: routeLabel,
-        latencyMs: sw.elapsedMilliseconds,
-        ipv4Address: ipwho['ip'].toString().contains('.') ? ipwho['ip'].toString() : null,
-        ipv6Address: ipwho['ip'].toString().contains(':') ? ipwho['ip'].toString() : null,
-        checkedAt: DateTime.now(),
-        dataSource: 'ipwho.is (fallback)',
-      );
-    }
-
-    final sw2 = Stopwatch()..start();
-    final ipsb = await _getJsonMap(
-      dio,
-      'https://api.ip.sb/geoip',
-      cancelToken: cancelToken,
-      retries: 0,
-    );
-    sw2.stop();
-    if (ipsb != null && ipsb['ip'] != null) {
-      return OneIpProfile(
-        ip: ipsb['ip'].toString().trim(),
-        country: (ipsb['country'] ?? '').toString().trim(),
-        countryCode: (ipsb['country_code'] ?? '').toString().trim().toUpperCase(),
-        region: (ipsb['region'] ?? '').toString().trim(),
-        city: (ipsb['city'] ?? '').toString().trim(),
-        latitude: (ipsb['latitude'] as num?)?.toDouble(),
-        longitude: (ipsb['longitude'] as num?)?.toDouble(),
-        timezone: ipsb['timezone']?.toString(),
-        isp: (ipsb['isp'] ?? ipsb['organization'] ?? '').toString().trim(),
-        asOrganization: (ipsb['asn_organization'] ?? ipsb['organization'] ?? '').toString().trim(),
-        asn: (ipsb['asn'] as num?)?.toInt(),
-        coreKind: coreKind,
-        routeMode: routeMode,
-        routeLabel: routeLabel,
-        latencyMs: sw2.elapsedMilliseconds,
-        ipv4Address: ipsb['ip'].toString().contains('.') ? ipsb['ip'].toString() : null,
-        ipv6Address: ipsb['ip'].toString().contains(':') ? ipsb['ip'].toString() : null,
-        checkedAt: DateTime.now(),
-        dataSource: 'api.ip.sb (fallback)',
-      );
-    }
-    return null;
   }
 
   Future<OneIpProfile?> _fetchFallbackIpLookup({
@@ -489,10 +937,18 @@ class OneIpDiagnosticsClient {
     return out;
   }
 
-  /// Compares Local Direct exit vs. Active/Selected Proxy exit simultaneously.
+  /// Compares Local Direct exit vs. Active/Selected Proxy exit simultaneously,
+  /// using true OS/core direct-bypass transport for the DIRECT branch and
+  /// reporting "代理未启用" when [proxyEnabled] is false (never "出口相同").
   Future<DualEgressComparison> compareDirectVsProxy({
     String baseUrl = defaultDiagnosticsServiceUrl,
     required String proxyDirective,
+    bool proxyEnabled = true,
+    String directProxyDirective = 'DIRECT',
+    DiagnosticDirectTransport directTransport =
+        DiagnosticDirectTransport.standardDirect,
+    String? directPhysicalInterface,
+    String? directUnavailableReason,
     required CoreKind coreKind,
     required String routeLabel,
     CancelToken? cancelToken,
@@ -501,16 +957,25 @@ class OneIpDiagnosticsClient {
     OneIpProfile? proxyExit;
     String? directError;
     String? proxyError;
+    final effectiveProxyEnabled = proxyEnabled && proxyDirective != 'DIRECT';
 
     await Future.wait([
       () async {
+        if (directUnavailableReason != null &&
+            directUnavailableReason.isNotEmpty) {
+          directError = directUnavailableReason;
+          return;
+        }
         try {
           directExit = await fetchCurrentExit(
             baseUrl: baseUrl,
-            proxyDirective: 'DIRECT',
+            proxyDirective: directProxyDirective,
+            directTransport: directTransport,
+            physicalInterfaceName: directPhysicalInterface,
             coreKind: coreKind,
             routeMode: DiagnosticRouteMode.localDirect,
             routeLabel: '本地直连',
+            forceRefresh: true,
             cancelToken: cancelToken,
           );
         } catch (e) {
@@ -518,8 +983,8 @@ class OneIpDiagnosticsClient {
         }
       }(),
       () async {
-        if (proxyDirective == 'DIRECT') {
-          proxyError = '当前未启用代理路径（仅本地直连）';
+        if (!effectiveProxyEnabled) {
+          proxyError = '代理未启用';
           return;
         }
         try {
@@ -529,6 +994,7 @@ class OneIpDiagnosticsClient {
             coreKind: coreKind,
             routeMode: DiagnosticRouteMode.currentProxy,
             routeLabel: routeLabel,
+            forceRefresh: true,
             cancelToken: cancelToken,
           );
         } catch (e) {
@@ -542,14 +1008,18 @@ class OneIpDiagnosticsClient {
       proxyExit: proxyExit,
       directError: directError,
       proxyError: proxyError,
+      proxyEnabled: effectiveProxyEnabled,
       checkedAt: DateTime.now(),
     );
   }
 
-  /// Real IPv4 & IPv6 reachability probe through [proxyDirective].
+  /// Real IPv4 & IPv6 reachability probe through [proxyDirective] / [directTransport].
   Future<Ipv6CheckReport> checkIpv6({
     String baseUrl = defaultDiagnosticsServiceUrl,
     required String proxyDirective,
+    DiagnosticDirectTransport directTransport =
+        DiagnosticDirectTransport.standardDirect,
+    String? physicalInterfaceName,
     CancelToken? cancelToken,
   }) async {
     final dio = _buildDio(
@@ -564,39 +1034,73 @@ class OneIpDiagnosticsClient {
       await Future.wait([
         () async {
           final sw = Stopwatch()..start();
-          try {
-            final res = await dio.get<String>(
-              'https://api4.ipify.org?format=text',
-              cancelToken: cancelToken,
-              options: Options(responseType: ResponseType.plain),
-            );
-            sw.stop();
-            final text = res.data?.trim() ?? '';
-            if (res.statusCode == 200 &&
-                InternetAddress.tryParse(text)?.type ==
-                    InternetAddressType.IPv4) {
-              v4 = text;
-              v4Ms = sw.elapsedMilliseconds;
-            }
-          } catch (_) {}
+          final ipbot4 = await _getJsonMapViaTransport(
+            dio: dio,
+            url: 'https://api4.ipbot.net/api/me',
+            directTransport: directTransport,
+            physicalInterfaceName: physicalInterfaceName,
+            cancelToken: cancelToken,
+          );
+          sw.stop();
+          final ip4Text = (ipbot4?['ip'] ?? '').toString().trim();
+          if (isPublicRoutableIp(ip4Text) &&
+              InternetAddress.tryParse(ip4Text)?.type ==
+                  InternetAddressType.IPv4) {
+            v4 = ip4Text;
+            v4Ms = sw.elapsedMilliseconds;
+            return;
+          }
+          final sw2 = Stopwatch()..start();
+          final text = await _getTextViaTransport(
+            dio: dio,
+            url: 'https://api4.ipify.org?format=text',
+            directTransport: directTransport,
+            physicalInterfaceName: physicalInterfaceName,
+            cancelToken: cancelToken,
+          );
+          sw2.stop();
+          final clean = text?.trim() ?? '';
+          if (isPublicRoutableIp(clean) &&
+              InternetAddress.tryParse(clean)?.type ==
+                  InternetAddressType.IPv4) {
+            v4 = clean;
+            v4Ms = sw2.elapsedMilliseconds;
+          }
         }(),
         () async {
           final sw = Stopwatch()..start();
-          try {
-            final res = await dio.get<String>(
-              'https://api6.ipify.org?format=text',
-              cancelToken: cancelToken,
-              options: Options(responseType: ResponseType.plain),
-            );
-            sw.stop();
-            final text = res.data?.trim() ?? '';
-            if (res.statusCode == 200 &&
-                InternetAddress.tryParse(text)?.type ==
-                    InternetAddressType.IPv6) {
-              v6 = text;
-              v6Ms = sw.elapsedMilliseconds;
-            }
-          } catch (_) {}
+          final ipbot6 = await _getJsonMapViaTransport(
+            dio: dio,
+            url: 'https://api.ipbot.net/api/me',
+            directTransport: directTransport,
+            physicalInterfaceName: physicalInterfaceName,
+            cancelToken: cancelToken,
+          );
+          sw.stop();
+          final ip6Text = (ipbot6?['ip'] ?? '').toString().trim();
+          if (isPublicRoutableIp(ip6Text) &&
+              InternetAddress.tryParse(ip6Text)?.type ==
+                  InternetAddressType.IPv6) {
+            v6 = ip6Text;
+            v6Ms = sw.elapsedMilliseconds;
+            return;
+          }
+          final sw2 = Stopwatch()..start();
+          final text = await _getTextViaTransport(
+            dio: dio,
+            url: 'https://api6.ipify.org?format=text',
+            directTransport: directTransport,
+            physicalInterfaceName: physicalInterfaceName,
+            cancelToken: cancelToken,
+          );
+          sw2.stop();
+          final clean = text?.trim() ?? '';
+          if (isPublicRoutableIp(clean) &&
+              InternetAddress.tryParse(clean)?.type ==
+                  InternetAddressType.IPv6) {
+            v6 = clean;
+            v6Ms = sw2.elapsedMilliseconds;
+          }
         }(),
       ]);
     } finally {

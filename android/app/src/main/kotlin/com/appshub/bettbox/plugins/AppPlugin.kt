@@ -354,6 +354,16 @@ class AppPlugin : FlutterPlugin, MethodChannel.MethodCallHandler, ActivityAware 
             "openFcmDiagnostics" -> {
                 result.success(openFcmDiagnostics())
             }
+            "directHttpGet" -> scope.launch {
+                val url = call.argument<String>("url") ?: ""
+                val timeoutMs = call.argument<Int>("timeoutMs") ?: 8000
+                val res = runCatching {
+                    VpnPlugin.directHttpGet(url, timeoutMs)
+                }.getOrElse {
+                    mapOf("ok" to false, "error" to (it.message ?: "directHttpGet failed"))
+                }
+                result.success(res)
+            }
             else -> result.notImplemented()
         }
     }

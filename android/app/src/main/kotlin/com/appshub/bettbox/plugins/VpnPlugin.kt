@@ -46,10 +46,17 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import java.net.HttpURLConnection
 import java.net.Inet4Address
+import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.Socket
+import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLSocketFactory
 import kotlin.concurrent.withLock
 
 data object VpnPlugin {
@@ -147,6 +154,166 @@ data object VpnPlugin {
     }
 
     fun hasPhysicalNetwork(): Boolean = getActivePhysicalNetworks().isNotEmpty()
+
+    /**
+     * Executes a direct HTTP(S) GET request that strictly bypasses Android's
+     * active VpnService / TUN tunnel without stopping or disrupting VPN:
+     *  1. Binds to an active non-VPN physical Network via ConnectivityManager
+     *     (`network.openConnection(url, Proxy.NO_PROXY)`).
+     *  2. Falls back to an explicit `VpnService.protect(socket)` SSLSocketFactory
+     *     when the service instance is active.
+     *  3. Fails closed when VPN is active and neither bypass mechanism succeeds
+     *     (NEVER silently routes a "Local Direct" probe through the VPN tunnel).
+     */
+    suspend fun directHttpGet(urlStr: String, timeoutMs: Int = 8000): Map<String, Any?> =
+        withContext(Dispatchers.IO) {
+            val cleanUrl = urlStr.trim()
+            if (!cleanUrl.startsWith("https://") && !cleanUrl.startsWith("http://")) {
+                return@withContext mapOf("ok" to false, "error" to "Invalid URL scheme")
+            }
+            val url = runCatching { URL(cleanUrl) }.getOrElse {
+                return@withContext mapOf("ok" to false, "error" to "Malformed URL: ${it.message}")
+            }
+            val effectiveTimeout = timeoutMs.coerceIn(2000, 20000)
+
+            fun readResponse(conn: HttpURLConnection, transport: String): Map<String, Any?> {
+                try {
+                    conn.connectTimeout = effectiveTimeout
+                    conn.readTimeout = effectiveTimeout
+                    conn.instanceFollowRedirects = true
+                    conn.useCaches = false
+                    conn.requestMethod = "GET"
+                    conn.setRequestProperty("User-Agent", "VynBox-Diagnostics/2.2.2")
+                    conn.setRequestProperty("Accept", "application/json, text/plain, */*")
+                    conn.setRequestProperty("Cache-Control", "no-cache")
+                    val code = conn.responseCode
+                    val stream = if (code in 200..399) conn.inputStream else conn.errorStream
+                    val bytes = stream?.use { input ->
+                        val out = java.io.ByteArrayOutputStream()
+                        val buf = ByteArray(8192)
+                        var total = 0
+                        while (total < 524288) {
+                            val n = input.read(buf)
+                            if (n <= 0) break
+                            val take = minOf(n, 524288 - total)
+                            out.write(buf, 0, take)
+                            total += take
+                        }
+                        out.toByteArray()
+                    } ?: ByteArray(0)
+                    return mapOf(
+                        "ok" to true,
+                        "statusCode" to code,
+                        "body" to String(bytes, Charsets.UTF_8),
+                        "transport" to transport,
+                    )
+                } finally {
+                    runCatching { conn.disconnect() }
+                }
+            }
+
+            val cm = connectivity
+            val vpnRunning = GlobalState.currentRunState == RunState.START ||
+                bettBoxService is BettboxVpnService
+
+            // Collect ordered non-VPN physical networks capable of reaching Internet.
+            val physicalCandidates = linkedSetOf<Network>()
+            val defNet = defaultNetwork
+            if (defNet != null && cm != null) {
+                val caps = cm.getNetworkCapabilities(defNet)
+                if (caps != null &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                ) {
+                    physicalCandidates.add(defNet)
+                }
+            }
+            for (net in getActivePhysicalNetworks()) {
+                val caps = cm?.getNetworkCapabilities(net)
+                if (caps == null ||
+                    (!caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                        caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
+                ) {
+                    physicalCandidates.add(net)
+                }
+            }
+
+            var lastErr: String? = null
+            // 1. Bind directly to the underlying physical Network (works across all 5 cores!).
+            for (net in physicalCandidates) {
+                val res = runCatching {
+                    val conn = net.openConnection(url, Proxy.NO_PROXY) as HttpURLConnection
+                    readResponse(conn, "android-physical-network")
+                }.onFailure { lastErr = it.message }.getOrNull()
+                if (res != null) return@withContext res
+            }
+
+            // 2. Fallback: explicitly protect each socket via BettboxVpnService.protect().
+            val vpnSvc = bettBoxService as? BettboxVpnService
+            if (vpnSvc != null && url.protocol.equals("https", ignoreCase = true)) {
+                val protectedFactory = object : SSLSocketFactory() {
+                    private val base = getDefault() as SSLSocketFactory
+                    override fun getDefaultCipherSuites(): Array<String> = base.defaultCipherSuites
+                    override fun getSupportedCipherSuites(): Array<String> = base.supportedCipherSuites
+                    override fun createSocket(): Socket {
+                        val s = base.createSocket()
+                        if (!vpnSvc.protect(s)) {
+                            runCatching { s.close() }
+                            throw java.io.IOException("VpnService.protect(socket) returned false")
+                        }
+                        return s
+                    }
+                    override fun createSocket(s: Socket, host: String, port: Int, autoClose: Boolean): Socket {
+                        vpnSvc.protect(s)
+                        return base.createSocket(s, host, port, autoClose)
+                    }
+                    override fun createSocket(host: String, port: Int): Socket {
+                        val raw = Socket()
+                        if (!vpnSvc.protect(raw)) {
+                            runCatching { raw.close() }
+                            throw java.io.IOException("VpnService.protect(socket) returned false")
+                        }
+                        raw.connect(InetSocketAddress(host, port), effectiveTimeout)
+                        return base.createSocket(raw, host, port, true)
+                    }
+                    override fun createSocket(host: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
+                        createSocket(host, port)
+                    override fun createSocket(host: InetAddress, port: Int): Socket {
+                        val raw = Socket()
+                        if (!vpnSvc.protect(raw)) {
+                            runCatching { raw.close() }
+                            throw java.io.IOException("VpnService.protect(socket) returned false")
+                        }
+                        raw.connect(InetSocketAddress(host, port), effectiveTimeout)
+                        return base.createSocket(raw, host.hostAddress, port, true)
+                    }
+                    override fun createSocket(address: InetAddress, port: Int, localAddress: InetAddress, localPort: Int): Socket =
+                        createSocket(address, port)
+                }
+                val res = runCatching {
+                    val conn = url.openConnection(Proxy.NO_PROXY) as HttpsURLConnection
+                    conn.sslSocketFactory = protectedFactory
+                    readResponse(conn, "android-vpn-protect")
+                }.onFailure { lastErr = it.message }.getOrNull()
+                if (res != null) return@withContext res
+            }
+
+            // 3. Fail closed if VPN is running: NEVER silently send a direct probe through VPN.
+            if (vpnRunning) {
+                return@withContext mapOf(
+                    "ok" to false,
+                    "error" to "Android VPN 运行期间无法通过物理网络或 VpnService.protect() 建立独立直连通道：${lastErr ?: "未检测到可用的物理上网网络"}",
+                )
+            }
+
+            // 4. VPN is stopped: standard Proxy.NO_PROXY direct request.
+            runCatching {
+                val conn = url.openConnection(Proxy.NO_PROXY) as HttpURLConnection
+                readResponse(conn, "android-direct")
+            }.getOrElse {
+                mapOf("ok" to false, "error" to (it.message ?: "Direct HTTP request failed"))
+            }
+        }
 
     private fun getActivePhysicalNetworks(): Set<Network> {
         val current = networks
