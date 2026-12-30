@@ -50,6 +50,49 @@ extension AppControllerProxies on AppController {
   }
 
   Future<List<Group>> _retryGetProxiesGroups() async {
+    // 1. When desktop Concord is actively running, query live groups directly
+    // from Concord's authenticated Clash REST controller.
+    final coreMgr = CoreManager.maybeInstance;
+    if (system.isDesktop &&
+        coreMgr != null &&
+        coreMgr.externalRunner.isRunning &&
+        coreMgr.externalRunner.runningCore == CoreKind.concord &&
+        coreMgr.concordController != null) {
+      try {
+        final rawProxies = await coreMgr.concordController!.getProxies();
+        final concordGroups = SmartProfileValidator.groupsFromConcordRest(
+          rawProxies,
+        );
+        if (concordGroups.isNotEmpty) return concordGroups;
+      } catch (e) {
+        commonPrint.warn('Concord REST getProxies failed: $e');
+      }
+    }
+
+    // 2. If active profile contains type: smart and active core is Concord or
+    // Mihomo Smart (Android or Desktop), parse unmodified YAML directly so
+    // GroupType.Smart groups are displayed honestly without ordinary Mihomo
+    // rejecting or hiding them.
+    final activeCore = _ref.read(coreManagerProvider).activeCore;
+    final currentProfile = _ref.read(currentProfileProvider);
+    if (currentProfile != null &&
+        (activeCore == CoreKind.concord ||
+            activeCore == CoreKind.mihomoSmart)) {
+      try {
+        final file = File(await appPath.getProfilePath(currentProfile.id));
+        if (await file.exists()) {
+          final rawYaml = await file.readAsString();
+          if (SmartProfileValidator.hasSmartGroups(rawYaml)) {
+            final parsed = SmartProfileValidator.extractGroupsFromYaml(
+              rawYaml,
+              selectedMap: currentProfile.selectedMap,
+            );
+            if (parsed.isNotEmpty) return parsed;
+          }
+        }
+      } catch (_) {}
+    }
+
     for (var attempt = 0; attempt < _kGroupRetryDelays.length; attempt++) {
       if (attempt > 0) {
         await Future.delayed(_kGroupRetryDelays[attempt]);

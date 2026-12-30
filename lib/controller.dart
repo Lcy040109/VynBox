@@ -604,8 +604,7 @@ class AppController {
       }
     }
     if (message.isNotEmpty) {
-      if (system.isDesktop &&
-          SmartProfileValidator.isSmartGroupRejection(message)) {
+      if (SmartProfileValidator.isSmartGroupRejection(message)) {
         final profilePath = await appPath.getProfilePath(currentProfile.id);
         final file = File(profilePath);
         if (await file.exists()) {
@@ -614,6 +613,34 @@ class AppController {
             rawYaml,
           );
           if (smartCheck.valid) {
+            final activeCore = _ref.read(coreManagerProvider).activeCore;
+            // On Android, libmeta.so still owns the VpnService TUN relay shell
+            // while PackagedBackend (Concord / Mihomo Smart) runs the user's
+            // unmodified Smart YAML. Stage a clean neutral shell config ONLY
+            // for libmeta.so (never modifying the user's profile file).
+            if (system.isAndroid && activeCore != CoreKind.mihomo) {
+              final shellFile = File(
+                join(await appPath.relayPath, 'vynbox-android-smart-shell.yaml'),
+              );
+              await shellFile.parent.create(recursive: true);
+              await shellFile.writeAsString(
+                SmartProfileValidator.androidTunShellYaml,
+                flush: true,
+              );
+              await clashCore.setupConfig(
+                params.copyWith(
+                  profilePath: shellFile.path,
+                  scriptedConfig: '',
+                ),
+              );
+            }
+            final parsedGroups = SmartProfileValidator.extractGroupsFromYaml(
+              rawYaml,
+              selectedMap: currentProfile.selectedMap,
+            );
+            if (parsedGroups.isNotEmpty) {
+              _ref.read(groupsProvider.notifier).value = parsedGroups;
+            }
             _loadedProfileId = currentProfile.id;
             lastProfileModified = await _ref.read(
               currentProfileProvider.select(
@@ -621,12 +648,12 @@ class AppController {
               ),
             );
             _setupGeneration = _coreGeneration;
-            final activeCore = _ref.read(coreManagerProvider).activeCore;
             if (activeCore == CoreKind.mihomo) {
               globalState.showNotifier(smartCheck.notice);
             }
             return true;
           }
+          throw smartCheck.error ?? message;
         }
       }
       throw message;
@@ -714,8 +741,7 @@ class AppController {
       updateParams.copyWith.tun(enable: realTunEnable),
     );
     if (message.isNotEmpty) {
-      if (system.isDesktop &&
-          SmartProfileValidator.isSmartGroupRejection(message)) {
+      if (SmartProfileValidator.isSmartGroupRejection(message)) {
         final profile = _ref.read(currentProfileProvider);
         if (profile != null) {
           final file = File(await appPath.getProfilePath(profile.id));

@@ -232,6 +232,16 @@ extension GlobalStateScripts on GlobalState {
       );
       final message = await clashCore.validateConfig('', setup: setupParams);
       if (message.isNotEmpty) {
+        if (SmartProfileValidator.isSmartGroupRejection(message)) {
+          final rawFile = File(setupParams.profilePath);
+          if (await rawFile.exists()) {
+            final smartCheck = await SmartProfileValidator.validateSmartYaml(
+              await rawFile.readAsString(),
+            );
+            if (smartCheck.valid) return;
+            throw smartCheck.error ?? message;
+          }
+        }
         throw message;
       }
     } finally {

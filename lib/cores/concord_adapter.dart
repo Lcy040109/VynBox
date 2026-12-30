@@ -356,6 +356,17 @@ class ConcordAdapter extends CoreAdapter {
 
     doc['allow-lan'] = allowLan;
 
+    // Prevent Concord from blocking startup trying to download GeoIP.dat or
+    // auto-update geo databases over an unproxied network before opening the
+    // proxy port (VynBox seeds offline geoip.metadb / GeoSite.dat / ASN.mmdb).
+    doc['geo-auto-update'] = false;
+    if (doc['geodata-mode'] == true) {
+      doc['geodata-mode'] = false;
+      warnings.add(
+        'Concord 运行配置已禁用 geodata-mode（改用内置离线 geoip.metadb），避免启动期联网拉取 GeoIP.dat 超时。',
+      );
+    }
+
     if (disableTun) {
       doc.remove('tun');
     }

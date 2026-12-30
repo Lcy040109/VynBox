@@ -91,10 +91,20 @@ extension GlobalStateParams on GlobalState {
   Future<String> validatePatchedConfig({
     required ClashConfig patchConfig,
   }) async {
-    return await clashCore.validateConfig(
-      '',
-      setup: await buildSetupParams(patchConfig: patchConfig),
-    );
+    final setup = await buildSetupParams(patchConfig: patchConfig);
+    final message = await clashCore.validateConfig('', setup: setup);
+    if (message.isNotEmpty &&
+        SmartProfileValidator.isSmartGroupRejection(message)) {
+      final profileFile = File(setup.profilePath);
+      if (await profileFile.exists()) {
+        final smartCheck = await SmartProfileValidator.validateSmartYaml(
+          await profileFile.readAsString(),
+        );
+        if (smartCheck.valid) return '';
+        return smartCheck.error ?? message;
+      }
+    }
+    return message;
   }
 
   Future<Map<String, dynamic>> buildPatchParams({

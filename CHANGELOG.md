@@ -1,9 +1,15 @@
 ## VynBox 2.1.1
 
-- **全面统一所有界面与默认逻辑为 Concord 默认内置内核**：
-  - 将 `ConcordAdapter` 设为 `activeBuiltIn`（默认内置内核）并置顶于五内核管理列表首位，同时将 `MihomoStandardAdapter` 徽章调整为可选内置，彻底消除界面上「Mihomo · 默认内置内核」的旧标识。
-  - 将 `CoreManagerState` 初始默认核心、`resetToBundledDefault()` 恢复默认内置操作及全部多语言文案统一改为 **Concord**（含 `恢复默认内置 Concord`）；对已升级用户执行平滑迁移（首次升级默认切换为内置 Concord，后续手动切换至其他内核仍完整持久化）。
-  - 完整保留 `v2.1.0` 全部特性（五内核 Tailscale / Headscale 组网、本机回环 AI / MCP 控制台、Windows 端 Smart YAML 原样导入与 Concord 离线地理库 + REST `/version` 就绪修复）。
+- **全平台五内核架构与兼容性专项修复，并全面统一默认内置内核为 Concord**：
+  - **全面统一所有界面与默认逻辑为 Concord 默认内置内核**：将 `ConcordAdapter` 设为 `activeBuiltIn`（默认内置内核）并置顶于五内核列表首位，彻底消除「Mihomo · 默认内置内核」及「恢复默认内置 Mihomo」旧标识；初始状态与一键恢复默认均指向内置 Concord，老版本升级用户自动平滑切换至 Concord（后续手动切换至其他内核仍完整持久化）。
+  - **公共层彻底根治 Windows / Android / macOS 全平台 `proxy group[0]: unsupported type: smart` 问题**：
+    - 移除原仅限桌面端的条件限制，在公共业务层统一打通 `Profile._import`（URL / 文件 / 剪贴板 / 订阅更新）、`EditProfileView`、`validatePatchedConfig`、`validateScript`、`_setupCoreConfig`、`_updateClashConfig` 与 `updateGroups`，100% 保留原始 `type: smart` 策略组、节点与规则（绝不转换、降级或删改用户原 YAML）。
+    - **Android 专项桥接修复**：当 Android 端运行 `Concord`（`libconcord.so`）或 `Mihomo Smart`（`libsmart.so`）加载含 `type: smart` 订阅时，为 `libmeta.so` TUN 中继层加载独立的无害中继壳配置（绝不修改用户原始配置），使 `PackagedBackend` 完整加载原始 Smart YAML 且代理页真实展示 `GroupType.Smart` 策略组与节点。
+    - **桌面端 Concord 实时策略组联动**：桌面端运行 Concord 时直接通过认证 Clash REST `/proxies` 读取策略组并路由节点切换。
+  - **全平台 Concord 启动与离线地理库加固（Windows / macOS / Android / OpenWrt）**：
+    - Windows / macOS `ConcordAdapter.prepareRuntimeYaml` 与 Android `PackagedBackend.kt` 均显式关闭 `geo-auto-update` 与 `geodata-mode`（配合预置离线 `geoip.metadb` / `GeoSite.dat` / `ASN.mmdb`），杜绝含 `geodata-mode: true` 的订阅在启动期联网拉取 `GeoIP.dat` 阻塞超时。
+    - OpenWrt `start_concord_service` 启动前自动将 `/etc/vynbox/` 离线地理库软链至 `$CONCORD_RUNTIME_DIR`，同步避免路由器端 Concord 启动阻塞。
+  - 完整保留 `v2.1.0` 全部特性（五内核 Tailscale / Headscale 组网控制台、本机回环 AI / MCP 控制台、v2.0 四大融合主页风格与全部五内核）。
 
 ## VynBox 2.1.0
 

@@ -499,6 +499,8 @@ object PackagedBackend {
                         }
                     }
                 }
+                config.put("geodata-mode", false)
+                config.put("geo-auto-update", false)
                 config.put("socks-port", port).put("allow-lan", false)
                     .put("authentication", JSONArray().put("vyn:$key"))
             }

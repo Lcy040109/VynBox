@@ -95,6 +95,11 @@ start_concord_service() {
 	fi
 	_work="$CONCORD_RUNTIME_DIR"
 	mkdir -p "$_work" "$(dirname "$CORE_LOG_PATH")"
+	for _geo in geoip.metadb GeoSite.dat Country.mmdb ASN.mmdb GeoIP.dat; do
+		if [ -s "/etc/vynbox/$_geo" ] && [ ! -e "$_work/$_geo" ]; then
+			ln -sf "/etc/vynbox/$_geo" "$_work/$_geo" 2>/dev/null || cp -f "/etc/vynbox/$_geo" "$_work/$_geo" 2>/dev/null || true
+		fi
+	done
 	if ! "$_bin" -t -c "$_cfg" >> "$CORE_LOG_PATH" 2>&1; then
 		runtime_state_record_health "fail" "preflight:concord_validation_failed"
 		log_msg "Concord config test failed" "Concord 配置预检失败（-t -c），请查看内核日志"
