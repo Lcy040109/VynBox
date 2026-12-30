@@ -1,3 +1,9 @@
+## VynBox 2.2.3
+
+- **全平台网络检测中心官网入口统一调整**：
+  - 将 Android、Windows、macOS、Linux、iOS/iPadOS 与 OpenWrt 网络检测中心中的「VynBox 官网」按钮统一修改为 **「VynIP 官网」**，使用统一地球图标，点击直接打开 `https://ip.040130.xyz/`。
+  - VynBox 官方网站入口（`https://lcy040109.github.io/VynBox/`）保持在「关于」页面中，不再置于网络检测中心；不影响其他功能及界面布局。
+
 ## VynBox 2.2.2
 
 - **全平台网络检测中心真实公网 IP 回显与路径隔离专项修复（五内核 + 全平台 + VynIP 服务端联动）**：

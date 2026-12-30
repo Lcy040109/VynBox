@@ -199,6 +199,20 @@ export const PROTOCOLS = [
 
 export const RELEASES = [
   {
+    version: 'v2.2.3',
+    date: '2026-12-31',
+    titleZh: '全平台网络检测中心入口统一升级为「VynIP 官网」',
+    titleEn: 'Unified “VynIP Official Site” Entry in Network Diagnostics Center Across All Platforms',
+    notesZh: [
+      '<strong>全平台网络检测中心按钮统一</strong>：将 Android、Windows、macOS、Linux、iOS/iPadOS 与 OpenWrt 网络检测中心的「VynBox 官网」按钮统一调整为 <strong>「VynIP 官网」</strong>，统一地球图标并直达 <code>https://ip.040130.xyz/</code>。',
+      '<strong>入口职责清晰分离</strong>：VynBox 官网入口完整保留在「关于」页面中，不再重复出现在网络检测中心，其余功能与界面布局保持不变。'
+    ],
+    notesEn: [
+      '<strong>Unified VynIP Official Entry</strong>: Replaced the “VynBox Website” button in Network Diagnostics Center across Android, Windows, macOS, Linux, iOS/iPadOS, and OpenWrt with <strong>“VynIP Official”</strong> (globe icon) opening <code>https://ip.040130.xyz/</code>.',
+      '<strong>Clean Entry Separation</strong>: Keeps the VynBox official website inside the About page without changing any other functionality or layout.'
+    ]
+  },
+  {
     version: 'v2.2.2',
     date: '2026-12-31',
     titleZh: '网络检测中心真实公网 IP 多源交叉验证与全平台 VPN/TUN 直连路径隔离修复',
