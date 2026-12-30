@@ -948,9 +948,9 @@ class _NetworkDiagnosticsViewState
                   label: const Text('历史与导出'),
                 ),
                 OutlinedButton.icon(
-                  onPressed: () => globalState.openUrl(officialWebsiteUrl),
+                  onPressed: () => globalState.openUrl(vynipWebsiteUrl),
                   icon: const Icon(Icons.language_rounded, size: 17),
-                  label: const Text('VynBox 官网'),
+                  label: const Text('VynIP 官网'),
                 ),
               ],
             ),

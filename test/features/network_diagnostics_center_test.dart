@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bett_box/common/constant.dart';
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/features/network_diagnostics/network_diagnostics.dart';
@@ -868,6 +869,29 @@ proxies:
       expect(find.text('配置路径'), findsOneWidget);
       expect(find.textContaining('203.0.*.*'), findsOneWidget);
       expect(find.textContaining('203.0.113.88'), findsNothing);
+    });
+
+    test('Network Diagnostics Center links to VynIP while About keeps VynBox website across all platforms', () {
+      expect(vynipWebsiteUrl, 'https://ip.040130.xyz/');
+      expect(officialWebsiteUrl, 'https://lcy040109.github.io/VynBox/');
+
+      final diagView = File('lib/views/network_diagnostics.dart').readAsStringSync();
+      expect(diagView, contains("label: const Text('VynIP 官网')"));
+      expect(diagView, contains('Icons.language_rounded'));
+      expect(diagView, contains('globalState.openUrl(vynipWebsiteUrl)'));
+      expect(diagView, isNot(contains('VynBox 官网')));
+      expect(diagView, isNot(contains('officialWebsiteUrl')));
+
+      final aboutView = File('lib/views/about.dart').readAsStringSync();
+      expect(aboutView, contains("title: 'VynBox 官网'"));
+      expect(aboutView, contains('globalState.openUrl(officialWebsiteUrl)'));
+
+      final openwrtOverview = File(
+        'openwrt-vynbox/htdocs/luci-static/resources/view/vynbox/overview.js',
+      ).readAsStringSync();
+      expect(openwrtOverview, contains("'VynIP 官网'"));
+      expect(openwrtOverview, contains("href: 'https://ip.040130.xyz/'"));
+      expect(openwrtOverview, isNot(contains('VynBox 官网')));
     });
   });
 }

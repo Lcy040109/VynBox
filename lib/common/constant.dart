@@ -56,6 +56,7 @@ const repository = String.fromEnvironment(
 );
 const officialWebsiteUrl = 'https://lcy040109.github.io/VynBox/';
 const officialDocsUrl = 'https://lcy040109.github.io/VynBox/docs/';
+const vynipWebsiteUrl = 'https://ip.040130.xyz/';
 const ipInfoToken = String.fromEnvironment('IPINFO_TOKEN', defaultValue: '');
 const defaultExternalControllerPort = 9090;
 const maxMobileWidth = 600;
