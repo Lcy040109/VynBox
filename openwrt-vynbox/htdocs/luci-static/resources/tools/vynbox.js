@@ -142,6 +142,7 @@ const callLocalNodesList        = rpc.declare({ object: 'luci.vynbox', method: '
 const callLocalNodeSave         = rpc.declare({ object: 'luci.vynbox', method: 'local_node_save',         params: ['node'],         expect: {} });
 const callLocalNodeDelete       = rpc.declare({ object: 'luci.vynbox', method: 'local_node_delete',       params: ['id'],           expect: {} });
 const callLocalNodeApply        = rpc.declare({ object: 'luci.vynbox', method: 'local_node_apply',        expect: {} });
+const callDiagExitIp            = rpc.declare({ object: 'luci.vynbox', method: 'diag_exit_ip',            params: ['service_url'],  expect: {} });
 
 // 把脚本输出的英文 log 行翻成中文（去掉前导时间戳）
 function localizeLogLine(line) {
@@ -198,6 +199,7 @@ return baseclass.extend({
     componentStatus:    function () { return L.resolveDefault(callComponentStatus(),    { running: false, components: [] }); },
     componentUpdate:    function (component, variant) { return L.resolveDefault(callComponentUpdate(component, variant || ''), { success: false }); },
     componentCheckUpdates: function () { return L.resolveDefault(callComponentCheckUpdates(), { ok: false, latest: {} }); },
+    diagExitIp:         function (serviceUrl) { return L.resolveDefault(callDiagExitIp(serviceUrl || 'https://ip.040130.xyz'), { success: false }); },
     deleteCore:         function (component, variant) { return L.resolveDefault(callDeleteCore(component, variant || ''), { success: false }); },
     getLogStatus: function () { return L.resolveDefault(callGetLogStatus(), {}); },
     accessCheckRefresh: function () { return L.resolveDefault(callAccessCheckRefresh(), { success: false }); },

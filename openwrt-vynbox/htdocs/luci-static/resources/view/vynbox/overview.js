@@ -371,6 +371,9 @@ return view.extend({
       E('div', { 'class': 'cl-traffic-wrap', id: 'cl-traffic-wrap' }, [
         this._card(_("Traffic Monitor"), this._renderRealtimePanel(), 'cl-card-traffic')
       ]),
+      E('div', { 'class': 'cl-traffic-wrap', id: 'cl-diag-wrap' }, [
+        this._card('出口 IP 与质量检测 (one-ip)', this._renderDiagPanel(), 'cl-card-diag')
+      ]),
       E('div', { 'class': 'cl-controls', id: 'cl-controls' }, this._controls(st, cfgData)),
       this._renderProxyModal()
     ]);
@@ -451,6 +454,103 @@ return view.extend({
     ].filter(Boolean));
     banner.appendChild(acts);
     banner.classList.add('is-visible');
+  },
+
+  _maskIpText: function (ip) {
+    var s = String(ip || '').trim();
+    if (!s) return '';
+    if (s.indexOf('.') >= 0) {
+      var p = s.split('.');
+      if (p.length === 4) return p[0] + '.' + p[1] + '.*.*';
+    }
+    if (s.indexOf(':') >= 0) {
+      var q = s.split(':');
+      if (q.length >= 3) return q[0] + ':' + q[1] + ':****:****';
+    }
+    return '***';
+  },
+
+  _renderDiagPanel: function () {
+    var self = this;
+    var box = E('div', { id: 'cl-diag-body', style: 'display:flex;flex-direction:column;gap:8px;font-size:12px' }, [
+      E('div', { style: 'display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap' }, [
+        E('span', { id: 'cl-diag-summary', style: 'opacity:.78' }, '默认不对后台持续探测；点击「立即检测出口」向 https://ip.040130.xyz/ 发起一次出口 IP 与风险质量检测。'),
+        E('div', { style: 'display:flex;gap:6px;flex-wrap:wrap' }, [
+          E('button', {
+            type: 'button',
+            'class': 'cl-update-btn cl-update-btn-primary',
+            id: 'cl-diag-run-btn',
+            click: function () { self._runRouterExitDiag(); }
+          }, '立即检测出口'),
+          E('button', {
+            type: 'button',
+            'class': 'cl-update-btn',
+            click: function () {
+              self._diagMaskIp = !self._diagMaskIp;
+              self._paintRouterDiag();
+            }
+          }, '隐藏/显示 IP'),
+          E('a', {
+            'class': 'cl-update-btn',
+            href: 'https://ip.040130.xyz/',
+            target: '_blank',
+            rel: 'noopener noreferrer'
+          }, '完整检测站')
+        ])
+      ]),
+      E('div', { id: 'cl-diag-grid', style: 'display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:8px' })
+    ]);
+    return box;
+  },
+
+  _paintRouterDiag: function () {
+    var grid = document.getElementById('cl-diag-grid');
+    var summary = document.getElementById('cl-diag-summary');
+    var res = this._lastDiagRes;
+    if (!grid || !res) return;
+    var mask = !!this._diagMaskIp;
+    var fmt = function (title, item) {
+      if (!item) {
+        return E('div', { style: 'padding:8px 10px;border-radius:8px;background:rgba(128,128,128,.06)' }, [
+          E('div', { style: 'font-weight:700;margin-bottom:3px' }, title),
+          E('div', { style: 'opacity:.65' }, '未检测到（代理未启动或不可达）')
+        ]);
+      }
+      var ipShown = mask ? this._maskIpText(item.ip) : item.ip;
+      var loc = [item.country, item.region, item.city].filter(Boolean).join(' · ') || item.country_code || '未知';
+      var bcast = item.broadcast === 'native' ? '原生 IP' : (item.broadcast === 'broadcast' ? '广播 IP' : '未知');
+      var risk = (item.risk_score !== null && item.risk_score !== undefined) ? String(item.risk_score) : '未知';
+      return E('div', { style: 'padding:8px 10px;border-radius:8px;background:rgba(128,128,128,.06)' }, [
+        E('div', { style: 'font-weight:700;margin-bottom:3px' }, title + ' · ' + ipShown),
+        E('div', { style: 'opacity:.85' }, loc + ' · ' + (item.asn ? ('AS' + item.asn + ' ') : '') + (item.isp || '')),
+        E('div', { style: 'opacity:.7;margin-top:2px' }, '类型: ' + (item.network_type || '未知') + ' · ' + bcast + ' · 风险分: ' + risk)
+      ]);
+    }.bind(this);
+    if (summary) {
+      summary.textContent = '内核: ' + (res.active_core || '-') + ' · 检测源: ' + (res.service_url || 'https://ip.040130.xyz') + '（不上传任何密码或订阅）';
+    }
+    grid.innerHTML = '';
+    grid.appendChild(fmt('代理出口 (PROXY)', res.proxy));
+    grid.appendChild(fmt('本地直连 (DIRECT)', res.direct));
+  },
+
+  _runRouterExitDiag: function () {
+    var self = this;
+    var btn = document.getElementById('cl-diag-run-btn');
+    var summary = document.getElementById('cl-diag-summary');
+    if (self._diagRunning) return;
+    self._diagRunning = true;
+    if (btn) { btn.disabled = true; btn.textContent = '检测中…'; }
+    if (summary) summary.textContent = '正在向 https://ip.040130.xyz/ 检测代理出口与本地直连…';
+    L.resolveDefault(vynbox.diagExitIp('https://ip.040130.xyz'), { success: false }).then(function (res) {
+      self._lastDiagRes = res || {};
+      self._paintRouterDiag();
+    }).catch(function () {
+      if (summary) summary.textContent = '检测失败，请稍后重试（不影响路由器正常代理）';
+    }).then(function () {
+      self._diagRunning = false;
+      if (btn) { btn.disabled = false; btn.textContent = '立即检测出口'; }
+    });
   },
 
   _scheduleRouterUpdateCheck: function () {

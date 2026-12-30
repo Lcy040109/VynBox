@@ -8,6 +8,7 @@ import 'package:bett_box/pages/editor.dart';
 import 'package:bett_box/pages/media_unlock.dart';
 import 'package:bett_box/pages/speed_test.dart';
 import 'package:bett_box/state.dart';
+import 'package:bett_box/views/diagnostics/node_quality_sheet.dart';
 import 'package:bett_box/views/profiles/nodes.dart';
 import 'package:bett_box/views/proxies/delay_stability.dart';
 import 'package:bett_box/widgets/widgets.dart';
@@ -66,6 +67,20 @@ Future<void> showProxyActions(
     return;
   }
   final items = [
+    PopupMenuItemData(
+      icon: Icons.radar_rounded,
+      label: 'IP 质量检测',
+      onPressed: () {
+        if (!context.mounted) return;
+        unawaited(
+          showNodeIpQualitySheet(
+            context,
+            nodeName: proxy.name,
+            nodeType: proxy.type,
+          ),
+        );
+      },
+    ),
     PopupMenuItemData(
       icon: Icons.speed_rounded,
       label: appLocalizations.speedTest,

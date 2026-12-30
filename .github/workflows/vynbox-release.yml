@@ -265,7 +265,7 @@ jobs:
           flutter pub get
           dart setup.dart assets
           dart run build_runner build
-          flutter test --no-pub test/common/vynbox_brand_test.dart test/ui_fusion/v2_ui_fusion_test.dart test/features/mcp_server_test.dart test/features/tailscale_config_test.dart test/features/app_update_push_test.dart test/cores/windows_five_core_fix_test.dart test/cores/cross_platform_five_core_test.dart test/clash/ test/phase5/
+          flutter test --no-pub test/common/vynbox_brand_test.dart test/ui_fusion/v2_ui_fusion_test.dart test/features/mcp_server_test.dart test/features/tailscale_config_test.dart test/features/app_update_push_test.dart test/features/network_diagnostics_center_test.dart test/cores/windows_five_core_fix_test.dart test/cores/cross_platform_five_core_test.dart test/clash/ test/phase5/
           flutter build apk --release --target-platform android-arm64 --split-per-abi --dart-define=APP_ENV=stable --dart-define=APP_ASSET_SUFFIX=android-arm64-v8a.apk
           mkdir staging
           cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk staging/input.apk
@@ -299,8 +299,8 @@ jobs:
 
   sign:
     needs: [version, android]
-    # v1.1.5..v2.1.2 use offline Android signing and a combined, verified release.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1' && github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' && github.ref_name != 'v2.1.2'
+    # v1.1.5..v2.2.0 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1' && github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' && github.ref_name != 'v2.1.2' && github.ref_name != 'v2.2.0'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -509,8 +509,8 @@ jobs:
           if-no-files-found: error
 
   release:
-    # v1.1.5..v2.1.2 use offline Android signing and a combined, verified release.
-    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1' && github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' && github.ref_name != 'v2.1.2'
+    # v1.1.5..v2.2.0 use offline Android signing and a combined, verified release.
+    if: needs.version.outputs.publish == 'true' && github.ref_name != 'v1.1.5' && github.ref_name != 'v1.1.6' && github.ref_name != 'v1.2.0' && github.ref_name != 'v1.2.1' && github.ref_name != 'v1.2.2' && github.ref_name != 'v1.3.0' && github.ref_name != 'v1.3.1' && github.ref_name != 'v2.0.0' && github.ref_name != 'v2.1.0' && github.ref_name != 'v2.1.1' && github.ref_name != 'v2.1.2' && github.ref_name != 'v2.2.0'
     needs: [version, sign, windows, openwrt]
     runs-on: ubuntu-24.04
     timeout-minutes: 30

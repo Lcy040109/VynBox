@@ -5,6 +5,7 @@ import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
 import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
+import 'package:bett_box/features/network_diagnostics/network_diagnostics.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/pages/speed_test.dart';
 import 'package:bett_box/pages/toolbox/traffic_stats.dart';
@@ -25,6 +26,7 @@ import 'profile_info.dart';
 import 'quick_options.dart';
 import 'start_button.dart';
 import 'traffic_beat_chart.dart';
+import 'vynbox_exit_ip_card.dart';
 
 /// Shared live telemetry snapshot read by all fused dashboard styles.
 class _FusedDashboardData {
@@ -319,11 +321,16 @@ class _LandmarkDashboardViewState extends ConsumerState<LandmarkDashboardView>
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
     final accent = scheme.primary;
 
+    final exitCardState = ref.watch(homeExitCardProvider);
+
     return ValueListenableBuilder<NetworkDetectionState>(
       valueListenable: detectionState.state,
       builder: (context, netState, _) {
+        final realExitCc = (exitCardState.profile?.countryCode ?? '').trim();
         final countryCode = resolveLandmarkCountryCode(
-          liveCountryCode: netState.ipInfo?.countryCode,
+          liveCountryCode: realExitCc.isNotEmpty
+              ? realExitCc
+              : netState.ipInfo?.countryCode,
           activeNodeName: data.nodeName,
           useProxyExit: data.outboundMode != Mode.direct,
         );
@@ -604,8 +611,10 @@ class _LandmarkDashboardViewState extends ConsumerState<LandmarkDashboardView>
                                       flex: 5,
                                       child: Column(
                                         children: [
-                                          _EgressIpStrip(
-                                            netState: netState,
+                                          VynBoxExitIpCard(
+                                            activeCore: data.activeCore,
+                                            activeNodeName: data.nodeName,
+                                            nodeDelayMs: data.delayMs,
                                             compact: false,
                                           ),
                                           const SizedBox(height: 10),
@@ -620,8 +629,10 @@ class _LandmarkDashboardViewState extends ConsumerState<LandmarkDashboardView>
                               else ...[
                                 _LiveSpeedAndChartPanel(chartHeight: 84),
                                 const SizedBox(height: 12),
-                                _EgressIpStrip(
-                                  netState: netState,
+                                VynBoxExitIpCard(
+                                  activeCore: data.activeCore,
+                                  activeNodeName: data.nodeName,
+                                  nodeDelayMs: data.delayMs,
                                   compact: false,
                                 ),
                                 const SizedBox(height: 10),
@@ -688,11 +699,16 @@ class _SpotlightDashboardViewState extends ConsumerState<SpotlightDashboardView>
     final isDark = scheme.brightness == Brightness.dark;
     final isZh = Localizations.localeOf(context).languageCode == 'zh';
 
+    final exitCardState = ref.watch(homeExitCardProvider);
+
     return ValueListenableBuilder<NetworkDetectionState>(
       valueListenable: detectionState.state,
       builder: (context, netState, _) {
+        final realExitCc = (exitCardState.profile?.countryCode ?? '').trim();
         final countryCode = resolveLandmarkCountryCode(
-          liveCountryCode: netState.ipInfo?.countryCode,
+          liveCountryCode: realExitCc.isNotEmpty
+              ? realExitCc
+              : netState.ipInfo?.countryCode,
           activeNodeName: data.nodeName,
           useProxyExit: data.outboundMode != Mode.direct,
         );
@@ -933,6 +949,13 @@ class _SpotlightDashboardViewState extends ConsumerState<SpotlightDashboardView>
                         const SizedBox(height: 14),
                         _LiveSpeedAndChartPanel(chartHeight: 88),
                         const SizedBox(height: 12),
+                        VynBoxExitIpCard(
+                          activeCore: data.activeCore,
+                          activeNodeName: data.nodeName,
+                          nodeDelayMs: data.delayMs,
+                          compact: true,
+                        ),
+                        const SizedBox(height: 12),
                         Divider(
                           height: 1,
                           color: scheme.outlineVariant.withValues(alpha: 0.35),
@@ -993,11 +1016,16 @@ class _MinimalDashboardViewState extends ConsumerState<MinimalDashboardView>
       isZh: isZh,
     ).join(' · ');
 
+    final exitCardState = ref.watch(homeExitCardProvider);
+
     return ValueListenableBuilder<NetworkDetectionState>(
       valueListenable: detectionState.state,
       builder: (context, netState, _) {
+        final realExitCc = (exitCardState.profile?.countryCode ?? '').trim();
         final countryCode = resolveLandmarkCountryCode(
-          liveCountryCode: netState.ipInfo?.countryCode,
+          liveCountryCode: realExitCc.isNotEmpty
+              ? realExitCc
+              : netState.ipInfo?.countryCode,
           activeNodeName: data.nodeName,
           useProxyExit: data.outboundMode != Mode.direct,
         );
@@ -1674,108 +1702,6 @@ class _SpeedMetricBlock extends StatelessWidget {
           ],
         ),
       ],
-    );
-  }
-}
-
-class _EgressIpStrip extends StatelessWidget {
-  final NetworkDetectionState netState;
-  final bool compact;
-
-  const _EgressIpStrip({required this.netState, required this.compact});
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = context.colorScheme;
-    final isDark = scheme.brightness == Brightness.dark;
-    final isZh = Localizations.localeOf(context).languageCode == 'zh';
-    final info = netState.ipInfo;
-    final flag = info != null ? countryCodeToFlagEmoji(info.countryCode) : '';
-
-    return Material(
-      color: scheme.surfaceContainerHighest.withValues(
-        alpha: isDark ? 0.42 : 0.55,
-      ),
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: () {
-          final raw = detectionState.rawIpInfo;
-          if (raw != null) {
-            showIpDetailDialog(
-              context,
-              raw.ip,
-              preloaded: raw,
-              showRisk: detectionState.riskyIp.value == raw.ip,
-            );
-          } else {
-            detectionState.manualRefresh();
-          }
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Row(
-            children: [
-              Text(
-                flag.isNotEmpty ? flag : '🌍',
-                style: const TextStyle(fontSize: 18),
-              ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      netState.isLoading
-                          ? (isZh ? '正在检测出口 IP…' : 'Detecting egress IP…')
-                          : info != null
-                          ? info.ip
-                          : (isZh ? '点击检测出口 IP' : 'Tap to detect IP'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: context.textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    if (info != null && info.countryCode.isNotEmpty)
-                      Text(
-                        info.countryCode.toUpperCase(),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: context.textTheme.labelSmall?.copyWith(
-                          color: scheme.onSurfaceVariant,
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                iconSize: 17,
-                tooltip: appLocalizations.ipPrivacyProtection,
-                onPressed: detectionState.toggleIpPrivacy,
-                icon: Icon(
-                  detectionState.isIpMasked
-                      ? Icons.visibility_off_outlined
-                      : Icons.visibility_outlined,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                iconSize: 17,
-                tooltip: appLocalizations.manualRefreshIp,
-                onPressed: detectionState.manualRefresh,
-                icon: Icon(
-                  Icons.refresh_rounded,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

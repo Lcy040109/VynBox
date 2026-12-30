@@ -199,6 +199,22 @@ export const PROTOCOLS = [
 
 export const RELEASES = [
   {
+    version: 'v2.2.0',
+    date: '2026-12-30',
+    titleZh: '全平台网络检测中心、IP 质量检测与链式落地可视化（对接 ip.040130.xyz）',
+    titleEn: 'All-Platform Network Diagnostics Center, IP Quality & Chain Landing Verification',
+    notesZh: [
+      '<strong>三大检测入口全面上线</strong>：首页实时出口 IP 卡片（联动真实出口城市地标）、节点列表单节点/批量 IP 质量检测与对比、以及内置 18 项诊断工具的独立<strong>网络检测中心</strong>（默认对接 <code>https://ip.040130.xyz/</code>，支持自定义服务地址与容灾兜底）。',
+      '<strong>五内核深度联动与链式落地验证</strong>：支持本地直连、当前代理、指定节点、策略组与链式代理五种路径；Mihomo / Smart 使用独立临时代理隔离探测零干扰当前连接，可视化展示 <code>本地 → 前置中转 → 最终落地 → 目标</code> 并区分配置路径与实测落地 IP。',
+      '<strong>OpenWrt 后台轻量化检测与隐私保护</strong>：LuCI 概览页新增直连/代理双出口质量卡片；首次检测明确隐私告知、默认不后台轮询、不上传任何密码/订阅/私钥，支持 IP 打码与脱敏历史导出。'
+    ],
+    notesEn: [
+      '<strong>Three Integrated Diagnostics Entry Points</strong>: Home Real-Time Exit IP Card (syncing Panoramic Landmarks to real detected egress region), Per-Node & Batch IP Quality Inspection, and the 18-tool <strong>Network Diagnostics Center</strong> powered by <code>https://ip.040130.xyz/</code> with custom URL support.',
+      '<strong>Honest 5-Core Routing & Chain Verification</strong>: Supports Local Direct, Current Proxy, Specific Node, Policy Group, and Chain Proxy paths with isolated zero-disruption probing on Mihomo/Smart and visual relay-to-landing verification.',
+      '<strong>OpenWrt Exit Card & Privacy First</strong>: Lightweight LuCI dual-exit diagnostics card, explicit privacy notice before first probe, zero background polling by default, zero credential uploads, and masked IP export.'
+    ]
+  },
+  {
     version: 'v2.1.2',
     date: '2026-12-30',
     titleZh: '全平台应用内新版本推送弹窗与自主选择更新',

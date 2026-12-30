@@ -2,6 +2,7 @@ import 'package:bett_box/common/common.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/pages/pages.dart';
 import 'package:bett_box/providers/providers.dart';
+import 'package:bett_box/views/network_diagnostics.dart';
 import 'package:bett_box/widgets/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -92,6 +93,23 @@ List<_ToolItem> _buildTools() {
   void push(BuildContext context, Widget page) =>
       BaseNavigator.push(context, page);
   return [
+    _ToolItem(
+      id: 'networkDiagnosticsCenter',
+      icon: Icons.radar_rounded,
+      color: const Color(0xFF00897B),
+      title: '网络检测中心',
+      description: 'one-ip 出口质量、DNS/IPv6、AI/流媒体、WHOIS/ASN 与链式检测',
+      size: _TileSize.wide,
+      open: (context) => showExtend(
+        context,
+        props: const ExtendProps(forceFull: true),
+        builder: (_, type) => AdaptiveSheetScaffold(
+          type: type,
+          title: '网络检测中心',
+          body: const NetworkDiagnosticsView(),
+        ),
+      ),
+    ),
     _ToolItem(
       id: 'speedTest',
       icon: Icons.speed_rounded,

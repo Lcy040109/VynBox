@@ -395,9 +395,9 @@ class _ToolViewState extends ConsumerState<ToolsView> {
             builder: (_) => const McpCenterView(),
           ),
           _DiagnosticsItem(
-            icon: Icons.troubleshoot_rounded,
-            title: '高级网络诊断',
-            subtitle: '代理端口、DNS、TCP 握手与配置安全环路自检',
+            icon: Icons.radar_rounded,
+            title: '网络检测中心',
+            subtitle: 'one-ip 出口质量、DNS/WebRTC/IPv6、AI/流媒体、WHOIS/ASN 与链式检测',
             builder: (_) => const NetworkDiagnosticsView(),
           ),
           _ConfigItem(),

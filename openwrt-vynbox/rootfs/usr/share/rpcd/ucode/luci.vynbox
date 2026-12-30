@@ -4712,6 +4712,71 @@ call: function() {
 	c.commit('vynbox');
 	return { success: true, path: LOCAL_NODES_YAML, count: length(enabled), message: '已生成并校验托管配置（' + length(enabled) + ' 个独立节点）' };
 }
+},
+
+// 轻量化路由器出口 IP 与质量检测（默认对接 https://ip.040130.xyz/，支持自定义 HTTPS 地址，不上传任何凭据）
+diag_exit_ip: {
+args: { service_url: 'service_url' },
+call: function(req) {
+	let base = trim('' + (req.args?.service_url || 'https://ip.040130.xyz'));
+	if (!match(base, /^https?:\/\/[A-Za-z0-9.\-:\/_]+$/))
+		base = 'https://ip.040130.xyz';
+	base = replace(base, /\/+$/, '');
+
+	let core = get_core_type();
+	let mixed = uci_get('vynbox', 'config', 'mixed_port') || '17890';
+	let proxy_url = 'http://127.0.0.1:' + mixed;
+
+	let fetch_one = function(use_proxy) {
+		let px = use_proxy ? ('--proxy ' + shell_quote(proxy_url) + ' ') : '--noproxy "*" ';
+		let raw_me = shell_read('curl -4 -fsS --connect-timeout 4 -m 8 ' + px + shell_quote(base + '/api/me') + ' 2>/dev/null') || '';
+		if (!raw_me) return null;
+		let me = null;
+		try { me = json(raw_me); } catch (e) { return null; }
+		if (type(me) != 'object' || !me.ip) return null;
+		let out = {
+			ip: '' + me.ip,
+			country: '' + (me.country || ''),
+			country_code: uc('' + (me.country_code || '')),
+			region: '' + (me.region || ''),
+			city: '' + (me.city || ''),
+			isp: '' + (me.isp || ''),
+			asn: me.asn || null,
+			network_type: '',
+			broadcast: 'unknown',
+			risk_score: null,
+			purity_score: null
+		};
+		let raw_prof = shell_read('curl -4 -fsS --connect-timeout 4 -m 8 ' + px + shell_quote(base + '/api/ip/profile/' + me.ip) + ' 2>/dev/null') || '';
+		if (raw_prof) {
+			try {
+				let pf = json(raw_prof);
+				if (type(pf) == 'object') {
+					out.network_type = '' + (pf.network_type || pf.asn_kind || '');
+					if (pf.risk && type(pf.risk) == 'object') out.risk_score = pf.risk.score;
+					if (pf.purity && type(pf.purity) == 'object') out.purity_score = pf.purity.score;
+					let gc = uc('' + (pf.countryCode || out.country_code || ''));
+					let rc = uc('' + (pf.registered_country_code || ''));
+					if (length(gc) == 2 && length(rc) == 2)
+						out.broadcast = (gc == rc) ? 'native' : 'broadcast';
+				}
+			} catch (e) {}
+		}
+		return out;
+	};
+
+	let running = is_running();
+	let proxy_res = running ? fetch_one(true) : null;
+	let direct_res = fetch_one(false);
+	return {
+		success: !!(proxy_res || direct_res),
+		service_url: base,
+		active_core: core,
+		running: running,
+		proxy: proxy_res,
+		direct: direct_res
+	};
+}
 }
 };
 

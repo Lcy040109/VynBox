@@ -6,6 +6,7 @@ import 'package:bett_box/models/profile.dart';
 import 'package:bett_box/models/widget.dart';
 import 'package:bett_box/providers/providers.dart';
 import 'package:bett_box/state.dart';
+import 'package:bett_box/views/diagnostics/node_quality_sheet.dart';
 import 'package:bett_box/views/proxies/list.dart';
 import 'package:bett_box/views/proxies/native_core_proxies.dart';
 import 'package:bett_box/views/proxies/providers.dart';
@@ -128,6 +129,30 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
                     );
                   },
                 );
+              },
+            ),
+            PopupMenuItemData(
+              icon: Icons.radar_rounded,
+              label: '批量 IP 质量检测与对比',
+              onPressed: () {
+                final groups = ref.read(groupsProvider);
+                final seen = <String>{};
+                final nodes = <Proxy>[];
+                for (final g in groups) {
+                  for (final p in g.all) {
+                    if (groups.any((grp) => grp.name == p.name)) continue;
+                    final upper = p.name.toUpperCase();
+                    if (upper == 'DIRECT' || upper == 'REJECT' || upper == 'REJECT-DROP') {
+                      continue;
+                    }
+                    if (seen.add(p.name)) nodes.add(p);
+                  }
+                }
+                if (nodes.isEmpty) {
+                  globalState.showNotifier('当前配置中暂无可检测的代理节点');
+                  return;
+                }
+                showBatchNodeQualitySheet(context, proxies: nodes);
               },
             ),
             PopupMenuItemData(
