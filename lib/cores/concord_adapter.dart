@@ -82,17 +82,16 @@ class ConcordAdapter extends CoreAdapter {
     ],
   );
 
-  static final RegExp _unquotedShortId = RegExp(
-    r'((?:^|[\s,{])short-id\s*:\s*)([0-9a-fA-F]+)([,\s}\r\n]|$)',
-    multiLine: true,
-  );
-
   static final RegExp _escapedSlashInDoubleQuote = RegExp(r'"(?:\\.|[^"\\])*\\/(?:\\.|[^"\\])*"');
 
   static const Set<String> _droppedDesktopKeys = {
     'external-controller-tls',
     'external-controller-unix',
     'external-controller-pipe',
+    'external-controller-cors',
+    'external-ui',
+    'external-ui-name',
+    'external-ui-url',
     'external-doh-server',
     'iptables',
   };
@@ -111,13 +110,73 @@ class ConcordAdapter extends CoreAdapter {
       ? 'Android 平台受系统 W^X 安全策略限制，Concord 通过随 APK 内置的 libconcord.so（进程内 C ABI/JNI）运行，不支持外部动态导入二进制。'
       : null;
 
-  /// Normalizes unquoted hexadecimal `short-id` scalars before YAML parsing so
+  /// Normalizes unquoted hexadecimal `short-id` scalars and UTF-8 BOM before YAML parsing so
   /// values like `01234567` are preserved as strings instead of octal/int numbers.
-  static String normalizeYamlForParse(String rawYaml) {
-    return rawYaml.replaceAllMapped(
-      _unquotedShortId,
-      (m) => '${m[1]}"${m[2]}"${m[3]}',
-    );
+  static String normalizeYamlForParse(String rawYaml) =>
+      YamlSafeSerializer.normalizeYamlSource(rawYaml);
+
+  /// Returns true when a provider `path` would be rejected by Concord's strict
+  /// home-directory confinement (`docs/compatibility.md`: absolute path, `..`
+  /// traversal, drive prefix, or `etag-cache/`).
+  static bool isUnsafeConcordProviderPath(String rawPath) {
+    final trimmed = rawPath.trim();
+    if (trimmed.isEmpty) return false;
+    final norm = trimmed.replaceAll('\\', '/');
+    if (norm.startsWith('/') || RegExp(r'^[A-Za-z]:').hasMatch(norm)) {
+      return true;
+    }
+    final segments = norm.split('/').where((s) => s.isNotEmpty).toList();
+    if (segments.any((s) => s == '..')) return true;
+    if (segments.isNotEmpty && segments.first.toLowerCase() == 'etag-cache') {
+      return true;
+    }
+    return false;
+  }
+
+  /// Rewrites escaping/absolute `rule-providers.*.path` and `proxy-providers.*.path`
+  /// entries in the runtime copy ONLY (never mutating the user's original YAML)
+  /// so Concord never silently falls back to its built-in empty default config.
+  static void sanitizeProviderPaths(
+    Map<String, Object?> doc,
+    List<String> warnings,
+  ) {
+    for (final section in const [
+      ('rule-providers', 'providers/rule'),
+      ('proxy-providers', 'providers/proxy'),
+    ]) {
+      final rawProviders = doc[section.$1];
+      if (rawProviders is! Map) continue;
+      final updated = <String, Object?>{};
+      for (final entry in rawProviders.entries) {
+        final name = entry.key.toString();
+        final value = entry.value;
+        if (value is! Map) {
+          updated[name] = value;
+          continue;
+        }
+        final map = Map<String, Object?>.from(value.cast<String, Object?>());
+        final rawPath = map['path']?.toString().trim() ?? '';
+        if (rawPath.isNotEmpty && isUnsafeConcordProviderPath(rawPath)) {
+          final safeBase = name
+              .replaceAll(RegExp(r'[^A-Za-z0-9._-]+'), '_')
+              .replaceAll(RegExp(r'^_+|_+$'), '');
+          final ext = rawPath.toLowerCase().endsWith('.mrs')
+              ? '.mrs'
+              : (rawPath.toLowerCase().endsWith('.txt') ||
+                      rawPath.toLowerCase().endsWith('.list'))
+                  ? '.txt'
+                  : '.yaml';
+          final safeName = safeBase.isEmpty ? 'provider_${updated.length}' : safeBase;
+          final remapped = '${section.$2}/$safeName$ext';
+          map['path'] = remapped;
+          warnings.add(
+            '${section.$1}["$name"] 的路径 "$rawPath" 超出 Concord home 目录安全边界，运行副本已重定向至 "$remapped"（原始 YAML 文件未修改）。',
+          );
+        }
+        updated[name] = map;
+      }
+      doc[section.$1] = updated;
+    }
   }
 
   /// Checks whether [rawYaml] contains double-quoted `\/` escapes that trigger
@@ -161,6 +220,11 @@ class ConcordAdapter extends CoreAdapter {
       );
     }
 
+    // Expand YAML 1.1 `<<` merge keys cleanly so nodes/groups/providers using
+    // anchors are inspected accurately rather than seeing unexpanded `<<`.
+    final plainDoc = (YamlSafeSerializer.toPlainObject(parsed) as Map)
+        .cast<String, Object?>();
+
     final errors = <String>[];
     final warnings = <String>[];
     final smartGroups = <String>[];
@@ -174,7 +238,7 @@ class ConcordAdapter extends CoreAdapter {
     }
 
     for (final key in _droppedDesktopKeys) {
-      if (parsed.containsKey(key)) {
+      if (plainDoc.containsKey(key)) {
         warnings.add('Concord 独立模式不启用 $key，生成运行配置时将明确移除并记录告警。');
       }
     }
@@ -182,10 +246,10 @@ class ConcordAdapter extends CoreAdapter {
     final knownNames = <String>{'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'COMPATIBLE'};
     final dialerRefs = <(String nodeName, String dialerTarget)>[];
 
-    final rawProxies = parsed['proxies'];
-    if (rawProxies is YamlList) {
+    final rawProxies = plainDoc['proxies'];
+    if (rawProxies is List) {
       for (final entry in rawProxies) {
-        if (entry is! YamlMap) continue;
+        if (entry is! Map) continue;
         final name = entry['name']?.toString().trim() ?? '';
         final type = entry['type']?.toString().trim().toLowerCase() ?? '';
         if (name.isNotEmpty) knownNames.add(name);
@@ -201,17 +265,17 @@ class ConcordAdapter extends CoreAdapter {
       }
     }
 
-    final rawGroups = parsed['proxy-groups'];
+    final rawGroups = plainDoc['proxy-groups'];
     final groupMembers = <String, List<String>>{};
-    if (rawGroups is YamlList) {
+    if (rawGroups is List) {
       for (final entry in rawGroups) {
-        if (entry is! YamlMap) continue;
+        if (entry is! Map) continue;
         final name = entry['name']?.toString().trim() ?? '(unnamed)';
         final type = entry['type']?.toString().trim().toLowerCase() ?? '';
         knownNames.add(name);
         final members = <String>[];
-        if (entry['proxies'] is YamlList) {
-          for (final m in entry['proxies'] as YamlList) {
+        if (entry['proxies'] is List) {
+          for (final m in entry['proxies'] as List) {
             final ms = m?.toString().trim() ?? '';
             if (ms.isNotEmpty) members.add(ms);
           }
@@ -241,8 +305,8 @@ class ConcordAdapter extends CoreAdapter {
 
     // Validate dialer-proxy references against inline nodes/groups (skipping
     // provider-backed configs where targets may come from proxy-providers).
-    final hasProviders = parsed['proxy-providers'] is YamlMap &&
-        (parsed['proxy-providers'] as YamlMap).isNotEmpty;
+    final hasProviders = plainDoc['proxy-providers'] is Map &&
+        (plainDoc['proxy-providers'] as Map).isNotEmpty;
     if (!hasProviders) {
       final directEdge = <String, String>{};
       for (final (nodeName, target) in dialerRefs) {
@@ -270,20 +334,39 @@ class ConcordAdapter extends CoreAdapter {
       }
     }
 
-    // Reject rules check: never allow silently dropping REJECT rules.
-    if (parsed['rules'] is YamlList && (parsed['rules'] as YamlList).isNotEmpty) {
-      // Concord supports Clash rules natively; we only warn on unsupported ext.
-      for (final r in parsed['rules'] as YamlList) {
+    // Reject rules & FINAL check: never allow silently dropping REJECT rules.
+    if (plainDoc['rules'] is List && (plainDoc['rules'] as List).isNotEmpty) {
+      var warnedFinal = false;
+      var warnedAsn = false;
+      for (final r in plainDoc['rules'] as List) {
         final line = r?.toString().trim() ?? '';
         if (line.isEmpty) continue;
         final upper = line.toUpperCase();
+        if (!warnedFinal && RegExp(r'^FINAL\s*,').hasMatch(upper)) {
+          warnedFinal = true;
+          warnings.add('规则包含旧版 FINAL 兜底写法，Concord 运行副本将自动等价转换为 MATCH（原始 YAML 不变）。');
+        }
         if (upper.startsWith('GEOSITE,')) {
-          // Concord supports GeoSite.dat when present in home dir.
           continue;
         }
-        if (upper.startsWith('IP-ASN,') || upper.startsWith('SRC-IP-ASN,')) {
+        if (!warnedAsn && (upper.startsWith('IP-ASN,') || upper.startsWith('SRC-IP-ASN,'))) {
+          warnedAsn = true;
           warnings.add('规则包含 $line；Concord 需要 home 目录中存在 ASN.mmdb 才能匹配。');
-          break;
+        }
+      }
+    }
+
+    // Check provider paths that escape Concord's home directory confinement.
+    for (final section in const ['rule-providers', 'proxy-providers']) {
+      final map = plainDoc[section];
+      if (map is! Map) continue;
+      for (final entry in map.entries) {
+        if (entry.value is! Map) continue;
+        final rawPath = (entry.value as Map)['path']?.toString().trim() ?? '';
+        if (rawPath.isNotEmpty && isUnsafeConcordProviderPath(rawPath)) {
+          warnings.add(
+            '$section["${entry.key}"] 的路径 "$rawPath" 超出 Concord home 目录，运行时将安全重定向至隔离缓存目录（原始文件不变）。',
+          );
         }
       }
     }
@@ -306,6 +389,7 @@ class ConcordAdapter extends CoreAdapter {
   static ConfigTranslationResult prepareRuntimeYaml(
     String rawYaml, {
     int? overrideMixedPort,
+    String? overrideMode,
     String? controllerAddress,
     String? controllerSecret,
     bool allowLan = false,
@@ -344,6 +428,10 @@ class ConcordAdapter extends CoreAdapter {
       doc.remove(key);
     }
 
+    // Rewrite out-of-home rule-providers / proxy-providers paths safely in the
+    // runtime copy ONLY so Concord never falls back to its built-in empty config.
+    sanitizeProviderPaths(doc, warnings);
+
     if (overrideMixedPort != null && overrideMixedPort > 0) {
       doc['mixed-port'] = overrideMixedPort;
       doc.remove('port');
@@ -352,6 +440,11 @@ class ConcordAdapter extends CoreAdapter {
         doc['port'] == null &&
         doc['socks-port'] == null) {
       doc['mixed-port'] = UnifiedConfigAdapter.defaultMixedPort;
+    }
+
+    if (overrideMode != null &&
+        const ['rule', 'global', 'direct'].contains(overrideMode.toLowerCase())) {
+      doc['mode'] = overrideMode.toLowerCase();
     }
 
     doc['allow-lan'] = allowLan;
@@ -367,13 +460,53 @@ class ConcordAdapter extends CoreAdapter {
       );
     }
 
+    // Never allow subscription NTP settings to mutate host system clock.
+    if (doc['ntp'] is Map) {
+      final ntp = Map<String, Object?>.from((doc['ntp'] as Map).cast<String, Object?>());
+      ntp['write-to-system'] = false;
+      doc['ntp'] = ntp;
+    }
+
     if (disableTun) {
       doc.remove('tun');
+      if (doc['dns'] is Map) {
+        final dns = Map<String, Object?>.from((doc['dns'] as Map).cast<String, Object?>());
+        final listen = dns['listen']?.toString().trim() ?? '';
+        // Strip privileged DNS port bindings (e.g. :53) in non-TUN desktop mode
+        // so non-admin runs never fail or clash with Windows ICS / local DNS.
+        if (listen.isNotEmpty) {
+          final colon = listen.lastIndexOf(':');
+          final port = colon > 0 ? int.tryParse(listen.substring(colon + 1)) : null;
+          if (port != null && port <= 1023) {
+            dns.remove('listen');
+          }
+        }
+        doc['dns'] = dns;
+      }
+    } else {
+      final existingTun = doc['tun'] is Map
+          ? Map<String, Object?>.from((doc['tun'] as Map).cast<String, Object?>())
+          : <String, Object?>{};
+      existingTun['enable'] = true;
+      existingTun.putIfAbsent('auto-route', () => true);
+      existingTun.putIfAbsent('auto-detect-interface', () => true);
+      existingTun.putIfAbsent('dns-hijack', () => const ['any:53']);
+      doc['tun'] = existingTun;
     }
 
     if (controllerAddress != null && controllerAddress.trim().isNotEmpty) {
       doc['external-controller'] = controllerAddress.trim();
       doc['secret'] = controllerSecret ?? '';
+    }
+
+    // Normalize legacy Clash `FINAL,<target>` rule into Concord-native `MATCH,<target>`.
+    if (doc['rules'] is List) {
+      doc['rules'] = [
+        for (final r in doc['rules'] as List)
+          r is String && RegExp(r'^FINAL\s*,', caseSensitive: false).hasMatch(r.trim())
+              ? 'MATCH,${r.substring(r.indexOf(',') + 1).trim()}'
+              : r,
+      ];
     }
 
     // Never allow `uselightgbm: true` to mislead users on Concord; Concord runs

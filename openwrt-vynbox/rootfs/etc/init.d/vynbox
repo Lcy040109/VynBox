@@ -80,7 +80,7 @@ start_xray_service() {
 }
 
 start_concord_service() {
-	local _bin _cfg _work
+	local _bin _cfg _work _runtime
 	_bin="$(selected_concord_binary)" || {
 		runtime_state_record_health "fail" "preflight:concord_binary_missing"
 		log_msg "Concord binary not found" "未检测到 Concord 内核，请先在系统页点击一键下载安装"
@@ -95,18 +95,39 @@ start_concord_service() {
 	fi
 	_work="$CONCORD_RUNTIME_DIR"
 	mkdir -p "$_work" "$(dirname "$CORE_LOG_PATH")"
+	# Concord rejects symlinks pointing outside its home directory; always seed
+	# real copies (never ln -sf) and ensure Country.mmdb is present offline.
 	for _geo in geoip.metadb GeoSite.dat Country.mmdb ASN.mmdb GeoIP.dat; do
-		if [ -s "/etc/vynbox/$_geo" ] && [ ! -e "$_work/$_geo" ]; then
-			ln -sf "/etc/vynbox/$_geo" "$_work/$_geo" 2>/dev/null || cp -f "/etc/vynbox/$_geo" "$_work/$_geo" 2>/dev/null || true
+		if [ -s "/etc/vynbox/$_geo" ]; then
+			if [ -L "$_work/$_geo" ] || [ ! -s "$_work/$_geo" ]; then
+				rm -f "$_work/$_geo" 2>/dev/null || true
+				cp -f "/etc/vynbox/$_geo" "$_work/$_geo" 2>/dev/null || true
+			fi
 		fi
 	done
-	if ! "$_bin" -t -c "$_cfg" >> "$CORE_LOG_PATH" 2>&1; then
+	if [ ! -s "$_work/Country.mmdb" ] && [ -s "$_work/geoip.metadb" ]; then
+		cp -f "$_work/geoip.metadb" "$_work/Country.mmdb" 2>/dev/null || true
+	fi
+	# Build a Concord-safe runtime copy without modifying the user's original YAML:
+	# - Normalize legacy FINAL, rule to MATCH,
+	# - Strip out-of-home external-ui / external-controller-tls / external-doh-server keys
+	_runtime="$_work/runtime.yaml"
+	awk '
+		/^[[:space:]]*external-ui(-name|-url)?[[:space:]]*:/ { next }
+		/^[[:space:]]*external-controller-(tls|unix|pipe)[[:space:]]*:/ { next }
+		/^[[:space:]]*external-doh-server[[:space:]]*:/ { next }
+		{
+			sub(/^([[:space:]]*-[[:space:]]*["'\''"]?)FINAL[[:space:]]*,/, "\\1MATCH,")
+			print
+		}
+	' "$_cfg" > "$_runtime.tmp" 2>/dev/null && mv -f "$_runtime.tmp" "$_runtime" || cp -f "$_cfg" "$_runtime"
+	if ! "$_bin" -t -c "$_runtime" >> "$CORE_LOG_PATH" 2>&1; then
 		runtime_state_record_health "fail" "preflight:concord_validation_failed"
 		log_msg "Concord config test failed" "Concord 配置预检失败（-t -c），请查看内核日志"
 		return 1
 	fi
 	procd_open_instance concord
-	procd_set_param command /bin/sh -c "exec $(shell_quote "$_bin") run -c $(shell_quote "$_cfg") -d $(shell_quote "$_work") >> $(shell_quote "$CORE_LOG_PATH") 2>&1"
+	procd_set_param command /bin/sh -c "exec $(shell_quote "$_bin") run -c $(shell_quote "$_runtime") -d $(shell_quote "$_work") >> $(shell_quote "$CORE_LOG_PATH") 2>&1"
 	procd_set_param respawn
 	procd_set_param stdout 1
 	procd_set_param stderr 1

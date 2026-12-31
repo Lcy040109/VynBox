@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
 import 'package:bett_box/state.dart';
@@ -243,11 +244,16 @@ ProxyState proxyState(Ref ref) {
   final mixedPort = ref.watch(
     patchClashConfigProvider.select((state) => state.mixedPort),
   );
+  final extPort = isStart
+      ? CoreManager.maybeInstance?.externalRunner.listenPort
+      : null;
+  final effectivePort =
+      (extPort != null && extPort > 0 && extPort <= 65535) ? extPort : mixedPort;
   return ProxyState(
     isStart: isStart,
     systemProxy: vm2.a,
     bypassDomain: vm2.b,
-    port: mixedPort,
+    port: effectivePort,
   );
 }
 

@@ -137,14 +137,31 @@ class ExternalCoreRunner {
       if (seedAll || yaml.contains('GEOIP')) 'geoip.metadb',
       if (seedAll || yaml.contains('GEOSITE')) 'GeoSite.dat',
       if (seedAll || yaml.contains('IP-ASN')) 'ASN.mmdb',
+      if (kind == CoreKind.mihomoSmart) 'Model.bin',
     ];
     if (assets.isEmpty) return;
 
     await Directory(workDir).create(recursive: true);
-    // Candidate directories where VynBox may already hold user-updated geo files.
+    // Candidate directories where VynBox bundles or stores offline geo files.
+    // Always check relative to Platform.resolvedExecutable FIRST because Windows
+    // installed/shortcut launches often have Directory.current == System32 or Home.
     final parentHome = p.dirname(p.dirname(workDir));
+    final exeDir = p.dirname(Platform.resolvedExecutable);
     final fallbackDirs = <String>[
       parentHome,
+      p.join(exeDir, 'data', 'flutter_assets', 'assets', 'data'),
+      p.normalize(
+        p.join(
+          exeDir,
+          '..',
+          'Frameworks',
+          'App.framework',
+          'Resources',
+          'flutter_assets',
+          'assets',
+          'data',
+        ),
+      ),
       p.join(Directory.current.path, 'assets', 'data'),
     ];
 
@@ -174,10 +191,116 @@ class ExternalCoreRunner {
         );
         await temp.rename(dest.path);
       } catch (_) {
-        if (kind == CoreKind.mihomoSmart) {
+        if (kind == CoreKind.mihomoSmart && name != 'Model.bin') {
           rethrow;
         }
       }
+    }
+
+    // Concord checks `Country.mmdb` or `geoip.metadb` in its home dir (and tries
+    // an unproxied GitHub download if missing). Ensure `Country.mmdb` is also
+    // materialized as a real file (never a symlink) whenever `geoip.metadb` exists.
+    if (kind == CoreKind.concord) {
+      final metadb = File(p.join(workDir, 'geoip.metadb'));
+      final country = File(p.join(workDir, 'Country.mmdb'));
+      if (await metadb.exists() &&
+          await metadb.length() > 0 &&
+          (!await country.exists() || await country.length() == 0)) {
+        final temp = File('${country.path}.partial');
+        await metadb.copy(temp.path);
+        await temp.rename(country.path);
+      }
+    }
+  }
+
+  /// Verifies that a desktop core binary is genuinely executable on this host OS
+  /// and architecture by running its lightweight version flag with stdin closed.
+  Future<CorePreflightResult> probeBinaryExecutable({
+    required CoreKind kind,
+    required String binaryPath,
+    Duration timeout = const Duration(seconds: 6),
+  }) async {
+    if (!await File(binaryPath).exists()) {
+      return CorePreflightResult(
+        valid: false,
+        exitCode: -1,
+        output: '内核可执行文件不存在：$binaryPath',
+      );
+    }
+    final args = switch (kind) {
+      CoreKind.concord => const ['--version'],
+      CoreKind.mihomo || CoreKind.mihomoSmart => const ['-v'],
+      CoreKind.singBox || CoreKind.xray => const ['version'],
+    };
+    try {
+      final proc = await Process.start(
+        binaryPath,
+        args,
+        workingDirectory: p.dirname(binaryPath),
+      );
+      unawaited(proc.stdin.close().catchError((_) {}));
+      final outBuf = StringBuffer();
+      final errBuf = StringBuffer();
+      final outSub = proc.stdout
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .listen(outBuf.write, onError: (_) {});
+      final errSub = proc.stderr
+          .transform(const Utf8Decoder(allowMalformed: true))
+          .listen(errBuf.write, onError: (_) {});
+      int exitCode;
+      try {
+        exitCode = await proc.exitCode.timeout(timeout);
+      } on TimeoutException {
+        proc.kill(ProcessSignal.sigkill);
+        await outSub.cancel();
+        await errSub.cancel();
+        return CorePreflightResult(
+          valid: false,
+          exitCode: -1,
+          output: '${kind.displayName} 版本自检超时（${timeout.inSeconds}s）',
+        );
+      }
+      await outSub.cancel();
+      await errSub.cancel();
+      final combined = '$outBuf\n$errBuf'.trim();
+      return CorePreflightResult(
+        valid: exitCode == 0,
+        exitCode: exitCode,
+        output: redactDiagnostic(combined),
+      );
+    } catch (e) {
+      return CorePreflightResult(
+        valid: false,
+        exitCode: -1,
+        output: '${kind.displayName} 无法启动可执行文件：$e',
+      );
+    }
+  }
+
+  Future<bool> _waitForPortsAvailable(
+    List<int> ports, {
+    Duration timeout = const Duration(milliseconds: 3500),
+  }) async {
+    final uniquePorts = ports.where((p) => p > 0 && p <= 65535).toSet().toList();
+    if (uniquePorts.isEmpty) return true;
+    final deadline = DateTime.now().add(timeout);
+    while (true) {
+      var allFree = true;
+      for (final port in uniquePorts) {
+        try {
+          final test = await ServerSocket.bind(
+            InternetAddress.loopbackIPv4,
+            port,
+          );
+          await test.close();
+        } on SocketException {
+          allFree = false;
+          break;
+        }
+      }
+      if (allFree) return true;
+      if (!DateTime.now().isBefore(deadline)) return false;
+      await Future<void>.delayed(const Duration(milliseconds: 120));
     }
   }
 
@@ -224,6 +347,7 @@ class ExternalCoreRunner {
       args,
       workingDirectory: workDir,
     );
+    unawaited(proc.stdin.close().catchError((_) {}));
     final outBuf = StringBuffer();
     final errBuf = StringBuffer();
     final outSub = proc.stdout
@@ -338,13 +462,13 @@ class ExternalCoreRunner {
 
     await beforeStop?.call();
     await stop();
-    try {
-      final test = await ServerSocket.bind(
-        InternetAddress.loopbackIPv4,
-        expectedListenPort,
-      );
-      await test.close();
-    } on SocketException {
+    final checkPorts = <int>[
+      expectedListenPort,
+      if (kind == CoreKind.xray && expectedListenPort < 65535)
+        expectedListenPort + 1,
+    ];
+    final portsReady = await _waitForPortsAvailable(checkPorts);
+    if (!portsReady) {
       throw StateError('端口 $expectedListenPort 已被占用，请更换端口或先停止冲突进程。');
     }
     final args = buildRunArgs(
@@ -357,6 +481,7 @@ class ExternalCoreRunner {
       args,
       workingDirectory: workDir,
     );
+    unawaited(proc.stdin.close().catchError((_) {}));
     _process = proc;
     _runningCore = kind;
     _listenPort = expectedListenPort;
@@ -364,14 +489,27 @@ class ExternalCoreRunner {
     _configPath = configPath;
     _workDir = workDir;
 
+    String? concordApplyFailure;
+    void handleOutputLine(String line) {
+      _appendLog(line);
+      if (kind == CoreKind.concord && concordApplyFailure == null) {
+        final lower = line.toLowerCase();
+        if (lower.contains('config apply failed') ||
+            lower.contains('running the built-in default') ||
+            (lower.contains('[error]') && lower.contains('rejected:'))) {
+          concordApplyFailure = redactDiagnostic(line.trim());
+        }
+      }
+    }
+
     proc.stdout
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
-        .listen(_appendLog, onError: (_) {});
+        .listen(handleOutputLine, onError: (_) {});
     proc.stderr
         .transform(const Utf8Decoder(allowMalformed: true))
         .transform(const LineSplitter())
-        .listen(_appendLog, onError: (_) {});
+        .listen(handleOutputLine, onError: (_) {});
 
     var exitedEarly = false;
     int? earlyCode;
@@ -394,6 +532,10 @@ class ExternalCoreRunner {
     var tcpOpened = false;
     String? lastApiError;
     while (DateTime.now().isBefore(deadline)) {
+      if (concordApplyFailure != null) {
+        await stop();
+        throw StateError('Concord 运行时拒绝了配置（未回退空默认）：$concordApplyFailure');
+      }
       if (exitedEarly) {
         final tail = _recentLogTail();
         throw StateError(
@@ -450,12 +592,20 @@ class ExternalCoreRunner {
   Future<void> stop() async {
     final proc = _process;
     if (proc == null) return;
+    final pid = proc.pid;
     proc.kill();
     try {
-      await proc.exitCode.timeout(const Duration(seconds: 3));
+      await proc.exitCode.timeout(const Duration(seconds: 2));
     } on TimeoutException {
       proc.kill(ProcessSignal.sigkill);
-      await proc.exitCode.timeout(const Duration(seconds: 3));
+      if (Platform.isWindows) {
+        try {
+          await Process.run('taskkill', ['/F', '/T', '/PID', '$pid']);
+        } catch (_) {}
+      }
+      try {
+        await proc.exitCode.timeout(const Duration(seconds: 3));
+      } catch (_) {}
     }
     if (_process == proc) {
       _process = null;

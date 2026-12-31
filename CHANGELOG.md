@@ -1,3 +1,23 @@
+## VynBox 2.2.4
+
+- **Concord YAML 配置兼容性与全平台五内核切换机制专项修复**：
+  - **Concord 专属 YAML 适配层全面升级（参考官方 `concord-net/concord` 源码核查，零改写用户原始 YAML）**：
+    - 彻底修复 YAML 1.1 锚点合并语法（`<<: *anchor` 与 `<<: [*a, *b]`）在安全序列化时被错误输出为字面键 `"<<"` 导致 Concord 报 `proxy 0: missing type` 的问题；按 YAML 1.1 优先级完整递归展开合并键，同时保留 BOM 清理与 `short-id` 安全引号化。
+    - 针对 Concord 严格工作目录路径限制（拒绝越界路径、`..` 逃逸与跨目录符号链接）：运行副本中安全剥离越界 `external-ui*` / `external-controller-cors`，将越界 `rule-providers.*.path` 与 `proxy-providers.*.path` 重映射到 Concord 隔离缓存目录，并将 `FINAL,<target>` 规范化为 `MATCH,<target>`；不删减任何节点、策略组或分流规则，不修改磁盘上用户的原始配置文件。
+    - 修复桌面端运行副本中非管理员权限下低位 `dns.listen`（如 `:53`）与 `ntp.write-to-system: true` 触发的启动失败；并自动按实际可执行文件目录补齐真实地理库文件副本（含 `Country.mmdb`），避免因符号链接或离线拉取导致启动失败。
+    - 导入、编辑与配置覆写校验链路新增 Concord 独立校验路径（含桌面端原生 `concord -t -c` 预检），不再因普通 Mihomo 拒绝 Concord/Smart 专属配置而阻塞保存与启动。
+    - 启动监控识别 Concord 运行时 `config apply failed` / `running the built-in default` 立即判定失败并展示真实报错，不再空等超时或以失败配置假装就绪。
+  - **Windows 五内核切换、端口释放与进程生命周期彻底修复**：
+    - 修复冷启动未初始化 `CoreManager`、外部内核（`Concord` / `Mihomo Smart` / `sing-box` / `Xray-core`）运行期间被桌面状态同步误清空运行状态并关闭 Windows 系统代理的问题，以及 `proxyStateProvider` 端口未追踪外部内核实际监听端口的问题。
+    - 清晰区分「空闲切核（未开代理时仅做目标二进制实测与原生预检，不强行启动代理，无配置时也允许切换）」与「运行中热切换（先预检、干净释放旧内核与端口、等待 Windows 异步端口回收、启动目标内核并实测就绪、失败自动回滚）」。
+    - 修复 `Mihomo Smart` 无本地 `Model.bin` 时 `uselightgbm: true` 导致原生 `-t` 预检阻塞超时 15 秒的问题（运行副本自动安全降级 `uselightgbm: false` 且禁用 `lgbm-auto-update`，存在 `Model.bin` 时自动保留）。
+    - 修复 Windows 端 `sing-box` / `Xray-core` 统一配置转换对含 `GEOIP` / `Smart` 告警的常见 Clash 订阅一刀切拒绝切换的问题（保留全部防泄漏与环路安全门禁），与 Android 端保持一致。
+    - 修复外部子进程退出时 `stdin` 占用与 Windows 进程树清理（补充 `taskkill /F /T /PID` 兜底）及跨内核热切换端口释放等待。
+  - **全平台同步对齐与回归验证**：
+    - **Android**：`PackagedCore.prepare(CoreKind.concord)` 同步接入 YAML 1.1 合并键展开、`FINAL` 规范化、越界 provider 路径隔离与 `ntp.write-to-system: false`。
+    - **OpenWrt / ImmortalWrt**：`init.d/vynbox` 修复 Concord 工作目录使用跨目录符号链接被拒绝的问题，改为真实复制地理库并补齐 `Country.mmdb`，同时生成安全运行副本 `runtime.yaml` 不改写用户原配置。
+    - **实测验证**：在真实 Windows 环境下以打包内置二进制完成 `Concord`、`Mihomo Smart`、`sing-box`、`Xray-core`、`Mihomo` 五内核可执行自检、复杂 Clash YAML 真实代理转发、同端口五内核连续热切换及故障自动回滚实测，157 项回归测试与 `flutter analyze` 全部通过。
+
 ## VynBox 2.2.3
 
 - **全平台网络检测中心官网入口统一调整**：

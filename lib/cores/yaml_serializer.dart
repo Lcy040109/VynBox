@@ -13,25 +13,84 @@ import 'package:yaml/yaml.dart';
 /// - Outputs multi-line indented YAML so `mihomo -t` reports exact line numbers.
 class YamlSafeSerializer {
   static final RegExp _plainKeyPattern = RegExp(r'^[A-Za-z0-9_-]+$');
+  static final RegExp _unquotedShortIdPattern = RegExp(
+    r'((?:^|[\s,{])short-id\s*:\s*)([0-9a-fA-F]+)([,\s}\r\n]|$)',
+    multiLine: true,
+  );
 
-  /// Recursively converts `YamlMap` / `YamlList` nodes into plain Dart collections.
-  static Object? toPlainObject(Object? value) {
-    if (value is YamlMap) {
-      return {
-        for (final entry in value.entries)
-          entry.key.toString(): toPlainObject(entry.value),
-      };
+  /// Normalizes common real-world Clash YAML quirks before Dart `loadYaml`:
+  /// - Strips leading UTF-8 BOM (`\uFEFF`)
+  /// - Quotes unquoted hexadecimal `short-id` scalars so leading zeros survive
+  static String normalizeYamlSource(String rawYaml) {
+    var out = rawYaml;
+    if (out.startsWith('\uFEFF')) {
+      out = out.substring(1);
     }
-    if (value is Map) {
-      return {
-        for (final entry in value.entries)
-          entry.key.toString(): toPlainObject(entry.value),
-      };
+    return out.replaceAllMapped(
+      _unquotedShortIdPattern,
+      (m) => '${m[1]}"${m[2]}"${m[3]}',
+    );
+  }
+
+  /// Recursively converts `YamlMap` / `YamlList` nodes into plain Dart collections,
+  /// expanding YAML 1.1 merge keys (`<<: *anchor` and `<<: [*a, *b]`) cleanly so
+  /// downstream serializers never emit broken literal `"<<"` keys.
+  static Object? toPlainObject(Object? value) {
+    if (value is YamlMap || value is Map) {
+      final raw = value as Map;
+      final merged = <String, Object?>{};
+      final explicitKeys = <String>{};
+
+      // Pass 1: record all explicit non-merge keys so they always override merged keys.
+      for (final entry in raw.entries) {
+        final key = entry.key.toString();
+        if (key == '<<') continue;
+        explicitKeys.add(key);
+      }
+
+      // Pass 2: expand YAML 1.1 `<<` merge keys in spec precedence order
+      // (earlier list entries take precedence over later ones; explicit keys win over all).
+      for (final entry in raw.entries) {
+        final key = entry.key.toString();
+        if (key == '<<') {
+          _applyYamlMerge(merged, entry.value, explicitKeys);
+          continue;
+        }
+        merged[key] = toPlainObject(entry.value);
+      }
+      return merged;
     }
     if (value is Iterable) {
       return value.map(toPlainObject).toList();
     }
     return value;
+  }
+
+  static void _applyYamlMerge(
+    Map<String, Object?> target,
+    Object? mergeValue,
+    Set<String> explicitKeys,
+  ) {
+    final plain = toPlainObject(mergeValue);
+    if (plain is Map) {
+      for (final entry in plain.entries) {
+        final k = entry.key.toString();
+        if (!explicitKeys.contains(k) && !target.containsKey(k)) {
+          target[k] = entry.value;
+        }
+      }
+    } else if (plain is List) {
+      for (final item in plain) {
+        if (item is Map) {
+          for (final entry in item.entries) {
+            final k = entry.key.toString();
+            if (!explicitKeys.contains(k) && !target.containsKey(k)) {
+              target[k] = entry.value;
+            }
+          }
+        }
+      }
+    }
   }
 
   /// Encodes a Dart Map/List/scalar structure into multi-line `yaml.v3`-safe YAML.

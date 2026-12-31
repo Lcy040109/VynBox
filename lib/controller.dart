@@ -435,6 +435,9 @@ class AppController {
       globalState.startTime ??= DateTime.now();
       _ref.read(runTimeProvider.notifier).value = 0;
       await globalState.startUpdateTasks([updateRunTime]);
+      try {
+        await updateGroups();
+      } catch (_) {}
       _scheduleCheckIpRefresh();
       return;
     }
@@ -633,56 +636,76 @@ class AppController {
       }
     }
     if (message.isNotEmpty) {
-      if (SmartProfileValidator.isSmartGroupRejection(message)) {
-        final profilePath = await appPath.getProfilePath(currentProfile.id);
-        final file = File(profilePath);
-        if (await file.exists()) {
-          final rawYaml = await file.readAsString();
-          final smartCheck = await SmartProfileValidator.validateSmartYaml(
-            rawYaml,
-          );
-          if (smartCheck.valid) {
-            final activeCore = _ref.read(coreManagerProvider).activeCore;
-            // On Android, libmeta.so still owns the VpnService TUN relay shell
-            // while PackagedBackend (Concord / Mihomo Smart) runs the user's
-            // unmodified Smart YAML. Stage a clean neutral shell config ONLY
-            // for libmeta.so (never modifying the user's profile file).
-            if (system.isAndroid && activeCore != CoreKind.mihomo) {
-              final shellFile = File(
-                join(await appPath.relayPath, 'vynbox-android-smart-shell.yaml'),
-              );
-              await shellFile.parent.create(recursive: true);
-              await shellFile.writeAsString(
-                SmartProfileValidator.androidTunShellYaml,
-                flush: true,
-              );
-              await clashCore.setupConfig(
-                params.copyWith(
-                  profilePath: shellFile.path,
-                  scriptedConfig: '',
-                ),
-              );
-            }
-            final parsedGroups = SmartProfileValidator.extractGroupsFromYaml(
-              rawYaml,
-              selectedMap: currentProfile.selectedMap,
+      final activeCore = _ref.read(coreManagerProvider).activeCore;
+      final profilePath = await appPath.getProfilePath(currentProfile.id);
+      final file = File(profilePath);
+      if (SmartProfileValidator.isSmartGroupRejection(message) &&
+          await file.exists()) {
+        final rawYaml = await file.readAsString();
+        final smartCheck = await SmartProfileValidator.validateSmartYaml(
+          rawYaml,
+        );
+        if (smartCheck.valid) {
+          // On Android, libmeta.so still owns the VpnService TUN relay shell
+          // while PackagedBackend (Concord / Mihomo Smart) runs the user's
+          // unmodified Smart YAML. Stage a clean neutral shell config ONLY
+          // for libmeta.so (never modifying the user's profile file).
+          if (system.isAndroid && activeCore != CoreKind.mihomo) {
+            final shellFile = File(
+              join(await appPath.relayPath, 'vynbox-android-smart-shell.yaml'),
             );
-            if (parsedGroups.isNotEmpty) {
-              _ref.read(groupsProvider.notifier).value = parsedGroups;
-            }
-            _loadedProfileId = currentProfile.id;
-            lastProfileModified = await _ref.read(
-              currentProfileProvider.select(
-                (state) => state?.profileLastModified,
+            await shellFile.parent.create(recursive: true);
+            await shellFile.writeAsString(
+              SmartProfileValidator.androidTunShellYaml,
+              flush: true,
+            );
+            await clashCore.setupConfig(
+              params.copyWith(
+                profilePath: shellFile.path,
+                scriptedConfig: '',
               ),
             );
-            _setupGeneration = _coreGeneration;
-            if (activeCore == CoreKind.mihomo) {
-              globalState.showNotifier(smartCheck.notice);
-            }
-            return true;
           }
-          throw smartCheck.error ?? message;
+          final parsedGroups = SmartProfileValidator.extractGroupsFromYaml(
+            rawYaml,
+            selectedMap: currentProfile.selectedMap,
+          );
+          if (parsedGroups.isNotEmpty) {
+            _ref.read(groupsProvider.notifier).value = parsedGroups;
+          }
+          _loadedProfileId = currentProfile.id;
+          lastProfileModified = await _ref.read(
+            currentProfileProvider.select(
+              (state) => state?.profileLastModified,
+            ),
+          );
+          _setupGeneration = _coreGeneration;
+          if (activeCore == CoreKind.mihomo) {
+            globalState.showNotifier(smartCheck.notice);
+          }
+          return true;
+        }
+        throw smartCheck.error ?? message;
+      }
+      if (activeCore == CoreKind.concord && await file.exists()) {
+        final rawYaml = await file.readAsString();
+        final concordReport = ConcordAdapter().checkConfigCompatibility(rawYaml);
+        if (concordReport.compatible) {
+          final parsedGroups = SmartProfileValidator.extractGroupsFromYaml(
+            rawYaml,
+            selectedMap: currentProfile.selectedMap,
+          );
+          if (parsedGroups.isNotEmpty) {
+            _ref.read(groupsProvider.notifier).value = parsedGroups;
+          }
+          _loadedProfileId = currentProfile.id;
+          lastProfileModified = await _ref.read(
+            currentProfileProvider.select(
+              (state) => state?.profileLastModified,
+            ),
+          );
+          _setupGeneration = _coreGeneration;
+          return true;
         }
       }
       throw message;
@@ -920,6 +943,12 @@ class AppController {
         await clashCore.closeConnections();
         await clashCore.flushFakeIP();
         await clashCore.flushDnsCache();
+        if (system.isDesktop &&
+            CoreManager.maybeInstance?.externalRunner.isRunning == true) {
+          await _ref
+              .read(coreManagerProvider.notifier)
+              .reloadActiveExternalCoreForProfileChange();
+        }
       }
       _ref.read(logsProvider.notifier).clearCoreLogs();
       _ref.read(requestsProvider.notifier).value = FixedList(maxLength);

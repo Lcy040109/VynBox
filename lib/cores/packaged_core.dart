@@ -73,7 +73,10 @@ class PackagedCore {
   /// Xray translation logic and preserves all Smart-specific group fields
   /// (`type: smart`, `policy-priority`, `strategy`, `collectdata`, etc.) and
   /// all `REJECT` / routing rules intact.
-  static Map<String, Object?> prepareSmartMap(String content) {
+  static Map<String, Object?> prepareSmartMap(
+    String content, {
+    bool hasLightGbmModel = false,
+  }) {
     final normalizedContent = quoteShortIds(content);
     final report = CoreRegistry.adapterFor(CoreKind.mihomoSmart)
         .checkConfigCompatibility(
@@ -159,6 +162,20 @@ class PackagedCore {
         sanitized['ntp'] = ntp;
         continue;
       }
+      if (entry.key == 'proxy-groups' && entry.value is List) {
+        sanitized['proxy-groups'] = [
+          for (final g in entry.value as List)
+            if (!hasLightGbmModel &&
+                g is Map &&
+                g['type']?.toString().trim().toLowerCase() == 'smart' &&
+                g['uselightgbm'] == true)
+              (Map<String, Object?>.from(g.cast<String, Object?>())
+                ..['uselightgbm'] = false)
+            else
+              g,
+        ];
+        continue;
+      }
       if (entry.key == 'rules' && entry.value is List) {
         sanitized['rules'] = [
           for (final r in entry.value as List)
@@ -179,8 +196,15 @@ class PackagedCore {
 
   /// Generates clean multi-line `yaml.v3`-safe YAML for Mihomo Smart (no `\/`
   /// escaping, preserving line numbers for `mihomo -t` diagnostics).
-  static String prepareSmartYaml(String content, {int? mixedPort}) {
-    final sanitized = prepareSmartMap(content);
+  static String prepareSmartYaml(
+    String content, {
+    int? mixedPort,
+    bool hasLightGbmModel = false,
+  }) {
+    final sanitized = prepareSmartMap(
+      content,
+      hasLightGbmModel: hasLightGbmModel,
+    );
     if (mixedPort != null) {
       sanitized['mixed-port'] = mixedPort;
     }
@@ -235,6 +259,7 @@ class PackagedCore {
       'external-controller-tls',
       'external-controller-unix',
       'external-controller-pipe',
+      'external-controller-cors',
       'external-ui',
       'external-ui-name',
       'external-ui-url',
@@ -257,6 +282,12 @@ class PackagedCore {
           dns.remove('fake-ip-filter-mode');
         }
         sanitized['dns'] = dns;
+        continue;
+      }
+      if (entry.key == 'ntp' && entry.value is Map) {
+        final ntp = Map<String, Object?>.from(entry.value as Map);
+        ntp['write-to-system'] = false;
+        sanitized['ntp'] = ntp;
         continue;
       }
       if (entry.key == 'proxy-groups' && entry.value is List) {
@@ -284,7 +315,10 @@ class PackagedCore {
       }
       sanitized[entry.key] = entry.value;
     }
+    ConcordAdapter.sanitizeProviderPaths(sanitized, <String>[]);
     sanitized['allow-lan'] = false;
+    sanitized['geodata-mode'] = false;
+    sanitized['geo-auto-update'] = false;
     return sanitized;
   }
 

@@ -132,6 +132,10 @@ class CoreManager {
 
   // The official Smart CLI does not speak Bettbox IPC. Custom IPC builds
   // retain the pre-existing path; identify this verified upstream build by hash.
+  bool isStandaloneSmartKind(CoreKind kind) =>
+      kind == CoreKind.mihomoSmart &&
+      _isStandaloneSmart(_state.installed[CoreKind.mihomoSmart]);
+
   bool get usesStandaloneSmart => _state.activeCore == CoreKind.mihomoSmart &&
       _isStandaloneSmart(_state.activeRecord);
 
@@ -459,6 +463,8 @@ class CoreManager {
   prepareConcordRuntimeConfig({
     required String activeProfileYaml,
     int? overridePort,
+    String? overrideMode,
+    bool enableTun = false,
     bool enableController = true,
     bool writeToDisk = true,
   }) async {
@@ -478,8 +484,10 @@ class CoreManager {
     final translation = ConcordAdapter.prepareRuntimeYaml(
       activeProfileYaml,
       overrideMixedPort: listenPort,
+      overrideMode: overrideMode,
       controllerAddress: ctlAddr,
       controllerSecret: ctlSecret,
+      disableTun: !enableTun,
     );
     if (!translation.success || translation.outputContent == null) {
       return (
@@ -585,10 +593,11 @@ class CoreManager {
       }
     }
 
-    if (translation.unsupportedRules.isNotEmpty || translation.unsupportedNodes.isNotEmpty) {
-      return (translation:ConfigTranslationResult(targetCore:targetCore, configMode:_state.configMode,
-        success:false,errors:const ['无法完整转换节点或规则，请使用原生配置。']),runtimeConfigPath:null,listenPort:listenPort);
-    }
+    // Real leak/security gates (no usable nodes, broken chains, skipped REJECT
+    // -> DIRECT leaks, resolving IP REJECT rules, server cert pinning) are
+    // strictly enforced inside translateToSingBox / translateToXray and already
+    // set translation.success = false. When translation.success is true, preserve
+    // warnings transparently instead of blocking valid real-world Clash profiles.
     if (!translation.success || translation.outputContent == null) {
       return (
         translation: translation,
@@ -632,6 +641,7 @@ class CoreManager {
   Future<CoreCompatibilityReport?> _runPreFlightCompatibilityCheck({
     required CoreKind targetCore,
     String? providedContent,
+    bool allowMissingProfileWhenIdle = false,
   }) async {
     final adapter = CoreRegistry.adapterFor(targetCore);
     final isExternalJsonCore =
@@ -642,6 +652,7 @@ class CoreManager {
       if (rawNative == null) {
         final nativePath = _state.nativeConfigPaths[targetCore];
         if (nativePath == null || nativePath.trim().isEmpty) {
+          if (allowMissingProfileWhenIdle) return null;
           final report = CoreCompatibilityReport(
             targetCore: targetCore,
             compatible: false,
@@ -670,7 +681,12 @@ class CoreManager {
       return report;
     }
 
-    if (isExternalJsonCore || (providedContent != null && providedContent.trim().isNotEmpty)) {
+    final hasContent =
+        providedContent != null && providedContent.trim().isNotEmpty;
+    if (!hasContent && allowMissingProfileWhenIdle) {
+      return null;
+    }
+    if (isExternalJsonCore || hasContent) {
       final report = adapter.checkConfigCompatibility(
         providedContent ?? '',
         configMode: CoreConfigMode.unified,
@@ -815,6 +831,7 @@ class CoreManager {
     CoreKind targetCore, {
     String? activeProfileYaml,
     bool forceIgnoreCompatibilityWarnings = false,
+    bool allowMissingProfileWhenIdle = false,
     CoreApplyCallback? onApplyCore,
   }) async {
     if (_state.versionLocked) {
@@ -852,6 +869,7 @@ class CoreManager {
     final compat = await _runPreFlightCompatibilityCheck(
       targetCore: targetCore,
       providedContent: activeProfileYaml,
+      allowMissingProfileWhenIdle: allowMissingProfileWhenIdle,
     );
     if (compat != null && !compat.compatible && (!compat.targetCore.isMihomoFamily || !forceIgnoreCompatibilityWarnings)) {
       final msg = '配置兼容性预检未通过：${compat.errors.first}';

@@ -383,6 +383,67 @@ extension ProfileExtension on Profile {
           }
           throw smartCheck.error ?? message;
         }
+        // If ordinary Mihomo rejected a valid Concord YAML (e.g. Concord-native
+        // options/extensions or anchor layouts), validate via Concord's own
+        // adapter + native `concord -t -c` before rejecting the import, and save
+        // the user's unmodified original YAML verbatim when Concord accepts it.
+        if (validate) {
+          final activeCore = CoreManager.maybeInstance?.state.activeCore;
+          if (activeCore == null ||
+              activeCore == CoreKind.concord ||
+              activeCore == CoreKind.mihomoSmart) {
+            final rawYaml = await File(effectiveSource).readAsString();
+            final concordPrepared = ConcordAdapter.prepareRuntimeYaml(rawYaml);
+            if (concordPrepared.success && concordPrepared.outputContent != null) {
+              var concordBinaryOk = true;
+              final mgr = CoreManager.maybeInstance;
+              final concordRec = mgr?.state.installed[CoreKind.concord];
+              if (mgr != null &&
+                  !mgr.isAndroid &&
+                  concordRec != null &&
+                  await File(concordRec.filePath).exists()) {
+                final probeDir = await Directory.systemTemp.createTemp(
+                  'vynbox_concord_import_',
+                );
+                try {
+                  final probeFile = File('${probeDir.path}/check.yaml');
+                  await probeFile.writeAsString(
+                    concordPrepared.outputContent!,
+                    flush: true,
+                  );
+                  final check = await mgr.externalRunner.validateConfigWithBinary(
+                    kind: CoreKind.concord,
+                    binaryPath: concordRec.filePath,
+                    configPath: probeFile.path,
+                    workDir: probeDir.path,
+                  );
+                  concordBinaryOk = check.valid;
+                } finally {
+                  try {
+                    await probeDir.delete(recursive: true);
+                  } catch (_) {}
+                }
+              }
+              if (concordBinaryOk) {
+                final saveErr = await clashCore.importProfile(
+                  source: effectiveSource,
+                  output: targetOutput,
+                  encodings: effectiveEncodings,
+                  ageSecretKey: ageSecretKey ?? '',
+                  validate: false,
+                  setup: null,
+                );
+                if (saveErr.isNotEmpty) {
+                  throw saveErr;
+                }
+                globalState.showNotifier(
+                  '已通过 Concord 独立校验并保留原始 YAML（普通 Mihomo 不支持其中部分扩展字段）。',
+                );
+                return;
+              }
+            }
+          }
+        }
         throw message;
       }
     } finally {

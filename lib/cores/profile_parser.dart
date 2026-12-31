@@ -11,27 +11,10 @@ bool _isRejectTarget(String target) =>
 
 bool _isDirectTarget(String target) => target.toUpperCase() == 'DIRECT';
 
-Object? _yamlToJsonSafe(Object? value) {
-  if (value is YamlMap) {
-    return {
-      for (final entry in value.entries)
-        entry.key.toString(): _yamlToJsonSafe(entry.value),
-    };
-  }
-  if (value is Map) {
-    return {
-      for (final entry in value.entries)
-        entry.key.toString(): _yamlToJsonSafe(entry.value),
-    };
-  }
-  if (value is Iterable) {
-    return value.map(_yamlToJsonSafe).toList();
-  }
-  return value;
-}
+Object? _yamlToJsonSafe(Object? value) => YamlSafeSerializer.toPlainObject(value);
 
 Map<String, Object?> _yamlMapToPlainMap(YamlMap map) =>
-    (_yamlToJsonSafe(map) as Map).cast<String, Object?>();
+    (YamlSafeSerializer.toPlainObject(map) as Map).cast<String, Object?>();
 
 /// Resolves a group or node name to a concrete target (builtin or translated node).
 /// Walks nested groups cleanly, skips unsupported nodes inside a group when
@@ -133,22 +116,23 @@ bool _hasValidReference(
 }
 
 _ParseResult _parseProfile(String yamlContent) {
-  final trimmed = yamlContent.trim();
+  final trimmed = YamlSafeSerializer.normalizeYamlSource(yamlContent).trim();
   if (trimmed.isEmpty) {
     return (config: null, errors: const ['Profile content is empty.']);
   }
-  Object? doc;
+  Object? parsedYaml;
   try {
-    doc = loadYaml(trimmed);
+    parsedYaml = loadYaml(trimmed);
   } catch (_) {
     return (config: null, errors: const ['YAML 解析失败，请检查订阅格式。']);
   }
-  if (doc is! YamlMap) {
+  if (parsedYaml is! YamlMap) {
     return (
       config: null,
       errors: const ['Top-level YAML must be a key-value mapping.'],
     );
   }
+  final doc = _yamlMapToPlainMap(parsedYaml);
 
   final ignoredSections = <String>[];
   const clashOnlySections = [
@@ -180,13 +164,14 @@ _ParseResult _parseProfile(String yamlContent) {
   final names = <String>{};
   final nodes = <UnifiedProxyNode>[];
   final rawProxies = doc['proxies'];
-  if (rawProxies is YamlList) {
+  if (rawProxies is List) {
     for (final entry in rawProxies) {
-      if (entry is! YamlMap) return _invalid('节点格式错误。');
-      final name = entry['name']?.toString().trim() ?? '';
-      final type = entry['type']?.toString().trim().toLowerCase() ?? '';
-      final server = entry['server']?.toString().trim() ?? '';
-      final rawPort = entry['port'];
+      if (entry is! Map) return _invalid('节点格式错误。');
+      final entryMap = entry.cast<String, Object?>();
+      final name = entryMap['name']?.toString().trim() ?? '';
+      final type = entryMap['type']?.toString().trim().toLowerCase() ?? '';
+      final server = entryMap['server']?.toString().trim() ?? '';
+      final rawPort = entryMap['port'];
       final port = rawPort is int ? rawPort : int.tryParse('$rawPort');
       if (name.isEmpty ||
           type.isEmpty ||
@@ -205,7 +190,7 @@ _ParseResult _parseProfile(String yamlContent) {
           type: type,
           server: server,
           port: port,
-          raw: _yamlMapToPlainMap(entry),
+          raw: entryMap,
         ),
       );
     }
@@ -265,7 +250,7 @@ _ParseResult _parseProfile(String yamlContent) {
   final resolvingIpRejectRules = <String>[];
   final rawRules = doc['rules'];
   if (rawRules != null && rawRules is! List) return _invalid('规则列表格式错误。');
-  if (rawRules is YamlList) {
+  if (rawRules is List) {
     for (final entry in rawRules) {
       final line = entry?.toString().trim() ?? '';
       if (line.isEmpty) continue;
@@ -276,7 +261,7 @@ _ParseResult _parseProfile(String yamlContent) {
         return _invalid('MATCH 必须是末条规则。');
       }
 
-      if (kind == 'MATCH' && parts.length == 2) {
+      if ((kind == 'MATCH' || kind == 'FINAL') && parts.length == 2) {
         final target = parts[1];
         if (!_hasValidReference(target, groups, names)) {
           return _invalid('兜底出口不存在或存在循环。');

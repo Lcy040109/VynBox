@@ -239,6 +239,15 @@ class EditProfileViewState extends State<EditProfileView> {
         }
         return smartCheck.error ?? originalMessage;
       }
+      final activeCore = CoreManager.maybeInstance?.state.activeCore;
+      if (activeCore == CoreKind.concord) {
+        final concordReport = ConcordAdapter().checkConfigCompatibility(data);
+        if (concordReport.compatible) {
+          keepOriginalSmart = true;
+          smartNotice = '已通过 Concord 配置校验并保留原始 YAML。';
+          return '';
+        }
+      }
       final patched = utils.patchValidateConfig(data);
       if (patched == data) return originalMessage;
       final patchedMessage = await clashCore.validateConfig(

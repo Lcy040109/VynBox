@@ -189,6 +189,8 @@ extension AppControllerStartup on AppController {
         await _ref.read(coreManagerProvider.notifier).refresh();
         unawaited(app.isIgnoringBatteryOptimizations().catchError((_) => false));
         unawaited(vpn_service.service?.requestNotificationsPermission());
+      } else if (system.isDesktop) {
+        await _ref.read(coreManagerProvider.notifier).refresh();
       }
 
       try {
@@ -457,6 +459,15 @@ extension AppControllerStartup on AppController {
     bool preferCurrentState = false,
   }) async {
     if (!system.isDesktop) return;
+    final coreMgr = CoreManager.maybeInstance;
+    if (coreMgr != null && coreMgr.externalRunner.isRunning) {
+      globalState.startTime ??= DateTime.now();
+      if (_ref.read(runTimeProvider) == null) {
+        _ref.read(runTimeProvider.notifier).value = 0;
+      }
+      await globalState.startUpdateTasks([updateRunTime]);
+      return;
+    }
     if (!preferCurrentState || !globalState.isStart) {
       await globalState.updateStartTime();
     }

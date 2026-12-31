@@ -190,7 +190,7 @@ rules:
 
     test('4) Concord regression: supports Smart YAML safely without \\/ escapes while staying blocked on Android', () {
       final concord = CoreRegistry.adapterFor(CoreKind.concord);
-      expect(concord.capability.status, CoreIntegrationStatus.optionalReady);
+      expect(concord.capability.status, CoreIntegrationStatus.activeBuiltIn);
       expect(concord.activationBlocker(isAndroid: true), isNotNull);
       expect(concord.activationBlocker(isAndroid: false), isNull);
       final rep = concord.checkConfigCompatibility(realisticSmartYaml);

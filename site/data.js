@@ -199,6 +199,22 @@ export const PROTOCOLS = [
 
 export const RELEASES = [
   {
+    version: 'v2.2.4',
+    date: '2026-12-31',
+    titleZh: 'Concord YAML 专属适配层与 Windows / 全平台五内核切换机制专项修复',
+    titleEn: 'Dedicated Concord YAML Adaptation Layer & Cross-Platform Five-Core Switching Fixes',
+    notesZh: [
+      '<strong>Concord YAML 专属配置适配层（零改写用户原文件）</strong>：完整支持 YAML 1.1 锚点合并键（<code>&lt;&lt;: *anchor</code> / <code>&lt;&lt;: [*a, *b]</code>）递归展开、<code>FINAL</code> 规则规范化为 <code>MATCH</code>、越界 <code>rule-providers</code>/<code>proxy-providers</code> 路径运行副本安全重映射，以及非特权 <code>dns.listen</code>/<code>ntp.write-to-system</code> 与真实地理库副本（含 <code>Country.mmdb</code>）自动准备；导入与校验链路独立接入 Concord 校验，不再误走普通 Mihomo 报错。',
+      '<strong>Windows 五内核热切换与生命周期彻底修复</strong>：修复空闲切核与运行中热切换端口释放、桌面状态同步误关外部内核系统代理、<code>Mihomo Smart</code> 缺少 <code>Model.bin</code> 时预检阻塞、<code>sing-box</code>/<code>Xray</code> 常见订阅告警误拦、Concord 运行时配置拒绝立即暴露真实错误与自动回滚。',
+      '<strong>全平台同步与真实五内核实测</strong>：Android 进程内配置准备与 OpenWrt <code>init.d/vynbox</code>（消除跨目录符号链接并生成安全运行副本）同步修复；真实 Windows 五内核同端口热切换、实测代理转发与故障自动回滚回归测试全部通过。'
+    ],
+    notesEn: [
+      '<strong>Dedicated Concord YAML Adaptation Layer (Original YAML Untouched)</strong>: Expands YAML 1.1 merge keys (<code>&lt;&lt;: *anchor</code> &amp; lists), normalizes <code>FINAL</code> rules to <code>MATCH</code>, remaps out-of-home provider paths in runtime copies only, strips privileged desktop DNS/NTP system writes, seeds real geo-asset copies (including <code>Country.mmdb</code>), and routes validation independently from ordinary Mihomo.',
+      '<strong>Windows 5-Core Switching &amp; Lifecycle Fixes</strong>: Fixes idle vs. live hot-switching, port-release waiting, desktop runtime sync clearing external cores/System Proxy, <code>Mihomo Smart</code> LightGBM preflight hangs without <code>Model.bin</code>, overly strict unified-mode blocks on <code>sing-box</code>/<code>Xray</code>, immediate Concord apply-error reporting, and verified automatic rollback.',
+      '<strong>Cross-Platform Parity &amp; Live 5-Core Verification</strong>: Synced fixes across Android packaged configs and OpenWrt <code>init.d/vynbox</code> (real geo copies + safe runtime YAML), verified end-to-end on real Windows 5-core binaries.'
+    ]
+  },
+  {
     version: 'v2.2.3',
     date: '2026-12-31',
     titleZh: '全平台网络检测中心入口统一升级为「VynIP 官网」',

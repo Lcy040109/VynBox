@@ -161,9 +161,20 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         globalState.showNotifier('请先导入订阅或添加节点后再启动 Concord 代理。');
         return null;
       }
+      final patchConfig = ref.read(patchClashConfigProvider);
+      final canUseTun = patchConfig.tun.enable &&
+          !system.isMacOS &&
+          await system.checkIsAdmin();
+      if (patchConfig.tun.enable && !canUseTun) {
+        globalState.showNotifier(
+          'Concord TUN 模式需要管理员权限；本次已使用本地代理端口（系统代理）启动。',
+        );
+      }
       final prepared = await mgr.prepareConcordRuntimeConfig(
         activeProfileYaml: yaml,
         overridePort: mixedPort,
+        overrideMode: patchConfig.mode.name,
+        enableTun: canUseTun,
       );
       if (!prepared.translation.success ||
           prepared.runtimeConfigPath == null ||
@@ -227,7 +238,11 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         ).create(recursive: true);
         final file = File(p.join(dir.path, 'profile.yaml'));
         await file.writeAsString(
-          PackagedCore.prepareSmartYaml(yaml, mixedPort: mixedPort),
+          PackagedCore.prepareSmartYaml(
+            yaml,
+            mixedPort: mixedPort,
+            hasLightGbmModel: File(p.join(dir.path, 'Model.bin')).existsSync(),
+          ),
           flush: true,
         );
         await mgr.externalRunner.start(
@@ -450,6 +465,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         newContent = PackagedCore.prepareSmartYaml(
           yaml,
           mixedPort: listenPort,
+          hasLightGbmModel: File(p.join(workDir, 'Model.bin')).existsSync(),
         );
       } else {
         final yaml = await _readConfigForTarget(mgr, active);
@@ -650,23 +666,37 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
 
   /// Use Bettbox's own group insertion and front resolution for both preview
   /// and launch. Do not export the host VPN, DNS or controller settings.
+  /// When ordinary Mihomo rejects a Smart/Concord profile during node patching,
+  /// safely fall back to the unmodified profile YAML on disk so Concord and
+  /// Mihomo Smart are never blocked by ordinary Mihomo's parser limits.
   Future<String> effectiveProfile(Profile profile) async {
     final nodes = ref.read(nodesProvider);
     final patches = nodes.patchOf(profile.id, managed: profile.isManaged);
     final path = await appPath.getProfilePath(profile.id);
     if (patches.isEmpty) return File(path).readAsString();
-    final setup = await globalState.buildSetupParams(
-      patchConfig: ref.read(patchClashConfigProvider), profile: profile,
-    );
-    final yaml = await clashCore.getRuntimeConfig(setup.copyWith(patch: {
-      'nodes': patches,
-      'providers-path': setup.patch?['providers-path'],
-    }));
-    if (ref.read(currentProfileProvider) != profile ||
-        ref.read(nodesProvider) != nodes || yaml.trim().isEmpty) {
-      throw const FormatException('节点或配置已变更，请重试。');
+    try {
+      final setup = await globalState.buildSetupParams(
+        patchConfig: ref.read(patchClashConfigProvider),
+        profile: profile,
+      );
+      final yaml = await clashCore.getRuntimeConfig(setup.copyWith(patch: {
+        'nodes': patches,
+        'providers-path': setup.patch?['providers-path'],
+      }));
+      if (ref.read(currentProfileProvider) != profile ||
+          ref.read(nodesProvider) != nodes ||
+          yaml.trim().isEmpty) {
+        throw const FormatException('节点或配置已变更，请重试。');
+      }
+      return yaml;
+    } catch (_) {
+      final rawFile = File(path);
+      if (await rawFile.exists()) {
+        final raw = await rawFile.readAsString();
+        if (raw.trim().isNotEmpty) return raw;
+      }
+      rethrow;
     }
-    return yaml;
   }
 
   Future<String?> _readActiveProfileYaml() async {
@@ -675,8 +705,10 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     try {
       final yaml = await effectiveProfile(profile);
       return UnifiedConfigAdapter.withSelections(yaml, profile.selectedMap);
-    } catch (_) {
-      throw const FormatException('无法生成当前配置，请检查节点、前置代理及代理组选择。');
+    } on FormatException {
+      rethrow;
+    } catch (e) {
+      throw FormatException('无法生成当前配置（$e），请检查节点、前置代理及代理组选择。');
     }
   }
 
@@ -759,40 +791,229 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     }
   }
 
+  /// Reloads an actively running desktop external core (`Concord`, `Mihomo Smart`,
+  /// `sing-box`, or `Xray-core`) after the user switches to another profile.
+  Future<bool> reloadActiveExternalCoreForProfileChange() async {
+    if (!system.isDesktop) return false;
+    final mgr = _manager ?? CoreManager.maybeInstance;
+    if (mgr == null || !mgr.externalRunner.isRunning) return false;
+    final active = mgr.state.activeCore;
+    if (active == CoreKind.mihomo && !mgr.isStandaloneSmartKind(active)) {
+      return false;
+    }
+    final patchConfig = ref.read(patchClashConfigProvider);
+    final port = await startDesktopActiveExternalCore(
+      mixedPort: patchConfig.mixedPort,
+    );
+    if (port == null) {
+      await mgr.externalRunner.stop();
+      mgr.concordController = null;
+      globalState.startTime = null;
+      ref.read(runTimeProvider.notifier).value = null;
+      return false;
+    }
+    globalState.startTime ??= DateTime.now();
+    ref.read(runTimeProvider.notifier).value = 0;
+    await globalState.appController.updateGroups();
+    return true;
+  }
+
   CoreApplyCallback _applyTransaction(CoreManager mgr) {
     final wasRunning =
-        globalState.isStart || ref.read(runTimeProvider.notifier).isStart;
+        globalState.isStart ||
+        ref.read(runTimeProvider.notifier).isStart ||
+        mgr.externalRunner.isRunning;
     var changed = false;
     var restoring = false;
     return (target, executablePath) async {
       if (restoring && !changed) return;
       final restore = restoring;
       restoring = true;
-      Future<void> release() async {
+
+      Future<void> releaseOldRunningCore() async {
         changed = true;
+        if (mgr.externalRunner.isRunning) {
+          await mgr.externalRunner.stop();
+          mgr.concordController = null;
+        }
         if (globalState.isStart || ref.read(runTimeProvider.notifier).isStart) {
           await globalState.appController.updateStatus(false);
+        } else {
+          // Ensure Mihomo IPC listener is closed even if globalState.isStart
+          // was already false so port 7890 never collides on Windows.
+          try {
+            await clashCore.stopListener();
+          } catch (_) {}
         }
       }
 
       Future<void> syncExternalRunningState() async {
-        globalState.startTime ??= DateTime.now();
+        globalState.startTime = DateTime.now();
         ref.read(runTimeProvider.notifier).value = 0;
         await globalState.startUpdateTasks([
           globalState.appController.updateRunTime,
         ]);
+        try {
+          await globalState.appController.updateGroups();
+        } catch (_) {}
       }
 
-      final configuredMixedPort = ref.read(patchClashConfigProvider).mixedPort;
+      final patchConfig = ref.read(patchClashConfigProvider);
+      final configuredMixedPort = patchConfig.mixedPort > 0
+          ? patchConfig.mixedPort
+          : UnifiedConfigAdapter.defaultMixedPort;
+      final targetIsStandaloneSmart = mgr.isStandaloneSmartKind(target);
+      final targetIsExternalCli =
+          target == CoreKind.concord ||
+          targetIsStandaloneSmart ||
+          !target.isMihomoFamily;
 
+      // ── IDLE SWITCH PATH (proxy is currently STOPPED) ──────────────────────
+      // Never force-start the proxy when switching cores while stopped!
+      // Instead: verify the target binary is genuinely executable, run native
+      // pre-flight config check when a profile exists, stop any stray external
+      // process, and cleanly switch the persisted activeCore.
+      if (!wasRunning && !restore) {
+        if (targetIsExternalCli) {
+          final probe = await mgr.externalRunner.probeBinaryExecutable(
+            kind: target,
+            binaryPath: executablePath,
+          );
+          if (!probe.valid) {
+            throw StateError(
+              '${target.displayName} 可执行文件自检失败（退出码 ${probe.exitCode}）：${probe.output}',
+            );
+          }
+          // Run native preflight check when a profile is already selected.
+          final hasProfile = ref.read(currentProfileProvider) != null;
+          if (target == CoreKind.concord && hasProfile) {
+            final yaml = await _readActiveProfileYaml();
+            if (yaml != null && yaml.trim().isNotEmpty) {
+              final prepared = await mgr.prepareConcordRuntimeConfig(
+                activeProfileYaml: yaml,
+                overridePort: configuredMixedPort,
+                overrideMode: patchConfig.mode.name,
+                enableTun: false,
+              );
+              if (!prepared.translation.success ||
+                  prepared.runtimeConfigPath == null ||
+                  prepared.workDir == null) {
+                throw StateError(
+                  prepared.translation.errors.isNotEmpty
+                      ? prepared.translation.errors.first
+                      : '无法为 Concord 生成有效运行配置。',
+                );
+              }
+              final check = await mgr.externalRunner.validateConfigWithBinary(
+                kind: CoreKind.concord,
+                binaryPath: executablePath,
+                configPath: prepared.runtimeConfigPath!,
+                workDir: prepared.workDir!,
+              );
+              if (!check.valid) {
+                final detail =
+                    ExternalCoreRunner.extractDiagnosticSummary(check.output);
+                throw StateError(
+                  'Concord 原生预检失败（exit ${check.exitCode}）${detail.isNotEmpty ? '：$detail' : ''}',
+                );
+              }
+            }
+          } else if (targetIsStandaloneSmart && hasProfile) {
+            final yaml = await _readActiveProfileYaml();
+            if (yaml != null && yaml.trim().isNotEmpty) {
+              final dir = await Directory(p.join(mgr.storageRootDir, 'smart'))
+                  .create(recursive: true);
+              final file = File(p.join(dir.path, 'profile.yaml'));
+              await file.writeAsString(
+                PackagedCore.prepareSmartYaml(
+                  yaml,
+                  mixedPort: configuredMixedPort,
+                  hasLightGbmModel:
+                      File(p.join(dir.path, 'Model.bin')).existsSync(),
+                ),
+                flush: true,
+              );
+              final check = await mgr.externalRunner.validateConfigWithBinary(
+                kind: CoreKind.mihomoSmart,
+                binaryPath: executablePath,
+                configPath: file.path,
+                workDir: dir.path,
+              );
+              if (!check.valid) {
+                final detail =
+                    ExternalCoreRunner.extractDiagnosticSummary(check.output);
+                throw StateError(
+                  'Mihomo Smart 原生预检失败（exit ${check.exitCode}）${detail.isNotEmpty ? '：$detail' : ''}',
+                );
+              }
+            }
+          } else if (!target.isMihomoFamily &&
+              (hasProfile || mgr.state.configMode == CoreConfigMode.native)) {
+            final cfg = await _readConfigForTarget(mgr, target);
+            final hasNative = mgr.state.configMode == CoreConfigMode.native &&
+                (mgr.state.nativeConfigPaths[target]?.isNotEmpty ?? false);
+            if ((cfg != null && cfg.trim().isNotEmpty) || hasNative) {
+              final prepared = await mgr.prepareExternalRuntimeConfig(
+                targetCore: target,
+                activeProfileYaml: cfg,
+                overridePort: mgr.state.configMode == CoreConfigMode.unified
+                    ? configuredMixedPort
+                    : null,
+              );
+              if (!prepared.translation.success ||
+                  prepared.runtimeConfigPath == null) {
+                throw StateError(
+                  prepared.translation.errors.isNotEmpty
+                      ? prepared.translation.errors.first
+                      : '无法为 ${target.displayName} 生成有效运行配置。',
+                );
+              }
+              final check = await mgr.externalRunner.validateConfigWithBinary(
+                kind: target,
+                binaryPath: executablePath,
+                configPath: prepared.runtimeConfigPath!,
+                workDir: p.dirname(prepared.runtimeConfigPath!),
+              );
+              if (!check.valid) {
+                final detail =
+                    ExternalCoreRunner.extractDiagnosticSummary(check.output);
+                throw StateError(
+                  '${target.displayName} 原生预检失败（exit ${check.exitCode}）${detail.isNotEmpty ? '：$detail' : ''}',
+                );
+              }
+            }
+          }
+          if (mgr.externalRunner.isRunning) {
+            await mgr.externalRunner.stop();
+          }
+          mgr.concordController = null;
+          return;
+        }
+
+        // Idle switch back to bundled Mihomo IPC core: ensure IPC is healthy
+        // without unexpectedly starting proxy traffic.
+        changed = true;
+        await mgr.externalRunner.stop();
+        mgr.concordController = null;
+        if (clashService == null) throw StateError('内核服务不可用');
+        await globalState.appController.restartCoreForSwitch();
+        return;
+      }
+
+      // ── LIVE HOT-SWITCH PATH (proxy IS running, or rolling back) ───────────
       if (target == CoreKind.concord) {
         final yaml = await _readActiveProfileYaml();
         if (yaml == null || yaml.trim().isEmpty) {
           throw const FormatException('当前无有效订阅配置，无法启动 Concord。');
         }
+        final canUseTun = patchConfig.tun.enable &&
+            !system.isMacOS &&
+            await system.checkIsAdmin();
         final prepared = await mgr.prepareConcordRuntimeConfig(
           activeProfileYaml: yaml,
-          overridePort: configuredMixedPort > 0 ? configuredMixedPort : null,
+          overridePort: configuredMixedPort,
+          overrideMode: patchConfig.mode.name,
+          enableTun: canUseTun,
         );
         if (!prepared.translation.success ||
             prepared.runtimeConfigPath == null ||
@@ -818,14 +1039,15 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           workDir: prepared.workDir!,
           expectedListenPort: prepared.listenPort,
           concordController: ctl,
-          beforeStop: release,
+          beforeStop: releaseOldRunningCore,
         );
         mgr.concordController = ctl;
         await syncExternalRunningState();
         return;
       }
+
       mgr.concordController = null;
-      if (mgr.usesStandaloneSmart) {
+      if (targetIsStandaloneSmart) {
         final yaml = await _readActiveProfileYaml();
         if (yaml == null || yaml.trim().isEmpty) {
           throw const FormatException('当前无有效订阅配置，无法启动 Mihomo Smart。');
@@ -833,12 +1055,12 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         final dir = await Directory(p.join(mgr.storageRootDir, 'smart'))
             .create(recursive: true);
         final file = File(p.join(dir.path, 'profile.yaml'));
-        final port = configuredMixedPort > 0
-            ? configuredMixedPort
-            : (UnifiedConfigAdapter.parseClashYaml(yaml).config?.mixedPort ??
-                  7890);
         await file.writeAsString(
-          PackagedCore.prepareSmartYaml(yaml, mixedPort: port),
+          PackagedCore.prepareSmartYaml(
+            yaml,
+            mixedPort: configuredMixedPort,
+            hasLightGbmModel: File(p.join(dir.path, 'Model.bin')).existsSync(),
+          ),
           flush: true,
         );
         await mgr.externalRunner.start(
@@ -846,20 +1068,19 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           binaryPath: executablePath,
           configPath: file.path,
           workDir: dir.path,
-          expectedListenPort: port,
-          beforeStop: release,
+          expectedListenPort: configuredMixedPort,
+          beforeStop: releaseOldRunningCore,
         );
         await syncExternalRunningState();
         return;
       }
+
       if (!target.isMihomoFamily) {
         final yaml = await _readConfigForTarget(mgr, target);
         final prepared = await mgr.prepareExternalRuntimeConfig(
           targetCore: target,
           activeProfileYaml: yaml,
-          overridePort:
-              mgr.state.configMode == CoreConfigMode.unified &&
-                  configuredMixedPort > 0
+          overridePort: mgr.state.configMode == CoreConfigMode.unified
               ? configuredMixedPort
               : null,
         );
@@ -877,20 +1098,24 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           configPath: prepared.runtimeConfigPath!,
           workDir: p.dirname(prepared.runtimeConfigPath!),
           expectedListenPort: prepared.listenPort,
-          beforeStop: release,
+          beforeStop: releaseOldRunningCore,
         );
         await syncExternalRunningState();
         return;
       }
 
-      // Switching back to Mihomo-family core: stop any external CLI core first.
+      // Switching back to Mihomo-family IPC core while running:
+      // Stop any external CLI core first, restart Mihomo IPC, and explicitly
+      // verify the proxy listener starts so rollback triggers if startup fails.
       changed = true;
       await mgr.externalRunner.stop();
       if (clashService == null) throw StateError('内核服务不可用');
       await globalState.appController.restartCoreForSwitch();
-      if (restore && wasRunning && !globalState.isStart) {
+      if (wasRunning && !globalState.isStart) {
         await globalState.appController.updateStatus(true);
-        if (!globalState.isStart) throw StateError('原代理未恢复');
+        if (!globalState.isStart) {
+          throw StateError(restore ? '原代理未恢复' : 'Mihomo 代理监听未成功启动');
+        }
       }
     };
   }
@@ -937,13 +1162,21 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         result = await _selectAndroid(mgr, targetCore);
         return result;
       }
+      final isRunning =
+          globalState.isStart ||
+          ref.read(runTimeProvider.notifier).isStart ||
+          mgr.externalRunner.isRunning;
       final cfg = await _readConfigForTarget(mgr, targetCore);
       result = await mgr.switchCore(
         targetCore,
         activeProfileYaml: cfg,
         forceIgnoreCompatibilityWarnings: forceIgnoreCompatibilityWarnings,
+        allowMissingProfileWhenIdle: !isRunning,
         onApplyCore: _applyTransaction(mgr),
       );
+      if (result.success && isRunning) {
+        ref.read(homeExitCardProvider.notifier).onProxyRouteSwitched();
+      }
       return result;
     } finally {
       state = (system.isAndroid ? state : mgr.state).copyWith(isBusy: false);

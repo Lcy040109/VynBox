@@ -93,15 +93,22 @@ extension GlobalStateParams on GlobalState {
   }) async {
     final setup = await buildSetupParams(patchConfig: patchConfig);
     final message = await clashCore.validateConfig('', setup: setup);
-    if (message.isNotEmpty &&
-        SmartProfileValidator.isSmartGroupRejection(message)) {
+    if (message.isNotEmpty) {
       final profileFile = File(setup.profilePath);
-      if (await profileFile.exists()) {
+      if (SmartProfileValidator.isSmartGroupRejection(message) &&
+          await profileFile.exists()) {
         final smartCheck = await SmartProfileValidator.validateSmartYaml(
           await profileFile.readAsString(),
         );
         if (smartCheck.valid) return '';
         return smartCheck.error ?? message;
+      }
+      if (CoreManager.maybeInstance?.state.activeCore == CoreKind.concord &&
+          await profileFile.exists()) {
+        final report = ConcordAdapter().checkConfigCompatibility(
+          await profileFile.readAsString(),
+        );
+        if (report.compatible) return '';
       }
     }
     return message;
