@@ -2,8 +2,10 @@ import 'dart:async';
 
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/models/models.dart';
+import 'package:bett_box/providers/core_manager.dart';
 import 'package:bett_box/state.dart';
 
 import 'package:flutter/foundation.dart';
@@ -134,7 +136,18 @@ Future<Delay> _testProxyDelay(DelayTestTarget target) {
   return _delayTestRequestPool.run(target, () async {
     final appController = globalState.appController;
     appController.setDelay(Delay(url: target.url, name: target.name, value: 0));
-    final delay = await clashCore.getDelay(target.url, target.name);
+    final activeCore = appController.ref.read(coreManagerProvider).activeCore;
+    final selectedName = appController.getProxyCardState(target.name).proxyName;
+    final delay = await CoreProxyBridge.testDelay(
+      activeCore: activeCore,
+      proxyName: target.name,
+      testUrl: target.url,
+      isAndroid: system.isAndroid,
+      isDesktop: system.isDesktop,
+      coreManager: CoreManager.maybeInstance,
+      isSelectedActiveRoute: selectedName == target.name,
+      mihomoTestDelay: clashCore.getDelay,
+    );
     if (epoch == delayTestCoordinator.epoch) {
       appController.setDelay(delay);
     }
@@ -180,32 +193,66 @@ Future<void> _testProxyDelays(
           Delay(url: target.url, name: target.name, value: 0),
         );
       }
-      final results = clashCore
-          .getDelays([
-            for (final target in batch) (name: target.name, url: target.url),
-          ], concurrency: globalState.config.proxiesStyle.concurrencyLimit)
-          .then(
-            (delays) => {
-              for (final delay in delays)
-                DelayTestTarget(name: delay.name, url: delay.url): delay,
-            },
-            onError: (Object e) {
-              commonPrint.warn('Batch delay test failed: $e');
-              return <DelayTestTarget, Delay>{};
-            },
+      final activeCore = appController.ref.read(coreManagerProvider).activeCore;
+      if (activeCore != CoreKind.mihomo && !system.isIOS) {
+        final limit = globalState.config.proxiesStyle.concurrencyLimit.clamp(1, 8);
+        final queue = List<DelayTestTarget>.from(batch);
+        var cursor = 0;
+        Future<void> worker() async {
+          while (cursor < queue.length) {
+            final target = queue[cursor++];
+            if (epoch != delayTestCoordinator.epoch) return;
+            await _delayTestRequestPool.run(target, () async {
+              final delay = await CoreProxyBridge.testDelay(
+                activeCore: activeCore,
+                proxyName: target.name,
+                testUrl: target.url,
+                isAndroid: system.isAndroid,
+                isDesktop: system.isDesktop,
+                coreManager: CoreManager.maybeInstance,
+                isSelectedActiveRoute:
+                    appController.getProxyCardState(target.name).proxyName ==
+                    target.name,
+                mihomoTestDelay: clashCore.getDelay,
+              );
+              if (epoch == delayTestCoordinator.epoch) {
+                appController.setDelay(delay);
+              }
+              return delay;
+            });
+          }
+        }
+        await Future.wait([
+          for (var i = 0; i < limit && i < queue.length; i++) worker(),
+        ]);
+      } else {
+        final results = clashCore
+            .getDelays([
+              for (final target in batch) (name: target.name, url: target.url),
+            ], concurrency: globalState.config.proxiesStyle.concurrencyLimit)
+            .then(
+              (delays) => {
+                for (final delay in delays)
+                  DelayTestTarget(name: delay.name, url: delay.url): delay,
+              },
+              onError: (Object e) {
+                commonPrint.warn('Batch delay test failed: $e');
+                return <DelayTestTarget, Delay>{};
+              },
+            );
+        for (final target in batch) {
+          pending.add(
+            _delayTestRequestPool.run(target, () async {
+              final delay =
+                  (await results)[target] ??
+                  Delay(name: target.name, url: target.url, value: -1);
+              if (epoch == delayTestCoordinator.epoch) {
+                appController.setDelay(delay);
+              }
+              return delay;
+            }),
           );
-      for (final target in batch) {
-        pending.add(
-          _delayTestRequestPool.run(target, () async {
-            final delay =
-                (await results)[target] ??
-                Delay(name: target.name, url: target.url, value: -1);
-            if (epoch == delayTestCoordinator.epoch) {
-              appController.setDelay(delay);
-            }
-            return delay;
-          }),
-        );
+        }
       }
     }
     await Future.wait(pending);

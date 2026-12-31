@@ -35,6 +35,7 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
   final GlobalKey<ProxiesListViewState> _proxiesListKey = GlobalKey();
   bool _hasProviders = false;
   bool _isTab = false;
+  String? _lastAutoRefreshKey;
 
   List<Widget> _buildActions() {
     final (autoStickyHeader, showHiddenItems, hideTimeoutProxies) = ref.watch(
@@ -390,9 +391,51 @@ class _ProxiesViewState extends ConsumerState<ProxiesView> {
     );
     ref.watch(appSettingProvider.select((state) => state.locale));
 
+    final currentProfile = ref.watch(currentProfileProvider);
+    final isRunning = ref.watch(runTimeProvider) != null;
+    if (!hasGroups && currentProfile != null) {
+      final refreshKey = '${active.id}:${currentProfile.id}:$isRunning';
+      if (_lastAutoRefreshKey != refreshKey) {
+        _lastAutoRefreshKey = refreshKey;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            globalState.appController.updateGroupsDebounce();
+          }
+        });
+      }
+    } else if (hasGroups) {
+      _lastAutoRefreshKey = null;
+    }
+
     final proxyBody = switch (hasGroups) {
       false when active == CoreKind.singBox || active == CoreKind.xray =>
         UnifiedProxiesView(activeCore: active),
+      false when currentProfile != null => NullStatus(
+        label: appLocalizations.noProxy,
+        icon: Icons.cloud_off_outlined,
+        description:
+            '当前已选配置尚未读取到 ${active.displayName} 的可用节点或策略组，请点击刷新重试或在内核管理中心检查配置兼容性。',
+        action: Wrap(
+          spacing: 12,
+          runSpacing: 8,
+          alignment: WrapAlignment.center,
+          children: [
+            FilledButton.tonalIcon(
+              onPressed: () {
+                _lastAutoRefreshKey = null;
+                globalState.appController.updateGroups();
+              },
+              icon: const AppIcon(Icons.refresh, size: 18),
+              label: const Text('刷新节点'),
+            ),
+            OutlinedButton.icon(
+              onPressed: globalState.appController.toProfiles,
+              icon: const AppIcon(Icons.folder_open_outlined, size: 18),
+              label: Text(appLocalizations.profiles),
+            ),
+          ],
+        ),
+      ),
       false => NullStatus(
         label: appLocalizations.noProxy,
         icon: Icons.cloud_off_outlined,

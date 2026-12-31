@@ -193,6 +193,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
             )
           : null;
       mgr.concordController = null;
+      mgr.smartController = null;
       await mgr.externalRunner.start(
         kind: CoreKind.concord,
         binaryPath: rec.filePath,
@@ -233,27 +234,32 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           globalState.showNotifier('请先导入订阅或添加节点后再启动 Mihomo Smart。');
           return null;
         }
-        final dir = await Directory(
-          p.join(mgr.storageRootDir, 'smart'),
-        ).create(recursive: true);
-        final file = File(p.join(dir.path, 'profile.yaml'));
-        await file.writeAsString(
-          PackagedCore.prepareSmartYaml(
-            yaml,
-            mixedPort: mixedPort,
-            hasLightGbmModel: File(p.join(dir.path, 'Model.bin')).existsSync(),
-          ),
-          flush: true,
+        final patchConfig = ref.read(patchClashConfigProvider);
+        final prepared = await mgr.prepareSmartRuntimeConfig(
+          activeProfileYaml: yaml,
+          overridePort: mixedPort,
+          overrideMode: patchConfig.mode.name,
+          enableController: true,
         );
+        final ctl = (prepared.controllerAddress != null &&
+                prepared.controllerSecret != null)
+            ? ConcordControllerClient.fromAddress(
+                prepared.controllerAddress!,
+                secret: prepared.controllerSecret!,
+              )
+            : null;
+        mgr.concordController = null;
+        mgr.smartController = null;
         await mgr.externalRunner.start(
           kind: CoreKind.mihomoSmart,
           binaryPath: rec.filePath,
-          configPath: file.path,
-          workDir: dir.path,
-          expectedListenPort: mixedPort,
+          configPath: prepared.runtimeConfigPath,
+          workDir: prepared.workDir,
+          expectedListenPort: prepared.listenPort,
         );
+        mgr.smartController = ctl;
         state = mgr.state.copyWith(clearLastError: true);
-        return mixedPort;
+        return prepared.listenPort;
       }
 
       if (target == CoreKind.singBox || target == CoreKind.xray) {
@@ -393,6 +399,29 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     String? fatalError;
     try {
       if (system.isAndroid) {
+        final vpnRunning =
+            globalState.isStart || ref.read(runTimeProvider.notifier).isStart;
+        if (vpnRunning &&
+            (active == CoreKind.concord || active == CoreKind.mihomoSmart)) {
+          try {
+            final switched = await PackagedCore.selectBackendProxy(
+              group: groupName,
+              proxy: proxyName,
+            );
+            if (switched) {
+              globalState.showNotifier(
+                '已实时切换节点：$proxyName（${active.displayName}）',
+              );
+              return true;
+            }
+          } catch (_) {
+            // Fall through to full backend sync if live RPC/REST wasn't ready.
+          }
+        }
+        if (!vpnRunning) {
+          // Persisted in profile.selectedMap; will be applied cleanly on next start.
+          return true;
+        }
         final res = await _selectAndroid(mgr, active);
         if (res.success) {
           globalState.showNotifier(
@@ -457,6 +486,16 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         if (yaml == null || yaml.trim().isEmpty) {
           globalState.showNotifier('当前无有效订阅配置，无法同步节点。');
           return false;
+        }
+        final ctl = mgr.smartController;
+        if (mgr.externalRunner.isRunning &&
+            mgr.externalRunner.runningCore == CoreKind.mihomoSmart &&
+            ctl != null) {
+          await ctl.selectProxy(groupName, proxyName);
+          globalState.showNotifier(
+            '已通过 Mihomo Smart 控制器切换节点：$proxyName',
+          );
+          return true;
         }
         workDir = p.join(mgr.storageRootDir, 'smart');
         configPath = p.join(workDir, 'profile.yaml');
@@ -835,6 +874,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         if (mgr.externalRunner.isRunning) {
           await mgr.externalRunner.stop();
           mgr.concordController = null;
+          mgr.smartController = null;
         }
         if (globalState.isStart || ref.read(runTimeProvider.notifier).isStart) {
           await globalState.appController.updateStatus(false);
@@ -987,6 +1027,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
             await mgr.externalRunner.stop();
           }
           mgr.concordController = null;
+          mgr.smartController = null;
           return;
         }
 
@@ -995,6 +1036,7 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         changed = true;
         await mgr.externalRunner.stop();
         mgr.concordController = null;
+        mgr.smartController = null;
         if (clashService == null) throw StateError('内核服务不可用');
         await globalState.appController.restartCoreForSwitch();
         return;
@@ -1047,30 +1089,34 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       }
 
       mgr.concordController = null;
+      mgr.smartController = null;
       if (targetIsStandaloneSmart) {
         final yaml = await _readActiveProfileYaml();
         if (yaml == null || yaml.trim().isEmpty) {
           throw const FormatException('当前无有效订阅配置，无法启动 Mihomo Smart。');
         }
-        final dir = await Directory(p.join(mgr.storageRootDir, 'smart'))
-            .create(recursive: true);
-        final file = File(p.join(dir.path, 'profile.yaml'));
-        await file.writeAsString(
-          PackagedCore.prepareSmartYaml(
-            yaml,
-            mixedPort: configuredMixedPort,
-            hasLightGbmModel: File(p.join(dir.path, 'Model.bin')).existsSync(),
-          ),
-          flush: true,
+        final prepared = await mgr.prepareSmartRuntimeConfig(
+          activeProfileYaml: yaml,
+          overridePort: configuredMixedPort,
+          overrideMode: patchConfig.mode.name,
+          enableController: true,
         );
+        final ctl = (prepared.controllerAddress != null &&
+                prepared.controllerSecret != null)
+            ? ConcordControllerClient.fromAddress(
+                prepared.controllerAddress!,
+                secret: prepared.controllerSecret!,
+              )
+            : null;
         await mgr.externalRunner.start(
           kind: target,
           binaryPath: executablePath,
-          configPath: file.path,
-          workDir: dir.path,
-          expectedListenPort: configuredMixedPort,
+          configPath: prepared.runtimeConfigPath,
+          workDir: prepared.workDir,
+          expectedListenPort: prepared.listenPort,
           beforeStop: releaseOldRunningCore,
         );
+        mgr.smartController = ctl;
         await syncExternalRunningState();
         return;
       }
@@ -1160,6 +1206,11 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     try {
       if (system.isAndroid) {
         result = await _selectAndroid(mgr, targetCore);
+        if (result.success) {
+          try {
+            await globalState.appController.updateGroups();
+          } catch (_) {}
+        }
         return result;
       }
       final isRunning =
@@ -1174,8 +1225,13 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         allowMissingProfileWhenIdle: !isRunning,
         onApplyCore: _applyTransaction(mgr),
       );
-      if (result.success && isRunning) {
-        ref.read(homeExitCardProvider.notifier).onProxyRouteSwitched();
+      if (result.success) {
+        try {
+          await globalState.appController.updateGroups();
+        } catch (_) {}
+        if (isRunning) {
+          ref.read(homeExitCardProvider.notifier).onProxyRouteSwitched();
+        }
       }
       return result;
     } finally {

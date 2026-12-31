@@ -13,6 +13,7 @@ import 'config_adapter.dart';
 import 'core_registry.dart';
 import 'core_types.dart';
 import 'external_core_runner.dart';
+import 'packaged_core.dart';
 
 typedef CoreApplyCallback =
     Future<void> Function(CoreKind targetCore, String executablePath);
@@ -49,6 +50,7 @@ class CoreManager {
   bool _initialized = false;
   final ExternalCoreRunner externalRunner = ExternalCoreRunner();
   ConcordControllerClient? concordController;
+  ConcordControllerClient? smartController;
 
   CoreManager({
     required this.storageRootDir,
@@ -514,6 +516,58 @@ class CoreManager {
       listenPort: listenPort,
       controllerAddress: ctlAddr,
       controllerSecret: ctlSecret,
+    );
+  }
+
+  /// Prepares a Mihomo Smart runtime YAML configuration with an optional
+  /// loopback-only authenticated Clash REST controller so Desktop Mihomo Smart
+  /// supports live `/proxies` reads, instant `PUT /proxies/:group` switching,
+  /// live `/proxies/:name/delay` testing, and `PATCH /configs` mode sync.
+  Future<({String runtimeConfigPath, String workDir, int listenPort, String? controllerAddress, String? controllerSecret, String yamlContent})>
+  prepareSmartRuntimeConfig({
+    required String activeProfileYaml,
+    int? overridePort,
+    String? overrideMode,
+    bool enableController = true,
+    bool writeToDisk = true,
+  }) async {
+    final parsed = UnifiedConfigAdapter.parseClashYaml(activeProfileYaml);
+    final listenPort = overridePort ?? parsed.config?.mixedPort ?? UnifiedConfigAdapter.defaultMixedPort;
+    String? ctlAddr;
+    String? ctlSecret;
+    if (enableController) {
+      final probe = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+      final ctlPort = probe.port;
+      await probe.close();
+      ctlAddr = '127.0.0.1:$ctlPort';
+      final rng = Random.secure();
+      final bytes = List<int>.generate(24, (_) => rng.nextInt(256));
+      ctlSecret = sha256.convert(bytes).toString().substring(0, 32);
+    }
+    final workDir = p.join(storageRootDir, 'smart');
+    await Directory(workDir).create(recursive: true);
+    final hasModel = File(p.join(workDir, 'Model.bin')).existsSync();
+    final yamlContent = PackagedCore.prepareSmartYaml(
+      activeProfileYaml,
+      mixedPort: listenPort,
+      overrideMode: overrideMode,
+      controllerAddress: ctlAddr,
+      controllerSecret: ctlSecret,
+      hasLightGbmModel: hasModel,
+    );
+    final outPath = p.join(workDir, 'profile.yaml');
+    if (writeToDisk) {
+      final tmp = File('$outPath.tmp');
+      await tmp.writeAsString(yamlContent, flush: true);
+      await tmp.rename(outPath);
+    }
+    return (
+      runtimeConfigPath: outPath,
+      workDir: workDir,
+      listenPort: listenPort,
+      controllerAddress: ctlAddr,
+      controllerSecret: ctlSecret,
+      yamlContent: yamlContent,
     );
   }
 

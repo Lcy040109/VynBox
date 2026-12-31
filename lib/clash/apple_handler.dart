@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bett_box/apple/library.dart';
+import 'package:bett_box/cores/yaml_serializer.dart';
 import 'package:bett_box/enum/enum.dart';
 import 'package:bett_box/features/phase5/proxy_import.dart';
 import 'package:bett_box/features/phase5/static_isp_store.dart';
@@ -103,9 +104,12 @@ class AppleClashHandler extends ClashHandlerInterface {
 
   static Map<String, dynamic> _decode(String source) {
     if (source.length > _maxBytes) throw const FormatException(_error);
-    final raw = source.trimLeft().startsWith('{')
-        ? jsonDecode(source)
-        : loadYaml(source);
+    final trimmed = source.trimLeft();
+    final raw = trimmed.startsWith('{')
+        ? jsonDecode(trimmed)
+        : YamlSafeSerializer.toPlainObject(
+            loadYaml(YamlSafeSerializer.normalizeYamlSource(trimmed)),
+          );
     if (raw is! Map || raw['proxies'] is! List) {
       throw const FormatException(_error);
     }

@@ -63,13 +63,15 @@ rules:
         complexSmartYaml,
         selectedMap: const {'ManualGroup': 'Relay-HK'},
       );
-      expect(groups.length, 2);
+      expect(groups.length, 3);
       expect(groups[0].name, 'SmartSelect');
       expect(groups[0].type, GroupType.Smart);
       expect(groups[0].all.map((p) => p.name), ['Landing-JP', 'Relay-HK', 'DIRECT']);
       expect(groups[1].name, 'ManualGroup');
       expect(groups[1].type, GroupType.Selector);
       expect(groups[1].now, 'Relay-HK');
+      expect(groups[2].name, 'GLOBAL');
+      expect(groups[2].hidden, isFalse);
     });
 
     test('Android PackagedCore.prepare preserves type: smart for both Concord and Mihomo Smart', () {

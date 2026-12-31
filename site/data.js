@@ -199,6 +199,22 @@ export const PROTOCOLS = [
 
 export const RELEASES = [
   {
+    version: 'v2.2.5',
+    date: '2026-12-31',
+    titleZh: '修复启动 Concord 后「暂无代理」并建立五内核独立节点读取、热切与测速体系',
+    titleEn: 'Fixed Empty Proxies Under Concord & Unified Independent 5-Core Proxy Sync / Delay Layer',
+    notesZh: [
+      '<strong>彻底根治启动 Concord 后代理页「暂无代理」</strong>：消除 Android VPN 启动后后台任务误用普通 Mihomo 空壳覆盖策略组的竞态，修复 Concord <code>GLOBAL.hidden: true</code> 在全局/裸节点模式下隐藏节点的问题，并确保切核、启停 VPN 与模式切换后自动刷新真实节点列表。',
+      '<strong>五内核独立节点读取、热切换与真实测速（CoreProxyBridge）</strong>：Android Concord 新增原生 JSON-RPC 2.0（<code>proxy.groups</code> / <code>proxy.select</code> / <code>delay.test</code> / <code>config.patch</code>），桌面与 Android <code>Mihomo Smart</code> 均接入本机认证 Clash REST 控制器实现免重启热切与测速，<code>sing-box</code> / <code>Xray-core</code> 支持统一 YAML 真实展示与当前出站真实 HTTP RTT 探测（绝不伪造节点或延迟）。',
+      '<strong>全平台同步修复与实测验证</strong>：OpenWrt <code>init.d/vynbox</code> 为 Concord 自动注入 <code>dash_port</code> / <code>dash_pass</code> 控制器；iOS / iPadOS 同步支持 YAML 1.1 合并键解析；真实 Windows 五内核节点显示、实时切换（流量真实切换出口）、延迟测速与 162 项回归测试全部通过。'
+    ],
+    notesEn: [
+      '<strong>Fixed “No Proxies” After Starting Concord</strong>: Eliminated the post-VPN race where ordinary Mihomo’s TUN shell overwrote Concord/Smart groups, unhid Concord’s <code>GLOBAL</code> group, added bare-node visibility without mock nodes, and wired automatic group refreshes across VPN start, mode switch, and core switching.',
+      '<strong>Independent 5-Core Proxy &amp; Delay Bridge (CoreProxyBridge)</strong>: Added native Android Concord JSON-RPC 2.0 (<code>proxy.groups</code>, <code>proxy.select</code>, <code>delay.test</code>, <code>config.patch</code>), enabled authenticated loopback Clash REST controllers for Desktop &amp; Android <code>Mihomo Smart</code> hot-switching and delay tests, and real HTTP RTT probing for active <code>sing-box</code> / <code>Xray-core</code> routes.',
+      '<strong>Cross-Platform Parity &amp; Live Verification</strong>: OpenWrt <code>init.d/vynbox</code> binds Concord’s runtime <code>external-controller</code> to UCI <code>dash_port</code>/<code>dash_pass</code>; iOS/iPadOS now expands YAML 1.1 merge keys; live Windows 5-core node display, hot-switching, delay testing, and 162 regression tests passed.'
+    ]
+  },
+  {
     version: 'v2.2.4',
     date: '2026-12-31',
     titleZh: 'Concord YAML 专属适配层与 Windows / 全平台五内核切换机制专项修复',

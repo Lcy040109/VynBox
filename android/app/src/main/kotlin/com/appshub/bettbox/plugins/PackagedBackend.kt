@@ -26,7 +26,13 @@ object PackagedBackend {
         "xray-core" to ("libxray.so" to "dbfe83c136ebb58635f5ad4e21d1df077473aa6fc4bfa1b7ee193516d0af8255"),
         "mihomo-smart" to ("libsmart.so" to "8595b3f353444d58e33548d93b89c00e563504c8c2a486a0360b214c7d878e88")
     )
-    private data class Plan(val kind: String, val file: File, val port: Int, val key: String)
+    private data class Plan(
+        val kind: String,
+        val file: File,
+        val port: Int,
+        val key: String,
+        val ctlPort: Int = 0,
+    )
     private var child: Process? = null
     private var current: Plan? = null
     private fun resolveInitialSelected(): String {
@@ -402,6 +408,12 @@ object PackagedBackend {
                 runCatching { src.copyTo(dst, overwrite = true) }
             }
         }
+        if (!File(dir, "Country.mmdb").let { it.isFile && it.length() > 0 }) {
+            val metadb = File(dir, "geoip.metadb")
+            if (metadb.isFile && metadb.length() > 0) {
+                runCatching { metadb.copyTo(File(dir, "Country.mmdb"), overwrite = true) }
+            }
+        }
         for (sub in listOf("ruleset", "proxies", "providers", "profiles")) {
             val srcSub = sources.map { File(it, sub) }.firstOrNull { it.isDirectory } ?: continue
             copyTreeIfNewer(srcSub, File(dir, sub))
@@ -415,6 +427,12 @@ object PackagedBackend {
             it.bind(InetSocketAddress("127.0.0.1", 0))
             it.localPort
         }
+        val ctlPort = if (kind == "mihomo-smart") {
+            ServerSocket().use {
+                it.bind(InetSocketAddress("127.0.0.1", 0))
+                it.localPort
+            }
+        } else 0
         val config = JSONObject(source)
         val user = JSONObject().put("username","vyn").put("password",key)
         when (kind) {
@@ -470,6 +488,8 @@ object PackagedBackend {
                 config.put("geodata-mode", false)
                 config.put("geo-auto-update", false)
                 config.put("lgbm-auto-update", false)
+                config.put("external-controller", "127.0.0.1:$ctlPort")
+                config.put("secret", key)
                 config.put("socks-port",port).put("allow-lan",false)
                     .put("authentication",JSONArray().put("vyn:$key"))
             }
@@ -516,7 +536,7 @@ object PackagedBackend {
             renderJsonDocument(config)
         }
         file.writeText(rendered, Charsets.UTF_8)
-        val plan = Plan(kind, file, port, key)
+        val plan = Plan(kind, file, port, key, ctlPort)
         if (kind == "concord") {
             ConcordNativeBackend.validateProfile(dir, file)
             return plan
@@ -606,6 +626,125 @@ object PackagedBackend {
             Thread.sleep(100)
         }
         error("内核启动后本机 SOCKS 握手超时")
+    }
+
+    private fun smartControllerRequest(
+        method: String,
+        path: String,
+        body: String? = null,
+        timeoutMs: Int = 5000,
+    ): Pair<Int, String> {
+        val plan = current
+        check(plan != null && plan.kind == "mihomo-smart" && plan.ctlPort > 0 && healthy()) {
+            "Mihomo Smart 控制器未就绪"
+        }
+        val url = java.net.URL("http://127.0.0.1:${plan.ctlPort}$path")
+        val conn = url.openConnection(java.net.Proxy.NO_PROXY) as java.net.HttpURLConnection
+        try {
+            conn.requestMethod = method
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.useCaches = false
+            conn.instanceFollowRedirects = false
+            conn.setRequestProperty("Authorization", "Bearer ${plan.key}")
+            if (body != null) {
+                conn.doOutput = true
+                conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            }
+            val code = conn.responseCode
+            val stream = if (code in 200..399) conn.inputStream else conn.errorStream
+            val text = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }.orEmpty()
+            return code to text
+        } finally {
+            runCatching { conn.disconnect() }
+        }
+    }
+
+    fun proxyGroupsPayload(): Map<String, Any> {
+        if (!healthy()) return emptyMap()
+        if (selected == "concord" && ConcordNativeBackend.isRunning) {
+            val raw = ConcordNativeBackend.getProxyGroupsJson()
+            if (raw.isNotEmpty()) {
+                return mapOf("source" to "concord-rpc", "payload" to raw)
+            }
+        }
+        if (selected == "mihomo-smart" && current?.ctlPort?.let { it > 0 } == true) {
+            val (code, body) = smartControllerRequest("GET", "/proxies", timeoutMs = 5000)
+            if (code == 200 && body.isNotEmpty()) {
+                return mapOf("source" to "clash-rest", "payload" to body)
+            }
+        }
+        return emptyMap()
+    }
+
+    fun selectProxy(group: String, proxy: String): Boolean {
+        if (!healthy()) return false
+        if (selected == "concord" && ConcordNativeBackend.isRunning) {
+            return ConcordNativeBackend.selectProxy(group, proxy)
+        }
+        if (selected == "mihomo-smart" && current?.ctlPort?.let { it > 0 } == true) {
+            val encoded = java.net.URLEncoder.encode(group, "UTF-8").replace("+", "%20")
+            val body = JSONObject().put("name", proxy).toString()
+            val (code, _) = smartControllerRequest("PUT", "/proxies/$encoded", body = body, timeoutMs = 5000)
+            return code == 200 || code == 204
+        }
+        return false
+    }
+
+    fun testDelay(proxy: String, url: String, timeoutMs: Int = 5000): Int {
+        if (!healthy()) return -1
+        if (selected == "concord" && ConcordNativeBackend.isRunning) {
+            return ConcordNativeBackend.testDelay(proxy, url, timeoutMs)
+        }
+        if (selected == "mihomo-smart" && current?.ctlPort?.let { it > 0 } == true) {
+            val encodedProxy = java.net.URLEncoder.encode(proxy, "UTF-8").replace("+", "%20")
+            val encodedUrl = java.net.URLEncoder.encode(
+                url.ifBlank { "https://www.gstatic.com/generate_204" },
+                "UTF-8",
+            )
+            val safeTimeout = timeoutMs.coerceIn(1000, 15000)
+            val (code, body) = smartControllerRequest(
+                "GET",
+                "/proxies/$encodedProxy/delay?url=$encodedUrl&timeout=$safeTimeout",
+                timeoutMs = safeTimeout + 3000,
+            )
+            if (code == 200 && body.isNotEmpty()) {
+                val delay = runCatching { JSONObject(body).optInt("delay", -1) }.getOrDefault(-1)
+                return if (delay > 0) delay else -1
+            }
+            return -1
+        }
+        return -1
+    }
+
+    fun getMode(): String {
+        if (!healthy()) return ""
+        if (selected == "concord" && ConcordNativeBackend.isRunning) {
+            return ConcordNativeBackend.getMode()
+        }
+        if (selected == "mihomo-smart" && current?.ctlPort?.let { it > 0 } == true) {
+            val (code, body) = smartControllerRequest("GET", "/configs", timeoutMs = 4000)
+            if (code == 200 && body.isNotEmpty()) {
+                return runCatching { JSONObject(body).optString("mode", "").trim().lowercase() }.getOrDefault("")
+            }
+        }
+        return ""
+    }
+
+    fun patchMode(mode: String): Boolean {
+        if (!healthy()) return false
+        val normalized = mode.trim().lowercase()
+        if (normalized !in listOf("rule", "global", "direct")) return false
+        if (selected == "concord" && ConcordNativeBackend.isRunning) {
+            return ConcordNativeBackend.patchMode(normalized)
+        }
+        if (selected == "mihomo-smart" && current?.ctlPort?.let { it > 0 } == true) {
+            val body = JSONObject().put("mode", normalized).toString()
+            val (code, _) = smartControllerRequest("PATCH", "/configs", body = body, timeoutMs = 4000)
+            return code == 200 || code == 204
+        }
+        return false
     }
 
     @Synchronized fun stop() {

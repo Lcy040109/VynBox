@@ -312,9 +312,51 @@ object ConcordNativeBackend {
     }
 
     @Synchronized
-    fun selectProxy(group: String, proxy: String) {
-        if (!isRunning || sessionId == 0L) return
-        callRpc("proxy.select", JSONObject().put("group", group).put("proxy", proxy))
+    fun selectProxy(group: String, proxy: String): Boolean {
+        if (!isRunning || sessionId == 0L) return false
+        callRpc("proxy.select", JSONObject().put("group", group).put("proxy", proxy), timeoutSec = 10L)
+        return true
+    }
+
+    @Synchronized
+    fun getProxyGroupsJson(): String {
+        if (!isRunning || sessionId == 0L) return ""
+        val res = callRpc("proxy.groups", JSONObject(), timeoutSec = 10L)
+        return res.toString()
+    }
+
+    @Synchronized
+    fun testDelay(proxy: String, url: String, timeoutMs: Int = 5000): Int {
+        if (!isRunning || sessionId == 0L) return -1
+        val params = JSONObject()
+            .put("proxy", proxy)
+            .put("timeout", timeoutMs.coerceIn(1000, 15000))
+        if (url.isNotBlank()) {
+            params.put("url", url)
+        }
+        val res = callRpc(
+            "delay.test",
+            params,
+            timeoutSec = ((timeoutMs / 1000L) + 5L).coerceIn(6L, 20L),
+        )
+        val value = res.optInt("value", -1)
+        return if (value > 0) value else -1
+    }
+
+    @Synchronized
+    fun getMode(): String {
+        if (!isRunning || sessionId == 0L) return ""
+        val res = callRpc("config.general", JSONObject(), timeoutSec = 5L)
+        return res.optString("mode", "").trim().lowercase()
+    }
+
+    @Synchronized
+    fun patchMode(mode: String): Boolean {
+        if (!isRunning || sessionId == 0L) return false
+        val normalized = mode.trim().lowercase()
+        if (normalized !in listOf("rule", "global", "direct")) return false
+        callRpc("config.patch", JSONObject().put("mode", normalized), timeoutSec = 5L)
+        return true
     }
 
     @Synchronized

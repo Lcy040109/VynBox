@@ -1,3 +1,21 @@
+## VynBox 2.2.5
+
+- **彻底修复启动 Concord 后代理页面显示「暂无代理」的问题，并建立五内核独立节点读取、切换、测速与状态同步适配层**：
+  - **根因定位与修复**：
+    - 修复 Android VPN 启动后 `_backgroundLoad()` 直接调用普通 Mihomo（`libmeta.so`）的 `clashCore.getProxiesGroups()` 覆盖 `groupsProvider`，将 Concord / Smart 的真实策略组冲刷成空壳 `[GLOBAL]`、导致规则模式下立刻显示「暂无代理」的竞态 Bug。
+    - 修复 Concord REST `/proxies` 返回 `"GLOBAL": { "hidden": true }` 导致全局模式与裸节点配置下被可见性过滤隐藏全部策略组的问题；按 `GLOBAL.all` 保留显示顺序，并为无 `proxy-groups` 的裸节点 YAML 自动映射真实可见节点选择器（绝不构造模拟节点）。
+    - 修复非 Smart 订阅或普通 Mihomo 拒绝的 Concord 专属配置在空闲/启动期间错误回落普通 Mihomo 接口导致节点为空的问题，以及 Android 端普通 `libmeta.so` 拒绝 Concord 配置时未同步加载中立 TUN 壳导致启动受阻的问题。
+    - 修复切换内核、启动 VPN、切换模式后未触发五内核节点列表刷新，以及代理页错误调用 Mihomo 专属 `getMode()`、`changeProxy()` 与 `getDelay()` 的问题。
+  - **五内核独立节点与测速适配层（`CoreProxyBridge`）**：
+    - **Concord**：桌面端对接实时认证 Clash REST（`/proxies`、`PUT /proxies/:group`、`/proxies/:name/delay`、`PATCH /configs`）；Android 端新增原生 JSON-RPC 2.0 通道（`proxy.groups`、`proxy.select`、`delay.test`、`config.general`、`config.patch`），切节点与测速无需重启 VPN。
+    - **Mihomo Smart**：桌面端与 Android 端均新增独立本机认证 Clash REST 控制器，支持实时节点列表读取、热切换节点（免重启进程）、真实延迟测速与模式同步。
+    - **Mihomo**：继续通过原生 IPC / JNI 管理节点、切换与延迟测速，冷启动未完成加载前提供原 YAML 安全回退。
+    - **sing-box / Xray-core**：统一模式直接从有效 YAML 同步真实节点与策略组（原生 JSON 模式保持 `NativeCoreProxiesView`），运行期间测试当前激活出站节点时通过本机代理端口发起真实 HTTP RTT 探测，未选中节点诚实返回 `-1`（绝不伪造延迟）。
+  - **全平台同步修复**：
+    - **OpenWrt / ImmortalWrt**：`init.d/vynbox` 启动 Concord 时在隔离运行副本中自动注入 UCI `dash_port`（默认 `19090`）与 `dash_pass` 为 `external-controller` / `secret`，确保路由器控制台与面板可实时读取 Concord 节点与测速。
+    - **iOS / iPadOS**：`AppleClashHandler._decode()` 同步接入 YAML 1.1 合并键展开与安全引号化，避免合法 Clash YAML 节点丢失。
+  - **真实五内核验证**：新增 [five_core_proxy_sync_test.dart](test/cores/five_core_proxy_sync_test.dart)，在真实 Windows 环境下对 `Concord`、`Mihomo Smart`、`sing-box`、`Xray-core`、`Mihomo` 实测节点列表展示、实时节点切换（流量从上游 A 切至上游 B）、真实延迟测速（>0 ms 实测 RTT）及模式切换，162 项回归测试与 `flutter analyze` 全部通过。
+
 ## VynBox 2.2.4
 
 - **Concord YAML 配置兼容性与全平台五内核切换机制专项修复**：

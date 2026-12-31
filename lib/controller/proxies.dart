@@ -50,57 +50,51 @@ extension AppControllerProxies on AppController {
   }
 
   Future<List<Group>> _retryGetProxiesGroups() async {
-    // 1. When desktop Concord is actively running, query live groups directly
-    // from Concord's authenticated Clash REST controller.
-    final coreMgr = CoreManager.maybeInstance;
-    if (system.isDesktop &&
-        coreMgr != null &&
-        coreMgr.externalRunner.isRunning &&
-        coreMgr.externalRunner.runningCore == CoreKind.concord &&
-        coreMgr.concordController != null) {
-      try {
-        final rawProxies = await coreMgr.concordController!.getProxies();
-        final concordGroups = SmartProfileValidator.groupsFromConcordRest(
-          rawProxies,
-        );
-        if (concordGroups.isNotEmpty) return concordGroups;
-      } catch (e) {
-        commonPrint.warn('Concord REST getProxies failed: $e');
-      }
-    }
-
-    // 2. If active profile contains type: smart and active core is Concord or
-    // Mihomo Smart (Android or Desktop), parse unmodified YAML directly so
-    // GroupType.Smart groups are displayed honestly without ordinary Mihomo
-    // rejecting or hiding them.
     final activeCore = _ref.read(coreManagerProvider).activeCore;
     final currentProfile = _ref.read(currentProfileProvider);
-    if (currentProfile != null &&
-        (activeCore == CoreKind.concord ||
-            activeCore == CoreKind.mihomoSmart)) {
+    final selectedMap = currentProfile?.selectedMap ?? const <String, String>{};
+
+    Future<String?> readActiveProfileYaml() async {
+      if (currentProfile == null) return null;
       try {
-        final file = File(await appPath.getProfilePath(currentProfile.id));
-        if (await file.exists()) {
-          final rawYaml = await file.readAsString();
-          if (SmartProfileValidator.hasSmartGroups(rawYaml)) {
-            final parsed = SmartProfileValidator.extractGroupsFromYaml(
-              rawYaml,
-              selectedMap: currentProfile.selectedMap,
-            );
-            if (parsed.isNotEmpty) return parsed;
-          }
-        }
-      } catch (_) {}
+        return await _ref
+            .read(coreManagerProvider.notifier)
+            .effectiveProfile(currentProfile);
+      } catch (_) {
+        try {
+          final file = File(await appPath.getProfilePath(currentProfile.id));
+          if (await file.exists()) return await file.readAsString();
+        } catch (_) {}
+        return null;
+      }
     }
 
-    for (var attempt = 0; attempt < _kGroupRetryDelays.length; attempt++) {
-      if (attempt > 0) {
-        await Future.delayed(_kGroupRetryDelays[attempt]);
+    Future<List<Group>> readMihomoGroups() async {
+      for (var attempt = 0; attempt < _kGroupRetryDelays.length; attempt++) {
+        if (attempt > 0) {
+          await Future.delayed(_kGroupRetryDelays[attempt]);
+        }
+        try {
+          final groups = await clashCore.getProxiesGroups();
+          if (groups.isNotEmpty) return groups;
+        } catch (_) {}
       }
-      final groups = await clashCore.getProxiesGroups();
-      if (groups.isNotEmpty) return groups;
+      return const [];
     }
-    return [];
+
+    if (system.isIOS) {
+      return readMihomoGroups();
+    }
+
+    return CoreProxyBridge.loadGroups(
+      activeCore: activeCore,
+      isAndroid: system.isAndroid,
+      isDesktop: system.isDesktop,
+      coreManager: CoreManager.maybeInstance,
+      readProfileYaml: readActiveProfileYaml,
+      selectedMap: selectedMap,
+      readMihomoGroups: readMihomoGroups,
+    );
   }
 
   void _handleUpdateGroupsError(int generation, dynamic e) {
@@ -154,9 +148,18 @@ extension AppControllerProxies on AppController {
       }
 
       try {
-        final activeMode = await clashCore.getMode();
+        final activeCore = _ref.read(coreManagerProvider).activeCore;
+        final activeMode = system.isIOS
+            ? await clashCore.getMode()
+            : await CoreProxyBridge.queryLiveMode(
+                activeCore: activeCore,
+                isAndroid: system.isAndroid,
+                isDesktop: system.isDesktop,
+                coreManager: CoreManager.maybeInstance,
+                readMihomoMode: clashCore.getMode,
+              );
         final currentMode = _ref.read(patchClashConfigProvider).mode;
-        if (activeMode != currentMode) {
+        if (activeMode != null && activeMode != currentMode) {
           if (DateTime.now().difference(_lastModeChangeTime) >
               const Duration(seconds: 2)) {
             _ref
@@ -311,6 +314,11 @@ extension AppControllerProxies on AppController {
       }
     }
     final activeCore = _ref.read(coreManagerProvider).activeCore;
+    final useMihomoIpc = system.isIOS ||
+        activeCore == CoreKind.mihomo ||
+        (system.isDesktop &&
+            activeCore == CoreKind.mihomoSmart &&
+            CoreManager.maybeInstance?.usesStandaloneSmart != true);
     if (activeCore != CoreKind.mihomo) {
       final unsupported = CoreProxyCompatibility.unifiedUnsupportedReason(
         activeCore,
@@ -322,19 +330,21 @@ extension AppControllerProxies on AppController {
         return false;
       }
     }
-    final selectionError = await clashCore.changeProxy(
-      ChangeProxyParams(groupName: groupName, proxyName: proxyName),
-    );
-    if (system.isIOS && selectionError.isNotEmpty) {
-      await rollbackSelection();
-      globalState.showNotifier(selectionError);
-      return false;
+    if (useMihomoIpc) {
+      final selectionError = await clashCore.changeProxy(
+        ChangeProxyParams(groupName: groupName, proxyName: proxyName),
+      );
+      if (system.isIOS && selectionError.isNotEmpty) {
+        await rollbackSelection();
+        globalState.showNotifier(selectionError);
+        return false;
+      }
+      clashChanged = true;
+      if (_closeConnectionsOnSwitch) {
+        await clashCore.closeGroupConnections(groupName);
+      }
     }
-    clashChanged = true;
-    if (_closeConnectionsOnSwitch) {
-      await clashCore.closeGroupConnections(groupName);
-    }
-    if (activeCore != CoreKind.mihomo) {
+    if (activeCore != CoreKind.mihomo && !system.isIOS) {
       final ok = await _ref
           .read(coreManagerProvider.notifier)
           .syncActiveCoreAfterProxyChange(
@@ -442,10 +452,24 @@ extension AppControllerProxies on AppController {
     if (mode == Mode.global) {
       updateCurrentGroupName(GroupName.GLOBAL.name);
     }
-    if (system.isLinux && globalState.backgroundMode.value) {
-      unawaited(updateClashConfig());
-    } else {
-      updateClashConfigDebounce();
+    final activeCore = _ref.read(coreManagerProvider).activeCore;
+    if (activeCore == CoreKind.concord || activeCore == CoreKind.mihomoSmart) {
+      unawaited(
+        CoreProxyBridge.patchLiveMode(
+          activeCore: activeCore,
+          mode: mode,
+          isAndroid: system.isAndroid,
+          isDesktop: system.isDesktop,
+          coreManager: CoreManager.maybeInstance,
+        ),
+      );
+    }
+    if (activeCore == CoreKind.mihomo) {
+      if (system.isLinux && globalState.backgroundMode.value) {
+        unawaited(updateClashConfig());
+      } else {
+        updateClashConfigDebounce();
+      }
     }
     updateGroupsDebounce();
     addCheckIpNumDebounce();

@@ -71,6 +71,51 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "usesPackagedBackend" -> result.success(PackagedBackend.external)
+            "backendProxyGroups" -> {
+                Thread {
+                    runCatching { PackagedBackend.proxyGroupsPayload() }
+                        .onSuccess { value -> mainHandler.post { result.success(value) } }
+                        .onFailure { err ->
+                            mainHandler.post { result.error("BACKEND_PROXY", err.message ?: "读取内核节点列表失败", null) }
+                        }
+                }.start()
+            }
+            "backendSelectProxy" -> {
+                val group = call.argument<String>("group").orEmpty()
+                val proxy = call.argument<String>("proxy").orEmpty()
+                Thread {
+                    runCatching { PackagedBackend.selectProxy(group, proxy) }
+                        .onSuccess { ok -> mainHandler.post { result.success(ok) } }
+                        .onFailure { err ->
+                            mainHandler.post { result.error("BACKEND_SELECT", err.message ?: "切换内核节点失败", null) }
+                        }
+                }.start()
+            }
+            "backendTestDelay" -> {
+                val proxy = call.argument<String>("proxy").orEmpty()
+                val url = call.argument<String>("url").orEmpty()
+                val timeoutMs = call.argument<Int>("timeoutMs") ?: 5000
+                Thread {
+                    runCatching { PackagedBackend.testDelay(proxy, url, timeoutMs) }
+                        .onSuccess { delay -> mainHandler.post { result.success(delay) } }
+                        .onFailure { mainHandler.post { result.success(-1) } }
+                }.start()
+            }
+            "backendGetMode" -> {
+                Thread {
+                    runCatching { PackagedBackend.getMode() }
+                        .onSuccess { mode -> mainHandler.post { result.success(mode) } }
+                        .onFailure { mainHandler.post { result.success("") } }
+                }.start()
+            }
+            "backendPatchMode" -> {
+                val mode = call.argument<String>("mode").orEmpty()
+                Thread {
+                    runCatching { PackagedBackend.patchMode(mode) }
+                        .onSuccess { ok -> mainHandler.post { result.success(ok) } }
+                        .onFailure { mainHandler.post { result.success(false) } }
+                }.start()
+            }
             "packagedCores", "selectPackagedCore" -> {
                 val kind = call.argument<String>("kind")
                 val source = call.argument<String>("source").orEmpty()

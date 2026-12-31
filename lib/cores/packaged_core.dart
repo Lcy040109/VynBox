@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:bett_box/models/common.dart';
 import 'package:flutter/services.dart';
 import 'package:yaml/yaml.dart';
 
@@ -53,6 +54,71 @@ class PackagedCore {
       lastError: unavailable ? 'VPN 后端未就绪，转发已暂停。' : (installed.containsKey(active) ? null : '所选内核不可用，请重新选择。'),
       clearLastError: !unavailable && installed.containsKey(active),
     );
+  }
+
+  /// Fetches live proxy groups from Android's active packaged backend
+  /// (`Concord` via JSON-RPC `proxy.groups`, or `Mihomo Smart` via Clash REST `/proxies`).
+  /// Returns an empty list if the backend is idle or unavailable.
+  static Future<List<Group>> fetchBackendProxyGroups() async {
+    final result = await _channel.invokeMapMethod<String, dynamic>(
+      'backendProxyGroups',
+    );
+    if (result == null || result.isEmpty) return const [];
+    final source = result['source']?.toString() ?? '';
+    final payload = result['payload']?.toString() ?? '';
+    if (payload.isEmpty) return const [];
+    final decoded = jsonDecode(payload);
+    if (source == 'concord-rpc' && decoded is Map) {
+      return SmartProfileValidator.groupsFromConcordRpc(
+        decoded.cast<String, dynamic>(),
+      );
+    }
+    if (source == 'clash-rest' && decoded is Map && decoded['proxies'] is Map) {
+      final raw = decoded['proxies'] as Map;
+      final map = {
+        for (final e in raw.entries)
+          if (e.value is Map)
+            e.key.toString(): (e.value as Map).cast<String, Object?>(),
+      };
+      return SmartProfileValidator.groupsFromConcordRest(map);
+    }
+    return const [];
+  }
+
+  static Future<bool> selectBackendProxy({
+    required String group,
+    required String proxy,
+  }) async {
+    final ok = await _channel.invokeMethod<bool>('backendSelectProxy', {
+      'group': group,
+      'proxy': proxy,
+    });
+    return ok == true;
+  }
+
+  static Future<int> testBackendDelay({
+    required String proxy,
+    required String url,
+    int timeoutMs = 5000,
+  }) async {
+    final value = await _channel.invokeMethod<int>('backendTestDelay', {
+      'proxy': proxy,
+      'url': url,
+      'timeoutMs': timeoutMs,
+    });
+    return (value != null && value > 0) ? value : -1;
+  }
+
+  static Future<String> getBackendMode() async {
+    final mode = await _channel.invokeMethod<String>('backendGetMode');
+    return (mode ?? '').trim().toLowerCase();
+  }
+
+  static Future<bool> patchBackendMode(String mode) async {
+    final ok = await _channel.invokeMethod<bool>('backendPatchMode', {
+      'mode': mode.trim().toLowerCase(),
+    });
+    return ok == true;
   }
 
   static final RegExp _shortIdUnquoted = RegExp(
@@ -199,6 +265,9 @@ class PackagedCore {
   static String prepareSmartYaml(
     String content, {
     int? mixedPort,
+    String? overrideMode,
+    String? controllerAddress,
+    String? controllerSecret,
     bool hasLightGbmModel = false,
   }) {
     final sanitized = prepareSmartMap(
@@ -207,6 +276,16 @@ class PackagedCore {
     );
     if (mixedPort != null) {
       sanitized['mixed-port'] = mixedPort;
+    }
+    if (overrideMode != null &&
+        const ['rule', 'global', 'direct'].contains(overrideMode.toLowerCase())) {
+      sanitized['mode'] = overrideMode.toLowerCase();
+    }
+    if (controllerAddress != null && controllerAddress.trim().isNotEmpty) {
+      sanitized['external-controller'] = controllerAddress.trim();
+      if (controllerSecret != null && controllerSecret.trim().isNotEmpty) {
+        sanitized['secret'] = controllerSecret.trim();
+      }
     }
     return YamlSafeSerializer.encode(sanitized);
   }

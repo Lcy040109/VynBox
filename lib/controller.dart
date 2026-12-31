@@ -396,6 +396,7 @@ class AppController {
           coreMgr.externalRunner.isRunning) {
         await coreMgr.externalRunner.stop();
         coreMgr.concordController = null;
+        coreMgr.smartController = null;
       }
       await globalState.handleStop();
       commonPrint.log('Proxy stopped');
@@ -444,6 +445,7 @@ class AppController {
     if (coreMgr != null && coreMgr.externalRunner.isRunning) {
       await coreMgr.externalRunner.stop();
       coreMgr.concordController = null;
+      coreMgr.smartController = null;
     }
     final currentProfile = _ref.read(currentProfileProvider);
     if (currentProfile == null) {
@@ -511,6 +513,10 @@ class AppController {
 
     await globalState.handleStart([updateRunTime, updateTraffic]);
 
+    try {
+      await updateGroups();
+    } catch (_) {}
+
     _scheduleCheckIpRefresh();
 
     _backgroundLoad();
@@ -548,22 +554,13 @@ class AppController {
         if (version != _backgroundLoadVersion) return;
         if (generation != _coreGeneration) return;
 
-        List<Group> groups = [];
-        for (var attempt = 0; attempt < 3; attempt++) {
-          if (version != _backgroundLoadVersion) return;
-          if (generation != _coreGeneration) return;
-          if (attempt > 0) {
-            await Future.delayed(Duration(milliseconds: 200 * attempt));
-          }
-          groups = await clashCore.getProxiesGroups();
-          if (groups.isNotEmpty) break;
-        }
+        // Always route post-start group refresh through the five-core aware
+        // updateGroups() pipeline so non-Mihomo cores (Concord / Mihomo Smart /
+        // sing-box / Xray) are NEVER overwritten by ordinary Mihomo's empty
+        // TUN relay shell.
+        await updateGroups();
         if (version != _backgroundLoadVersion) return;
         if (generation != _coreGeneration) return;
-
-        if (groups.isNotEmpty) {
-          _ref.read(groupsProvider.notifier).value = groups;
-        }
 
         scheduleIdleGc();
       } catch (e) {
@@ -687,10 +684,36 @@ class AppController {
         }
         throw smartCheck.error ?? message;
       }
-      if (activeCore == CoreKind.concord && await file.exists()) {
+      if (activeCore != CoreKind.mihomo && await file.exists()) {
         final rawYaml = await file.readAsString();
-        final concordReport = ConcordAdapter().checkConfigCompatibility(rawYaml);
-        if (concordReport.compatible) {
+        final coreReport = activeCore == CoreKind.concord
+            ? ConcordAdapter().checkConfigCompatibility(rawYaml)
+            : CoreRegistry.adapterFor(activeCore).checkConfigCompatibility(
+                rawYaml,
+                configMode: _ref.read(coreManagerProvider).configMode,
+              );
+        if (coreReport.compatible) {
+          // On Android, libmeta.so still owns the VpnService TUN relay shell
+          // while PackagedBackend (Concord / Mihomo Smart / sing-box / Xray)
+          // runs the user's unmodified profile. Stage a neutral shell config
+          // ONLY for libmeta.so so VPN starts cleanly without touching the
+          // user's YAML file on disk.
+          if (system.isAndroid) {
+            final shellFile = File(
+              join(await appPath.relayPath, 'vynbox-android-smart-shell.yaml'),
+            );
+            await shellFile.parent.create(recursive: true);
+            await shellFile.writeAsString(
+              SmartProfileValidator.androidTunShellYaml,
+              flush: true,
+            );
+            await clashCore.setupConfig(
+              params.copyWith(
+                profilePath: shellFile.path,
+                scriptedConfig: '',
+              ),
+            );
+          }
           final parsedGroups = SmartProfileValidator.extractGroupsFromYaml(
             rawYaml,
             selectedMap: currentProfile.selectedMap,

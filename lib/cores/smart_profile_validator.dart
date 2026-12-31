@@ -116,6 +116,7 @@ rules:
         'PASS': 'Pass',
         'COMPATIBLE': 'Compatible',
       };
+      final proxyNames = <String>[];
       final rawProxies = plain['proxies'];
       if (rawProxies is List) {
         for (final item in rawProxies) {
@@ -124,56 +125,114 @@ rules:
           final type = item['type']?.toString().trim() ?? '';
           if (name.isNotEmpty) {
             proxyTypes[name] = type.isNotEmpty ? type : 'Proxy';
+            proxyNames.add(name);
           }
         }
       }
 
       final rawGroups = plain['proxy-groups'];
-      if (rawGroups is! List) return const [];
-      for (final g in rawGroups) {
-        if (g is! Map) continue;
-        final name = g['name']?.toString().trim() ?? '';
-        final type = g['type']?.toString().trim() ?? '';
-        if (name.isNotEmpty) {
-          proxyTypes[name] = _canonicalGroupTypeName(type);
+      final hasUserGroups = rawGroups is List && rawGroups.isNotEmpty;
+      if (hasUserGroups) {
+        for (final g in rawGroups) {
+          if (g is! Map) continue;
+          final name = g['name']?.toString().trim() ?? '';
+          final type = g['type']?.toString().trim() ?? '';
+          if (name.isNotEmpty) {
+            proxyTypes[name] = _canonicalGroupTypeName(type);
+          }
         }
       }
 
       final result = <Group>[];
-      for (final g in rawGroups) {
-        if (g is! Map) continue;
-        final name = g['name']?.toString().trim() ?? '';
-        if (name.isEmpty) continue;
-        final rawType = g['type']?.toString().trim() ?? '';
-        final groupType = _parseGroupType(rawType);
-        final rawMembers = g['proxies'];
-        final members = <Proxy>[];
-        if (rawMembers is List) {
-          for (final m in rawMembers) {
-            final memberName = m?.toString().trim() ?? '';
-            if (memberName.isEmpty) continue;
-            members.add(
-              Proxy(
-                name: memberName,
-                type: proxyTypes[memberName] ?? 'Proxy',
-              ),
-            );
+      final userGroupNames = <String>[];
+      if (hasUserGroups) {
+        for (final g in rawGroups) {
+          if (g is! Map) continue;
+          final name = g['name']?.toString().trim() ?? '';
+          if (name.isEmpty) continue;
+          userGroupNames.add(name);
+          final rawType = g['type']?.toString().trim() ?? '';
+          final groupType = _parseGroupType(rawType);
+          final rawMembers = g['proxies'];
+          final members = <Proxy>[];
+          if (rawMembers is List) {
+            for (final m in rawMembers) {
+              final memberName = m?.toString().trim() ?? '';
+              if (memberName.isEmpty) continue;
+              members.add(
+                Proxy(
+                  name: memberName,
+                  type: proxyTypes[memberName] ?? 'Proxy',
+                ),
+              );
+            }
           }
+          // When a group uses `use: [provider]` with no inline `proxies`, keep
+          // the group intact instead of dropping it; live runtime `/proxies`
+          // populates provider members once running.
+          final persisted = selectedMap[name];
+          final effectiveNow =
+              (persisted != null && members.any((p) => p.name == persisted))
+                  ? persisted
+                  : (members.isNotEmpty ? members.first.name : null);
+          result.add(
+            Group(
+              type: groupType,
+              name: name,
+              all: members,
+              now: effectiveNow,
+              hidden: name == 'GLOBAL' ? false : g['hidden'] == true,
+              testUrl: g['url']?.toString() ?? '',
+              icon: g['icon']?.toString() ?? '',
+            ),
+          );
         }
-        final persisted = selectedMap[name];
+      } else if (proxyNames.isNotEmpty) {
+        // Bare-node Clash YAML (has `proxies:` without `proxy-groups:`):
+        // synthesize a visible selector referencing the real nodes so Rule mode
+        // never displays an empty proxy list.
+        final nodeMembers = [
+          for (final n in proxyNames) Proxy(name: n, type: proxyTypes[n] ?? 'Proxy'),
+        ];
+        final persisted = selectedMap['PROXY'] ?? selectedMap['GLOBAL'];
         final effectiveNow =
-            (persisted != null && members.any((p) => p.name == persisted))
+            (persisted != null && nodeMembers.any((p) => p.name == persisted))
                 ? persisted
-                : (members.isNotEmpty ? members.first.name : null);
+                : nodeMembers.first.name;
         result.add(
           Group(
-            type: groupType,
-            name: name,
-            all: members,
+            type: GroupType.Selector,
+            name: 'PROXY',
+            all: nodeMembers,
             now: effectiveNow,
-            hidden: g['hidden'] == true,
-            testUrl: g['url']?.toString() ?? '',
-            icon: g['icon']?.toString() ?? '',
+          ),
+        );
+      }
+
+      // Ensure GLOBAL exists (visible in Global mode) whenever real nodes or
+      // groups exist, matching Mihomo & Concord runtime semantics.
+      final hasGlobal = result.any((g) => g.name == 'GLOBAL');
+      if (!hasGlobal && (proxyNames.isNotEmpty || userGroupNames.isNotEmpty)) {
+        final globalMembers = <Proxy>[
+          for (final n in userGroupNames)
+            Proxy(name: n, type: proxyTypes[n] ?? 'Selector'),
+          for (final n in proxyNames)
+            Proxy(name: n, type: proxyTypes[n] ?? 'Proxy'),
+          const Proxy(name: 'DIRECT', type: 'Direct'),
+          const Proxy(name: 'REJECT', type: 'Reject'),
+        ];
+        final persisted = selectedMap['GLOBAL'];
+        final effectiveNow =
+            (persisted != null && globalMembers.any((p) => p.name == persisted))
+                ? persisted
+                : (globalMembers.isNotEmpty ? globalMembers.first.name : null);
+        result.add(
+          Group(
+            type: GroupType.Selector,
+            name: 'GLOBAL',
+            all: globalMembers,
+            now: effectiveNow,
+            hidden: false,
           ),
         );
       }
@@ -183,11 +242,21 @@ rules:
     }
   }
 
-  /// Converts live Concord Clash REST `/proxies` payload into VynBox [Group]s.
+  /// Converts live Concord / Mihomo Smart Clash REST `/proxies` payload into
+  /// VynBox [Group]s.
+  ///
+  /// Key invariants:
+  /// - Never marks `GLOBAL` as hidden (Concord sets `hidden: true` on `GLOBAL`,
+  ///   which would otherwise hide everything in Global mode!).
+  /// - Orders groups deterministically using `GLOBAL.all` display order
+  ///   (matching Mihomo's `buildGroups`).
+  /// - For bare-node configs (only `GLOBAL` returned with real proxy nodes),
+  ///   exposes a non-GLOBAL selector group referencing those exact real nodes so
+  ///   Rule mode never shows an empty list.
   static List<Group> groupsFromConcordRest(
     Map<String, Map<String, Object?>> proxiesMap,
   ) {
-    final result = <Group>[];
+    final groupByName = <String, Group>{};
     for (final entry in proxiesMap.entries) {
       final raw = entry.value;
       final rawAll = raw['all'];
@@ -203,19 +272,176 @@ rules:
             proxiesMap[memberName]?['type']?.toString().trim() ?? 'Proxy';
         members.add(Proxy(name: memberName, type: memberType));
       }
-      result.add(
-        Group(
-          type: groupType,
-          name: name,
-          all: members,
-          now: raw['now']?.toString(),
-          hidden: raw['hidden'] == true,
-          testUrl: raw['testUrl']?.toString() ?? '',
-          icon: raw['icon']?.toString() ?? '',
-        ),
+      groupByName[name] = Group(
+        type: groupType,
+        name: name,
+        all: members,
+        now: raw['now']?.toString(),
+        hidden: name == 'GLOBAL' ? false : raw['hidden'] == true,
+        testUrl: (raw['testUrl'] ?? raw['test_url'])?.toString() ?? '',
+        icon: raw['icon']?.toString() ?? '',
       );
     }
-    return result;
+
+    if (groupByName.isEmpty) return const [];
+
+    // Order user groups according to GLOBAL.all when available, then any
+    // remaining groups, placing GLOBAL at the end (matching Mihomo ordering).
+    final ordered = <Group>[];
+    final seen = <String>{};
+    final globalGroup = groupByName['GLOBAL'];
+    if (globalGroup != null) {
+      for (final member in globalGroup.all) {
+        if (member.name == 'GLOBAL') continue;
+        final g = groupByName[member.name];
+        if (g != null && seen.add(g.name)) {
+          ordered.add(g);
+        }
+      }
+    }
+    for (final entry in groupByName.entries) {
+      if (entry.key == 'GLOBAL') continue;
+      if (seen.add(entry.key)) {
+        ordered.add(entry.value);
+      }
+    }
+
+    // Bare-node config: only GLOBAL exists, containing real proxy nodes.
+    if (ordered.isEmpty && globalGroup != null) {
+      const builtIns = {'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'PASS-RULE', 'COMPATIBLE'};
+      final realNodes = [
+        for (final m in globalGroup.all)
+          if (!builtIns.contains(m.name.toUpperCase())) m,
+      ];
+      if (realNodes.isNotEmpty) {
+        final now = (globalGroup.now != null &&
+                realNodes.any((n) => n.name == globalGroup.now))
+            ? globalGroup.now
+            : realNodes.first.name;
+        ordered.add(
+          Group(
+            type: GroupType.Selector,
+            name: 'PROXY',
+            all: realNodes,
+            now: now,
+            hidden: false,
+          ),
+        );
+      }
+    }
+
+    if (globalGroup != null) {
+      ordered.add(globalGroup);
+    }
+    return ordered;
+  }
+
+  /// Converts Concord Android JSON-RPC `proxy.groups` payload
+  /// (`{order: [...], groups: [...], nodes: [...]}`) into VynBox [Group]s.
+  static List<Group> groupsFromConcordRpc(Map<String, dynamic> rpc) {
+    final rawGroups = rpc['groups'];
+    if (rawGroups is! List || rawGroups.isEmpty) return const [];
+
+    final nodeTypes = <String, String>{
+      'DIRECT': 'Direct',
+      'REJECT': 'Reject',
+      'REJECT-DROP': 'RejectDrop',
+      'PASS': 'Pass',
+      'PASS-RULE': 'PassRule',
+      'COMPATIBLE': 'Compatible',
+    };
+    final rawNodes = rpc['nodes'];
+    if (rawNodes is List) {
+      for (final item in rawNodes) {
+        if (item is! Map) continue;
+        final name = item['name']?.toString().trim() ?? '';
+        final type = item['type']?.toString().trim() ?? '';
+        if (name.isNotEmpty) {
+          nodeTypes[name] = type.isNotEmpty ? type : 'Proxy';
+        }
+      }
+    }
+    for (final item in rawGroups) {
+      if (item is! Map) continue;
+      final name = item['name']?.toString().trim() ?? '';
+      final type = item['type']?.toString().trim() ?? '';
+      if (name.isNotEmpty) {
+        nodeTypes[name] = _canonicalGroupTypeName(type);
+      }
+    }
+
+    final byName = <String, Group>{};
+    for (final item in rawGroups) {
+      if (item is! Map) continue;
+      final name = item['name']?.toString().trim() ?? '';
+      if (name.isEmpty) continue;
+      final rawAll = item['all'];
+      final members = <Proxy>[];
+      if (rawAll is List) {
+        for (final m in rawAll) {
+          final memberName = m?.toString().trim() ?? '';
+          if (memberName.isEmpty) continue;
+          members.add(
+            Proxy(name: memberName, type: nodeTypes[memberName] ?? 'Proxy'),
+          );
+        }
+      }
+      if (members.isEmpty) continue;
+      byName[name] = Group(
+        type: _parseGroupType(item['type']?.toString().trim() ?? ''),
+        name: name,
+        all: members,
+        now: item['now']?.toString(),
+        hidden: name == 'GLOBAL' ? false : item['hidden'] == true,
+        testUrl: (item['testUrl'] ?? item['test_url'])?.toString() ?? '',
+        icon: item['icon']?.toString() ?? '',
+      );
+    }
+
+    if (byName.isEmpty) return const [];
+
+    final ordered = <Group>[];
+    final seen = <String>{};
+    final rawOrder = rpc['order'];
+    if (rawOrder is List) {
+      for (final o in rawOrder) {
+        final name = o?.toString().trim() ?? '';
+        if (name.isEmpty || name == 'GLOBAL') continue;
+        final g = byName[name];
+        if (g != null && seen.add(name)) ordered.add(g);
+      }
+    }
+    for (final entry in byName.entries) {
+      if (entry.key == 'GLOBAL') continue;
+      if (seen.add(entry.key)) ordered.add(entry.value);
+    }
+
+    final globalGroup = byName['GLOBAL'];
+    if (ordered.isEmpty && globalGroup != null) {
+      const builtIns = {'DIRECT', 'REJECT', 'REJECT-DROP', 'PASS', 'PASS-RULE', 'COMPATIBLE'};
+      final realNodes = [
+        for (final m in globalGroup.all)
+          if (!builtIns.contains(m.name.toUpperCase())) m,
+      ];
+      if (realNodes.isNotEmpty) {
+        ordered.add(
+          Group(
+            type: GroupType.Selector,
+            name: 'PROXY',
+            all: realNodes,
+            now: (globalGroup.now != null &&
+                    realNodes.any((n) => n.name == globalGroup.now))
+                ? globalGroup.now
+                : realNodes.first.name,
+            hidden: false,
+          ),
+        );
+      }
+    }
+    if (globalGroup != null) {
+      ordered.add(globalGroup);
+    }
+    return ordered;
   }
 
   static GroupType _parseGroupType(String rawType) {

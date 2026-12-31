@@ -110,12 +110,27 @@ start_concord_service() {
 	fi
 	# Build a Concord-safe runtime copy without modifying the user's original YAML:
 	# - Normalize legacy FINAL, rule to MATCH,
-	# - Strip out-of-home external-ui / external-controller-tls / external-doh-server keys
+	# - Strip out-of-home external-ui / external-controller-* / external-doh-server keys
+	# - Bind external-controller & secret to OpenWrt's configured dash_port / dash_pass
+	#   so LuCI / Yacd / MetaCubeXD always query live Concord /proxies cleanly.
+	local _dp _ds
+	_dp="$(uci -q get vynbox.config.dash_port 2>/dev/null || true)"
+	[ -n "$_dp" ] || _dp="19090"
+	_ds="$(uci -q get vynbox.config.dash_pass 2>/dev/null || true)"
 	_runtime="$_work/runtime.yaml"
-	awk '
+	awk -v dp="$_dp" -v ds="$_ds" '
+		BEGIN {
+			print "external-controller: \"0.0.0.0:" dp "\""
+			if (length(ds) > 0) {
+				gsub(/\\/, "\\\\", ds)
+				gsub(/"/, "\\\"", ds)
+				print "secret: \"" ds "\""
+			}
+		}
 		/^[[:space:]]*external-ui(-name|-url)?[[:space:]]*:/ { next }
-		/^[[:space:]]*external-controller-(tls|unix|pipe)[[:space:]]*:/ { next }
+		/^[[:space:]]*external-controller(-(tls|unix|pipe|cors))?[[:space:]]*:/ { next }
 		/^[[:space:]]*external-doh-server[[:space:]]*:/ { next }
+		/^secret[[:space:]]*:/ { next }
 		{
 			sub(/^([[:space:]]*-[[:space:]]*["'\''"]?)FINAL[[:space:]]*,/, "\\1MATCH,")
 			print

@@ -90,6 +90,7 @@ extension AppControllerStartup on AppController {
       await clashCore.shutdown();
       await CoreManager.maybeInstance?.externalRunner.stop();
       CoreManager.maybeInstance?.concordController = null;
+      CoreManager.maybeInstance?.smartController = null;
       if (clashService != null) {
         await clashService!.destroy();
       }
@@ -172,6 +173,7 @@ extension AppControllerStartup on AppController {
             await updateStatus(false);
           } else if (state == 'START' && !globalState.isStart) {
             await globalState.syncVpnState();
+            unawaited(updateGroups());
           }
         } else if (method == 'backendBlocked') {
         // Retain the VPN descriptor and closed gate until recovery or explicit stop.
