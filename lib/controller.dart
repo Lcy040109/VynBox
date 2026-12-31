@@ -437,7 +437,9 @@ class AppController {
       _ref.read(runTimeProvider.notifier).value = 0;
       await globalState.startUpdateTasks([updateRunTime]);
       try {
+        await updateProviders();
         await updateGroups();
+        schedulePostProviderRefresh();
       } catch (_) {}
       _scheduleCheckIpRefresh();
       return;
@@ -514,7 +516,9 @@ class AppController {
     await globalState.handleStart([updateRunTime, updateTraffic]);
 
     try {
+      await updateProviders();
       await updateGroups();
+      schedulePostProviderRefresh();
     } catch (_) {}
 
     _scheduleCheckIpRefresh();

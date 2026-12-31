@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:bett_box/models/common.dart';
+import 'package:bett_box/models/models.dart';
 import 'package:flutter/services.dart';
 import 'package:yaml/yaml.dart';
 
@@ -121,6 +121,63 @@ class PackagedCore {
     return ok == true;
   }
 
+  /// Fetches live proxy & rule providers from Android's active packaged backend
+  /// (`Concord` via JSON-RPC `provider.list`, or `Mihomo Smart` via Clash REST
+  /// `/providers/proxies` + `/providers/rules`).
+  static Future<List<ExternalProvider>> fetchBackendProviders() async {
+    final result = await _channel.invokeMapMethod<String, dynamic>(
+      'backendProviders',
+    );
+    if (result == null || result.isEmpty) return const [];
+    final source = result['source']?.toString() ?? '';
+    if (source == 'concord-rpc') {
+      final payload = result['payload']?.toString() ?? '';
+      if (payload.isEmpty) return const [];
+      final decoded = jsonDecode(payload);
+      if (decoded is Map) {
+        return SmartProfileValidator.providersFromConcordRpc(
+          decoded.cast<String, dynamic>(),
+        );
+      }
+      return const [];
+    }
+    if (source == 'clash-rest') {
+      final ppRaw = result['proxyProviders']?.toString() ?? '';
+      final rpRaw = result['ruleProviders']?.toString() ?? '';
+      Map<String, Map<String, Object?>> decodeProviders(String raw) {
+        if (raw.isEmpty) return const {};
+        final decoded = jsonDecode(raw);
+        if (decoded is! Map || decoded['providers'] is! Map) return const {};
+        final map = decoded['providers'] as Map;
+        return {
+          for (final e in map.entries)
+            if (e.value is Map)
+              e.key.toString(): (e.value as Map).cast<String, Object?>(),
+        };
+      }
+
+      return SmartProfileValidator.providersFromClashRest(
+        proxyProviders: decodeProviders(ppRaw),
+        ruleProviders: decodeProviders(rpRaw),
+      );
+    }
+    return const [];
+  }
+
+  /// Triggers a live remote refresh on Android's active packaged backend
+  /// (`Concord` JSON-RPC `provider.update`, or `Mihomo Smart` Clash REST
+  /// `PUT /providers/proxies/:name` / `PUT /providers/rules/:name`).
+  static Future<String> updateBackendProvider({
+    required String name,
+    required String type,
+  }) async {
+    final err = await _channel.invokeMethod<String>('backendUpdateProvider', {
+      'name': name,
+      'type': type,
+    });
+    return (err ?? '').trim();
+  }
+
   static final RegExp _shortIdUnquoted = RegExp(
     r'((?:^|[\s,{])short-id\s*:\s*)([0-9a-fA-F]+)([,\s}\r\n]|$)',
     multiLine: true,
@@ -142,6 +199,7 @@ class PackagedCore {
   static Map<String, Object?> prepareSmartMap(
     String content, {
     bool hasLightGbmModel = false,
+    bool preserveFullDesktopDns = false,
   }) {
     final normalizedContent = quoteShortIds(content);
     final report = CoreRegistry.adapterFor(CoreKind.mihomoSmart)
@@ -199,12 +257,23 @@ class PackagedCore {
       if (strippedKeys.contains(entry.key)) continue;
       if (entry.key == 'dns' && entry.value is Map) {
         final dns = Map<String, Object?>.from(entry.value as Map);
-        dns.remove('listen');
-        if (dns['enhanced-mode']?.toString().toLowerCase() == 'fake-ip') {
-          dns.remove('enhanced-mode');
-          dns.remove('fake-ip-range');
-          dns.remove('fake-ip-filter');
-          dns.remove('fake-ip-filter-mode');
+        if (preserveFullDesktopDns) {
+          final listen = dns['listen']?.toString().trim() ?? '';
+          if (listen.isNotEmpty) {
+            final colon = listen.lastIndexOf(':');
+            final port = colon > 0 ? int.tryParse(listen.substring(colon + 1)) : null;
+            if (port != null && port <= 1023) {
+              dns.remove('listen');
+            }
+          }
+        } else {
+          dns.remove('listen');
+          if (dns['enhanced-mode']?.toString().toLowerCase() == 'fake-ip') {
+            dns.remove('enhanced-mode');
+            dns.remove('fake-ip-range');
+            dns.remove('fake-ip-filter');
+            dns.remove('fake-ip-filter-mode');
+          }
         }
         if (dns['respect-rules'] == true) {
           final psns = dns['proxy-server-nameserver'];
@@ -273,6 +342,7 @@ class PackagedCore {
     final sanitized = prepareSmartMap(
       content,
       hasLightGbmModel: hasLightGbmModel,
+      preserveFullDesktopDns: true,
     );
     if (mixedPort != null) {
       sanitized['mixed-port'] = mixedPort;

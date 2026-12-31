@@ -103,7 +103,7 @@ class CoreProxyBridge {
           );
           if (parsed.isNotEmpty) return parsed;
         }
-        if (isDesktop && coreManager != null && !coreManager.usesStandaloneSmart) {
+        if (isDesktop && coreManager != null && !coreManager.isStandaloneSmartKind(CoreKind.mihomoSmart)) {
           return readMihomoGroups();
         }
         return const [];
@@ -135,6 +135,170 @@ class CoreProxyBridge {
           );
         }
         return const [];
+    }
+  }
+
+  /// Resolves the authoritative proxy & rule providers for [activeCore].
+  /// Queries live REST / JSON-RPC when running, and falls back to parsing the
+  /// unmodified profile YAML when idle so configured providers are never lost.
+  static Future<List<ExternalProvider>> loadProviders({
+    required CoreKind activeCore,
+    required bool isAndroid,
+    required bool isDesktop,
+    required CoreManager? coreManager,
+    required Future<String?> Function() readProfileYaml,
+    required Future<List<ExternalProvider>> Function() readMihomoProviders,
+  }) async {
+    switch (activeCore) {
+      case CoreKind.concord:
+        if (isDesktop &&
+            coreManager != null &&
+            coreManager.externalRunner.isRunning &&
+            coreManager.externalRunner.runningCore == CoreKind.concord &&
+            coreManager.concordController != null) {
+          try {
+            final live = await coreManager.concordController!.getExternalProviders();
+            if (live.isNotEmpty) return live;
+          } catch (_) {}
+        }
+        if (isAndroid) {
+          try {
+            final live = await PackagedCore.fetchBackendProviders();
+            if (live.isNotEmpty) return live;
+          } catch (_) {}
+        }
+        final yaml = await _safeReadYaml(readProfileYaml);
+        return yaml != null && yaml.trim().isNotEmpty
+            ? SmartProfileValidator.extractProvidersFromYaml(yaml)
+            : const [];
+
+      case CoreKind.mihomoSmart:
+        if (isDesktop &&
+            coreManager != null &&
+            coreManager.externalRunner.isRunning &&
+            coreManager.externalRunner.runningCore == CoreKind.mihomoSmart &&
+            coreManager.smartController != null) {
+          try {
+            final live = await coreManager.smartController!.getExternalProviders();
+            if (live.isNotEmpty) return live;
+          } catch (_) {}
+        }
+        if (isAndroid) {
+          try {
+            final live = await PackagedCore.fetchBackendProviders();
+            if (live.isNotEmpty) return live;
+          } catch (_) {}
+        }
+        if (isDesktop && coreManager != null && !coreManager.isStandaloneSmartKind(CoreKind.mihomoSmart)) {
+          final live = await readMihomoProviders();
+          if (live.isNotEmpty) return live;
+        }
+        final yaml = await _safeReadYaml(readProfileYaml);
+        return yaml != null && yaml.trim().isNotEmpty
+            ? SmartProfileValidator.extractProvidersFromYaml(yaml)
+            : const [];
+
+      case CoreKind.singBox:
+      case CoreKind.xray:
+        final yaml = await _safeReadYaml(readProfileYaml);
+        return yaml != null && yaml.trim().isNotEmpty
+            ? SmartProfileValidator.extractProvidersFromYaml(yaml)
+            : const [];
+
+      case CoreKind.mihomo:
+        final live = await readMihomoProviders();
+        if (live.isNotEmpty) return live;
+        final yaml = await _safeReadYaml(readProfileYaml);
+        return yaml != null && yaml.trim().isNotEmpty
+            ? SmartProfileValidator.extractProvidersFromYaml(yaml)
+            : const [];
+    }
+  }
+
+  /// Refreshes a single remote proxy or rule provider on the active core.
+  /// Returns an empty string on success, or an honest error message on failure.
+  static Future<String> updateProvider({
+    required CoreKind activeCore,
+    required ExternalProvider provider,
+    required bool isAndroid,
+    required bool isDesktop,
+    required CoreManager? coreManager,
+    required Future<String> Function(String providerName) updateMihomoProvider,
+  }) async {
+    switch (activeCore) {
+      case CoreKind.concord:
+        if (isDesktop) {
+          final ctl = coreManager?.concordController;
+          if (coreManager == null ||
+              !coreManager.externalRunner.isRunning ||
+              coreManager.externalRunner.runningCore != CoreKind.concord ||
+              ctl == null) {
+            return '请先启动 Concord 代理后再更新远程提供者。';
+          }
+          try {
+            if (provider.type == 'Rule') {
+              await ctl.updateRuleProvider(provider.name);
+            } else {
+              await ctl.updateProxyProvider(provider.name);
+            }
+            return '';
+          } catch (e) {
+            return e.toString();
+          }
+        }
+        if (isAndroid) {
+          try {
+            return await PackagedCore.updateBackendProvider(
+              name: provider.name,
+              type: provider.type,
+            );
+          } catch (e) {
+            return e.toString();
+          }
+        }
+        return '当前平台暂不支持直接更新 Concord 远程提供者。';
+
+      case CoreKind.mihomoSmart:
+        if (isDesktop) {
+          if (coreManager != null && !coreManager.isStandaloneSmartKind(CoreKind.mihomoSmart)) {
+            return updateMihomoProvider(provider.name);
+          }
+          final ctl = coreManager?.smartController;
+          if (coreManager == null ||
+              !coreManager.externalRunner.isRunning ||
+              coreManager.externalRunner.runningCore != CoreKind.mihomoSmart ||
+              ctl == null) {
+            return '请先启动 Mihomo Smart 代理后再更新远程提供者。';
+          }
+          try {
+            if (provider.type == 'Rule') {
+              await ctl.updateRuleProvider(provider.name);
+            } else {
+              await ctl.updateProxyProvider(provider.name);
+            }
+            return '';
+          } catch (e) {
+            return e.toString();
+          }
+        }
+        if (isAndroid) {
+          try {
+            return await PackagedCore.updateBackendProvider(
+              name: provider.name,
+              type: provider.type,
+            );
+          } catch (e) {
+            return e.toString();
+          }
+        }
+        return '当前平台暂不支持直接更新 Mihomo Smart 远程提供者。';
+
+      case CoreKind.singBox:
+      case CoreKind.xray:
+        return '${activeCore.displayName} 统一模式不支持直接拉取 Clash 远程代理/规则提供者，请切换至 Mihomo、Mihomo Smart 或 Concord 内核。';
+
+      case CoreKind.mihomo:
+        return updateMihomoProvider(provider.name);
     }
   }
 
@@ -191,7 +355,7 @@ class CoreProxyBridge {
             return null;
           }
         }
-        if (isDesktop && coreManager != null && !coreManager.usesStandaloneSmart) {
+        if (isDesktop && coreManager != null && !coreManager.isStandaloneSmartKind(CoreKind.mihomoSmart)) {
           return readMihomoMode();
         }
         return null;
@@ -339,7 +503,7 @@ class CoreProxyBridge {
             return Delay(name: proxyName, url: effectiveUrl, value: -1);
           }
         }
-        if (isDesktop && coreManager != null && !coreManager.usesStandaloneSmart) {
+        if (isDesktop && coreManager != null && !coreManager.isStandaloneSmartKind(CoreKind.mihomoSmart)) {
           return mihomoTestDelay(effectiveUrl, proxyName);
         }
         return Delay(name: proxyName, url: effectiveUrl, value: -1);

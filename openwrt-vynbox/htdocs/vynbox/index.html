@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1220" />
+  <title>VynBox · 灵枢 OpenWrt 独立控制台</title>
+  <link rel="icon" href="/luci-static/vynbox/logo.png" />
+  <link rel="stylesheet" href="./style.css?v=230" />
+</head>
+<body data-theme="dark" data-accent="ocean" data-home="panorama">
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand">
+        <img class="brand-logo" src="/luci-static/vynbox/logo.png" alt="VynBox" onerror="this.style.display='none'" />
+        <div>
+          <div class="brand-name">VynBox · 灵枢</div>
+          <div class="brand-sub">OpenWrt 五内核 WebUI</div>
+        </div>
+      </div>
+
+      <nav class="nav" id="nav">
+        <button type="button" class="nav-item is-active" data-page="home"><span>🏠</span><span>全景首页</span></button>
+        <button type="button" class="nav-item" data-page="proxies"><span>🧭</span><span>代理与节点</span></button>
+        <button type="button" class="nav-item" data-page="providers"><span>📦</span><span>提供者管理</span></button>
+        <button type="button" class="nav-item" data-page="connections"><span>🌐</span><span>连接与日志</span></button>
+        <button type="button" class="nav-item" data-page="settings"><span>⚙️</span><span>外观与系统</span></button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="conn-chip" id="sidebar-conn">
+          <span class="dot" id="conn-dot"></span>
+          <span id="conn-text">检测内核 API…</span>
+        </div>
+        <a class="luci-link" href="/cgi-bin/luci/admin/services/vynbox/overview">← 返回 LuCI 后台</a>
+      </div>
+    </aside>
+
+    <main class="main">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button type="button" class="icon-btn mobile-only" id="menu-btn" aria-label="菜单">☰</button>
+          <h1 class="page-title" id="page-title">全景首页</h1>
+          <span class="pill" id="core-version-pill">API 未连接</span>
+        </div>
+        <div class="topbar-right">
+          <div class="mode-seg" id="mode-seg" title="代理模式">
+            <button type="button" data-mode="rule">规则</button>
+            <button type="button" data-mode="global">全局</button>
+            <button type="button" data-mode="direct">直连</button>
+          </div>
+          <button type="button" class="btn btn-ghost" id="btn-api-modal">连接设置</button>
+        </div>
+      </header>
+
+      <!-- PAGE 1: HacBox Panorama Home -->
+      <section class="page is-active" id="page-home">
+        <div class="hero" id="home-hero">
+          <div class="hero-skyline" id="hero-skyline"></div>
+          <div class="hero-inner">
+            <div class="hero-main">
+              <div class="hero-badges">
+                <span class="pill is-ok" id="hero-status-pill">● 实时连接中</span>
+                <span class="pill" id="hero-mode-pill">模式：Rule</span>
+              </div>
+              <h2 class="hero-heading" id="hero-exit-title">正在核验当前实际公网出口…</h2>
+              <p class="hero-desc" id="hero-exit-sub">默认检测源：https://ip.040130.xyz/ · 严格区分本地与代理出口</p>
+              <div class="hero-actions">
+                <button type="button" class="btn btn-primary" id="btn-refresh-exit">刷新实际出口</button>
+                <button type="button" class="btn btn-ghost" id="btn-mask-ip">隐藏/显示 IP</button>
+                <a class="btn btn-ghost" href="https://ip.040130.xyz/" target="_blank" rel="noopener noreferrer">🌐 VynIP 官网</a>
+                <a class="btn btn-ghost" href="/cgi-bin/luci/admin/services/vynbox/system">五内核管理 ↗</a>
+              </div>
+            </div>
+            <div class="hero-stats">
+              <div class="metric-card">
+                <div class="metric-lbl">上行速率</div>
+                <div class="metric-val" id="m-up">0 B/s</div>
+                <div class="metric-sub" id="m-up-total">总计 0 B</div>
+              </div>
+              <div class="metric-card">
+                <div class="metric-lbl">下行速率</div>
+                <div class="metric-val" id="m-down">0 B/s</div>
+                <div class="metric-sub" id="m-down-total">总计 0 B</div>
+              </div>
+              <div class="metric-card">
+                <div class="metric-lbl">活跃连接 / 内存</div>
+                <div class="metric-val" id="m-conns">0</div>
+                <div class="metric-sub" id="m-mem">内存 --</div>
+              </div>
+              <div class="metric-card">
+                <div class="metric-lbl">策略组 / 提供者</div>
+                <div class="metric-val" id="m-groups">--</div>
+                <div class="metric-sub" id="m-provs">提供者 --</div>
+              </div>
+            </div>
+          </div>
+          <div class="hero-controls">
+            <div class="seg" id="home-style-seg" title="主页展示风格">
+              <button type="button" data-home="panorama">全景地标</button>
+              <button type="button" data-home="classic">经典卡片</button>
+              <button type="button" data-home="spotlight">沉浸聚光</button>
+              <button type="button" data-home="minimal">极简列表</button>
+            </div>
+            <div class="seg" id="theme-seg" title="主题模式">
+              <button type="button" data-theme="light">浅色</button>
+              <button type="button" data-theme="dark">深色</button>
+              <button type="button" data-theme="oled">OLED黑</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card-grid" id="home-cards">
+          <div class="card">
+            <div class="card-head">
+              <h3>五内核架构快捷入口</h3>
+              <a class="link" href="/cgi-bin/luci/admin/services/vynbox/system">前往切换与下载 →</a>
+            </div>
+            <div class="core-pills">
+              <span class="core-chip">Concord (Rust)</span>
+              <span class="core-chip">Mihomo</span>
+              <span class="core-chip">Mihomo Smart</span>
+              <span class="core-chip">sing-box</span>
+              <span class="core-chip">Xray-core</span>
+            </div>
+            <p class="muted">本独立 WebUI 直接对接路由器运行中内核的 REST API（Mihomo / Mihomo Smart / Concord），零额外内存占用；切换内核、下载二进制、配置 YAML / 防火墙4 规则请在 LuCI 控制台完成。</p>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>实时速率波形</h3>
+              <span class="muted" id="spark-legend">上传 / 下载</span>
+            </div>
+            <svg class="sparkline" id="spark-svg" viewBox="0 0 360 88" preserveAspectRatio="none">
+              <polyline id="spark-down" fill="none" stroke="var(--accent)" stroke-width="2.2" points="0,84 360,84" />
+              <polyline id="spark-up" fill="none" stroke="var(--accent-2)" stroke-width="1.8" stroke-dasharray="4 3" points="0,84 360,84" />
+            </svg>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <h3>当前实际出口详情</h3>
+              <span class="muted" id="exit-source-tag">VynIP</span>
+            </div>
+            <div class="exit-detail" id="exit-detail">等待检测结果…</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- PAGE 2: BettBox Proxies -->
+      <section class="page" id="page-proxies">
+        <div class="group-strip" id="group-strip"></div>
+        <div class="toolbar">
+          <input type="search" class="input" id="proxy-search" placeholder="搜索节点名称、协议或提供者…" />
+          <select class="select" id="proxy-sort">
+            <option value="default">默认顺序</option>
+            <option value="delay">延迟从低到高</option>
+            <option value="name">按名称排序</option>
+          </select>
+          <button type="button" class="btn btn-primary" id="btn-group-delay">⚡ 整组测速</button>
+          <button type="button" class="btn btn-ghost" id="btn-reload-proxies">↻ 刷新</button>
+        </div>
+        <div class="muted" id="group-meta" style="margin-bottom:10px"></div>
+        <div class="node-grid" id="node-grid"></div>
+      </section>
+
+      <!-- PAGE 3: BettBox Providers -->
+      <section class="page" id="page-providers">
+        <div class="toolbar">
+          <input type="search" class="input" id="prov-search" placeholder="筛选代理提供者或规则提供者…" />
+          <button type="button" class="btn btn-primary" id="btn-update-all-proxy-prov">全部更新代理提供者</button>
+          <button type="button" class="btn btn-ghost" id="btn-update-all-rule-prov">全部更新规则提供者</button>
+          <button type="button" class="btn btn-ghost" id="btn-reload-provs">↻ 刷新</button>
+        </div>
+        <h3 class="sec-title" id="proxy-prov-title">代理提供者 (0)</h3>
+        <div class="prov-grid" id="proxy-prov-grid"></div>
+        <h3 class="sec-title" id="rule-prov-title">规则提供者 (0)</h3>
+        <div class="prov-grid" id="rule-prov-grid"></div>
+      </section>
+
+      <!-- PAGE 4: Connections & Logs -->
+      <section class="page" id="page-connections">
+        <div class="toolbar">
+          <input type="search" class="input" id="conn-search" placeholder="筛选目标主机、规则、链路…" />
+          <button type="button" class="btn btn-ghost" id="btn-refresh-conns">↻ 刷新连接</button>
+          <button type="button" class="btn btn-danger" id="btn-close-all-conns">断开全部连接</button>
+        </div>
+        <div class="card table-card">
+          <table class="conn-table">
+            <thead>
+              <tr><th>目标地址</th><th>网络</th><th>规则</th><th>节点链路</th><th>流量</th></tr>
+            </thead>
+            <tbody id="conn-tbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- PAGE 5: Settings -->
+      <section class="page" id="page-settings">
+        <div class="card-grid">
+          <div class="card">
+            <h3>外观个性化</h3>
+            <div class="setting-row">
+              <span>主题模式</span>
+              <div class="seg" id="settings-theme-seg">
+                <button type="button" data-theme="light">浅色</button>
+                <button type="button" data-theme="dark">深色</button>
+                <button type="button" data-theme="oled">OLED 纯黑</button>
+              </div>
+            </div>
+            <div class="setting-row">
+              <span>强调色</span>
+              <div class="accent-dots" id="accent-dots"></div>
+            </div>
+            <div class="setting-row">
+              <span>主页风格</span>
+              <div class="seg" id="settings-home-seg">
+                <button type="button" data-home="panorama">全景地标</button>
+                <button type="button" data-home="classic">经典卡片</button>
+                <button type="button" data-home="spotlight">沉浸聚光</button>
+                <button type="button" data-home="minimal">极简列表</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>内核 API 连接</h3>
+            <div class="form-col">
+              <label>API 地址（留空默认当前路由器主机）<input class="input" id="cfg-host" placeholder="例如 192.168.1.1" /></label>
+              <label>控制端口<input class="input" id="cfg-port" placeholder="19090" /></label>
+              <label>访问密钥 Secret（可选）<input class="input" id="cfg-secret" type="password" placeholder="留空表示无密钥" /></label>
+              <div style="display:flex;gap:8px;margin-top:4px">
+                <button type="button" class="btn btn-primary" id="btn-save-api">保存并重连</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>LuCI 路由管理与关于</h3>
+            <div class="link-list">
+              <a class="btn btn-ghost" href="/cgi-bin/luci/admin/services/vynbox/overview">LuCI 总览与五内核切换</a>
+              <a class="btn btn-ghost" href="/cgi-bin/luci/admin/services/vynbox/proxies">LuCI 代理与提供者</a>
+              <a class="btn btn-ghost" href="/cgi-bin/luci/admin/services/vynbox/config">YAML 订阅与分流规则</a>
+              <a class="btn btn-ghost" href="/cgi-bin/luci/admin/services/vynbox/system">系统日志、内核下载与备份</a>
+              <a class="btn btn-ghost" href="https://lcy040109.github.io/VynBox/" target="_blank" rel="noopener noreferrer">VynBox 官方网站 ↗</a>
+              <a class="btn btn-ghost" href="https://ip.040130.xyz/" target="_blank" rel="noopener noreferrer">VynIP 网络检测 ↗</a>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Mobile Bottom Navigation -->
+  <nav class="bottom-nav" id="bottom-nav">
+    <button type="button" class="is-active" data-page="home">🏠<span>首页</span></button>
+    <button type="button" data-page="proxies">🧭<span>代理</span></button>
+    <button type="button" data-page="providers">📦<span>提供者</span></button>
+    <button type="button" data-page="connections">🌐<span>连接</span></button>
+    <button type="button" data-page="settings">⚙️<span>设置</span></button>
+  </nav>
+
+  <!-- API Modal -->
+  <div class="modal-mask" id="api-modal">
+    <div class="modal">
+      <div class="modal-head">
+        <strong>连接路由器内核 API</strong>
+        <button type="button" class="icon-btn" id="close-api-modal">✕</button>
+      </div>
+      <div class="form-col" style="margin-top:12px">
+        <label>主机地址<input class="input" id="m-host" /></label>
+        <label>控制端口（默认 19090）<input class="input" id="m-port" /></label>
+        <label>密钥 Secret<input class="input" id="m-secret" type="password" /></label>
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:8px">
+          <button type="button" class="btn btn-ghost" id="cancel-api-modal">取消</button>
+          <button type="button" class="btn btn-primary" id="save-api-modal">连接</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toast-stack"></div>
+  <script src="./app.js?v=230"></script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:bett_box/enum/enum.dart';
-import 'package:bett_box/models/common.dart';
+import 'package:bett_box/models/models.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -93,13 +93,45 @@ rules:
   static bool hasSmartGroups(String rawYaml) =>
       detectSmartGroupNames(rawYaml).isNotEmpty;
 
+  /// Compiles a Clash/Go-style regex (supporting inline `(?i)`, `(?m)`, `(?s)`,
+  /// `(?U)` prefixes) into a Dart [RegExp]. Returns null if empty or invalid.
+  static RegExp? compileClashRegex(String? raw) {
+    if (raw == null || raw.trim().isEmpty) return null;
+    var pattern = raw.trim();
+    var caseSensitive = true;
+    var multiLine = false;
+    var dotAll = false;
+    final prefixMatch = RegExp(r'^\(\?([imsU-]+)\)').firstMatch(pattern);
+    if (prefixMatch != null) {
+      final flags = prefixMatch.group(1) ?? '';
+      final neg = flags.indexOf('-');
+      final pos = neg >= 0 ? flags.substring(0, neg) : flags;
+      if (pos.contains('i')) caseSensitive = false;
+      if (pos.contains('m')) multiLine = true;
+      if (pos.contains('s')) dotAll = true;
+      pattern = pattern.substring(prefixMatch.end);
+    }
+    try {
+      return RegExp(
+        pattern,
+        caseSensitive: caseSensitive,
+        multiLine: multiLine,
+        dotAll: dotAll,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Extracts UI-renderable [Group] list directly from unmodified Clash/Smart
-  /// YAML so the Proxies page displays all real `GroupType.Smart` groups and
-  /// nodes across Android, Windows, and macOS even when ordinary Mihomo cannot
-  /// parse `type: smart`.
+  /// YAML, accurately evaluating `proxies`, `include-all`, `include-all-proxies`,
+  /// `include-all-providers`, `use`, `filter`, `exclude-filter`, `exclude-type`,
+  /// and optional cached [providerNodesByName] (with provider `override` /
+  /// `filter` / `exclude-filter`). Never fabricates mock nodes.
   static List<Group> extractGroupsFromYaml(
     String rawYaml, {
     Map<String, String> selectedMap = const {},
+    Map<String, List<Proxy>> providerNodesByName = const {},
   }) {
     final trimmed = rawYaml.trim();
     if (trimmed.isEmpty) return const [];
@@ -130,6 +162,35 @@ rules:
         }
       }
 
+      // Collect optional provider-supplied nodes (with provider-level override/filter).
+      final resolvedProviderNodes = <String, List<Proxy>>{};
+      final allProviderNodes = <Proxy>[];
+      final rawProviders = plain['proxy-providers'];
+      if (rawProviders is Map && providerNodesByName.isNotEmpty) {
+        for (final entry in rawProviders.entries) {
+          final provName = entry.key.toString().trim();
+          final rawNodes = providerNodesByName[provName];
+          if (rawNodes == null || rawNodes.isEmpty) continue;
+          final cfg = entry.value is Map ? entry.value as Map : const {};
+          final pFilter = compileClashRegex(cfg['filter']?.toString());
+          final pExclude = compileClashRegex(cfg['exclude-filter']?.toString());
+          final overrideMap = cfg['override'] is Map ? cfg['override'] as Map : const {};
+          final addPrefix = overrideMap['additional-prefix']?.toString() ?? '';
+          final addSuffix = overrideMap['additional-suffix']?.toString() ?? '';
+          final list = <Proxy>[];
+          for (final n in rawNodes) {
+            if (pFilter != null && !pFilter.hasMatch(n.name)) continue;
+            if (pExclude != null && pExclude.hasMatch(n.name)) continue;
+            final finalName = '$addPrefix${n.name}$addSuffix';
+            final pNode = Proxy(name: finalName, type: n.type);
+            proxyTypes[finalName] = n.type;
+            list.add(pNode);
+            allProviderNodes.add(pNode);
+          }
+          resolvedProviderNodes[provName] = list;
+        }
+      }
+
       final rawGroups = plain['proxy-groups'];
       final hasUserGroups = rawGroups is List && rawGroups.isNotEmpty;
       if (hasUserGroups) {
@@ -155,10 +216,11 @@ rules:
           final groupType = _parseGroupType(rawType);
           final rawMembers = g['proxies'];
           final members = <Proxy>[];
+          final seen = <String>{};
           if (rawMembers is List) {
             for (final m in rawMembers) {
               final memberName = m?.toString().trim() ?? '';
-              if (memberName.isEmpty) continue;
+              if (memberName.isEmpty || !seen.add(memberName)) continue;
               members.add(
                 Proxy(
                   name: memberName,
@@ -167,9 +229,59 @@ rules:
               );
             }
           }
-          // When a group uses `use: [provider]` with no inline `proxies`, keep
-          // the group intact instead of dropping it; live runtime `/proxies`
-          // populates provider members once running.
+
+          // Evaluate dynamic group membership: include-all, include-all-proxies,
+          // include-all-providers, use, filter, exclude-filter, exclude-type.
+          final includeAll = g['include-all'] == true;
+          final includeAllProxies = includeAll || g['include-all-proxies'] == true;
+          final includeAllProviders = includeAll || g['include-all-providers'] == true;
+          final rawUse = g['use'];
+          final useList = rawUse is List
+              ? rawUse.map((e) => e?.toString().trim() ?? '').where((e) => e.isNotEmpty).toList()
+              : const <String>[];
+          final filterRe = compileClashRegex(g['filter']?.toString());
+          final excludeRe = compileClashRegex(g['exclude-filter']?.toString());
+          final excludeTypes = (g['exclude-type']?.toString() ?? '')
+              .split('|')
+              .map((e) => e.trim().toLowerCase())
+              .where((e) => e.isNotEmpty)
+              .toSet();
+
+          bool acceptsDynamic(String nodeName, String nodeType) {
+            if (excludeTypes.contains(nodeType.toLowerCase())) return false;
+            if (filterRe != null && !filterRe.hasMatch(nodeName)) return false;
+            if (excludeRe != null && excludeRe.hasMatch(nodeName)) return false;
+            return true;
+          }
+
+          if (includeAllProxies) {
+            for (final pName in proxyNames) {
+              final pType = proxyTypes[pName] ?? 'Proxy';
+              if (!acceptsDynamic(pName, pType)) continue;
+              if (seen.add(pName)) {
+                members.add(Proxy(name: pName, type: pType));
+              }
+            }
+          }
+          if (includeAllProviders) {
+            for (final pNode in allProviderNodes) {
+              if (!acceptsDynamic(pNode.name, pNode.type)) continue;
+              if (seen.add(pNode.name)) {
+                members.add(pNode);
+              }
+            }
+          } else if (useList.isNotEmpty) {
+            for (final provName in useList) {
+              final pNodes = resolvedProviderNodes[provName] ?? const <Proxy>[];
+              for (final pNode in pNodes) {
+                if (!acceptsDynamic(pNode.name, pNode.type)) continue;
+                if (seen.add(pNode.name)) {
+                  members.add(pNode);
+                }
+              }
+            }
+          }
+
           final persisted = selectedMap[name];
           final effectiveNow =
               (persisted != null && members.any((p) => p.name == persisted))
@@ -188,9 +300,6 @@ rules:
           );
         }
       } else if (proxyNames.isNotEmpty) {
-        // Bare-node Clash YAML (has `proxies:` without `proxy-groups:`):
-        // synthesize a visible selector referencing the real nodes so Rule mode
-        // never displays an empty proxy list.
         final nodeMembers = [
           for (final n in proxyNames) Proxy(name: n, type: proxyTypes[n] ?? 'Proxy'),
         ];
@@ -209,8 +318,6 @@ rules:
         );
       }
 
-      // Ensure GLOBAL exists (visible in Global mode) whenever real nodes or
-      // groups exist, matching Mihomo & Concord runtime semantics.
       final hasGlobal = result.any((g) => g.name == 'GLOBAL');
       if (!hasGlobal && (proxyNames.isNotEmpty || userGroupNames.isNotEmpty)) {
         final globalMembers = <Proxy>[
@@ -218,6 +325,7 @@ rules:
             Proxy(name: n, type: proxyTypes[n] ?? 'Selector'),
           for (final n in proxyNames)
             Proxy(name: n, type: proxyTypes[n] ?? 'Proxy'),
+          for (final n in allProviderNodes) n,
           const Proxy(name: 'DIRECT', type: 'Direct'),
           const Proxy(name: 'REJECT', type: 'Reject'),
         ];
@@ -240,6 +348,188 @@ rules:
     } catch (_) {
       return const [];
     }
+  }
+
+  /// Extracts `proxy-providers` (`type: 'Proxy'`) and `rule-providers`
+  /// (`type: 'Rule'`) metadata directly from the unmodified profile YAML so the
+  /// Providers view displays all configured providers even while a core is idle
+  /// or when ordinary Mihomo did not load the profile.
+  static List<ExternalProvider> extractProvidersFromYaml(String rawYaml) {
+    final trimmed = rawYaml.trim();
+    if (trimmed.isEmpty) return const [];
+    try {
+      final parsed = loadYaml(ConcordAdapter.normalizeYamlForParse(trimmed));
+      if (parsed is! YamlMap) return const [];
+      final plain = YamlSafeSerializer.toPlainObject(parsed);
+      if (plain is! Map) return const [];
+      final providers = <ExternalProvider>[];
+      final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
+      void addSection(Object? section, String type) {
+        if (section is! Map) return;
+        for (final entry in section.entries) {
+          final name = entry.key.toString().trim();
+          if (name.isEmpty || entry.value is! Map) continue;
+          final cfg = entry.value as Map;
+          final rawType = cfg['type']?.toString().trim().toLowerCase() ?? 'http';
+          final vehicleType = switch (rawType) {
+            'http' => 'HTTP',
+            'file' => 'File',
+            'inline' => 'Inline',
+            _ => rawType.toUpperCase(),
+          };
+          final rawInterval = cfg['interval'];
+          final interval = rawInterval is int
+              ? rawInterval
+              : int.tryParse('$rawInterval') ?? 0;
+          providers.add(
+            ExternalProvider(
+              name: name,
+              type: type,
+              path: cfg['path']?.toString(),
+              count: 0,
+              interval: interval,
+              vehicleType: vehicleType,
+              updateAt: epoch,
+            ),
+          );
+        }
+      }
+
+      addSection(plain['proxy-providers'], 'Proxy');
+      addSection(plain['rule-providers'], 'Rule');
+      providers.sort((a, b) => a.name.compareTo(b.name));
+      return providers;
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  /// Converts live Clash REST `/providers/proxies` + `/providers/rules`
+  /// responses (Concord & Mihomo Smart) into VynBox [ExternalProvider]s.
+  static List<ExternalProvider> providersFromClashRest({
+    required Map<String, Map<String, Object?>> proxyProviders,
+    required Map<String, Map<String, Object?>> ruleProviders,
+  }) {
+    final result = <ExternalProvider>[];
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
+    for (final entry in proxyProviders.entries) {
+      final raw = entry.value;
+      final vehicleType = (raw['vehicleType'] ?? raw['vehicle-type'] ?? '').toString().trim();
+      if (vehicleType.toLowerCase() == 'compatible' || entry.key == 'default') {
+        continue;
+      }
+      final proxies = raw['proxies'] is List ? (raw['proxies'] as List).length : 0;
+      final updatedAt = DateTime.tryParse(
+            (raw['updatedAt'] ?? raw['update-at'] ?? '').toString(),
+          ) ??
+          epoch;
+      SubscriptionInfo? subInfo;
+      final rawSub = raw['subscriptionInfo'] ?? raw['subscription-info'];
+      if (rawSub is Map) {
+        subInfo = _parseSubInfoMap(rawSub);
+      }
+      result.add(
+        ExternalProvider(
+          name: (raw['name']?.toString().trim().isNotEmpty == true)
+              ? raw['name'].toString().trim()
+              : entry.key,
+          type: 'Proxy',
+          path: raw['path']?.toString(),
+          count: proxies,
+          subscriptionInfo: subInfo,
+          vehicleType: vehicleType.isNotEmpty ? vehicleType : 'HTTP',
+          updateAt: updatedAt,
+        ),
+      );
+    }
+
+    for (final entry in ruleProviders.entries) {
+      final raw = entry.value;
+      final vehicleType = (raw['vehicleType'] ?? raw['vehicle-type'] ?? '').toString().trim();
+      final count = (raw['ruleCount'] as num?)?.toInt() ??
+          (raw['count'] as num?)?.toInt() ??
+          0;
+      final updatedAt = DateTime.tryParse(
+            (raw['updatedAt'] ?? raw['update-at'] ?? '').toString(),
+          ) ??
+          epoch;
+      result.add(
+        ExternalProvider(
+          name: (raw['name']?.toString().trim().isNotEmpty == true)
+              ? raw['name'].toString().trim()
+              : entry.key,
+          type: 'Rule',
+          path: raw['path']?.toString(),
+          count: count,
+          vehicleType: vehicleType.isNotEmpty ? vehicleType : 'HTTP',
+          updateAt: updatedAt,
+        ),
+      );
+    }
+
+    result.sort((a, b) => a.name.compareTo(b.name));
+    return result;
+  }
+
+  /// Converts live Android Concord JSON-RPC `provider.list` payload into
+  /// VynBox [ExternalProvider]s.
+  static List<ExternalProvider> providersFromConcordRpc(Map<String, dynamic> rpc) {
+    final rawList = rpc['providers'];
+    if (rawList is! List || rawList.isEmpty) return const [];
+    final result = <ExternalProvider>[];
+    final epoch = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    for (final item in rawList) {
+      if (item is! Map) continue;
+      final name = item['name']?.toString().trim() ?? '';
+      if (name.isEmpty || name == 'default') continue;
+      final vehicleType =
+          (item['vehicleType'] ?? item['vehicle_type'] ?? 'HTTP').toString().trim();
+      if (vehicleType.toLowerCase() == 'compatible') continue;
+      final rawKind = item['type']?.toString().trim().toLowerCase() ?? 'proxy';
+      final type = rawKind == 'rule' ? 'Rule' : 'Proxy';
+      final count = (item['count'] as num?)?.toInt() ?? 0;
+      final updatedMs = (item['updatedAt'] ?? item['updated_at']) as num?;
+      final updatedAt = updatedMs != null && updatedMs > 0
+          ? DateTime.fromMillisecondsSinceEpoch(updatedMs.toInt(), isUtc: true)
+          : epoch;
+      final rawSub = item['subscriptionInfo'] ?? item['subscription_info'];
+      final subInfo = rawSub is Map ? _parseSubInfoMap(rawSub) : null;
+      result.add(
+        ExternalProvider(
+          name: name,
+          type: type,
+          path: item['path']?.toString(),
+          count: count,
+          subscriptionInfo: subInfo,
+          vehicleType: vehicleType.isNotEmpty ? vehicleType : 'HTTP',
+          updateAt: updatedAt,
+        ),
+      );
+    }
+    result.sort((a, b) => a.name.compareTo(b.name));
+    return result;
+  }
+
+  static SubscriptionInfo? _parseSubInfoMap(Map<Object?, Object?> raw) {
+    int readInt(String a, String b) {
+      final v = raw[a] ?? raw[b];
+      if (v is num) return v.toInt();
+      return int.tryParse('$v') ?? 0;
+    }
+
+    final upload = readInt('Upload', 'upload');
+    final download = readInt('Download', 'download');
+    final total = readInt('Total', 'total');
+    final expire = readInt('Expire', 'expire');
+    if (upload == 0 && download == 0 && total == 0 && expire == 0) return null;
+    return SubscriptionInfo(
+      upload: upload,
+      download: download,
+      total: total,
+      expire: expire,
+    );
   }
 
   /// Converts live Concord / Mihomo Smart Clash REST `/proxies` payload into

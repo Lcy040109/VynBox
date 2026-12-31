@@ -20,6 +20,17 @@
       "acl": ["luci-app-vynbox"]
     }
   },
+  "admin/services/vynbox/proxies": {
+    "title": "Proxies & Providers",
+    "order": 15,
+    "action": {
+      "type": "view",
+      "path": "vynbox/proxies"
+    },
+    "depends": {
+      "acl": ["luci-app-vynbox"]
+    }
+  },
   "admin/services/vynbox/config": {
     "title": "Configuration",
     "order": 20,

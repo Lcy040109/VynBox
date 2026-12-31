@@ -414,7 +414,7 @@ object PackagedBackend {
                 runCatching { metadb.copyTo(File(dir, "Country.mmdb"), overwrite = true) }
             }
         }
-        for (sub in listOf("ruleset", "proxies", "providers", "profiles")) {
+        for (sub in listOf("ruleset", "rule_provider", "proxies", "providers", "profiles")) {
             val srcSub = sources.map { File(it, sub) }.firstOrNull { it.isDirectory } ?: continue
             copyTreeIfNewer(srcSub, File(dir, sub))
         }
@@ -713,9 +713,80 @@ object PackagedBackend {
                 val delay = runCatching { JSONObject(body).optInt("delay", -1) }.getOrDefault(-1)
                 return if (delay > 0) delay else -1
             }
+            if (code == 404) {
+                val (pCode, pBody) = smartControllerRequest("GET", "/providers/proxies", timeoutMs = 4000)
+                if (pCode == 200 && pBody.isNotEmpty()) {
+                    val provs = runCatching { JSONObject(pBody).optJSONObject("providers") }.getOrNull()
+                    if (provs != null) {
+                        val keys = provs.keys()
+                        while (keys.hasNext()) {
+                            val provName = keys.next()
+                            val arr = provs.optJSONObject(provName)?.optJSONArray("proxies") ?: continue
+                            var found = false
+                            for (i in 0 until arr.length()) {
+                                if (arr.optJSONObject(i)?.optString("name") == proxy) {
+                                    found = true
+                                    break
+                                }
+                            }
+                            if (found) {
+                                val encProv = java.net.URLEncoder.encode(provName, "UTF-8").replace("+", "%20")
+                                val (hCode, hBody) = smartControllerRequest(
+                                    "GET",
+                                    "/providers/proxies/$encProv/$encodedProxy/healthcheck?url=$encodedUrl&timeout=$safeTimeout",
+                                    timeoutMs = safeTimeout + 3000,
+                                )
+                                if (hCode == 200 && hBody.isNotEmpty()) {
+                                    val d = runCatching { JSONObject(hBody).optInt("delay", -1) }.getOrDefault(-1)
+                                    return if (d > 0) d else -1
+                                }
+                                return -1
+                            }
+                        }
+                    }
+                }
+            }
             return -1
         }
         return -1
+    }
+
+    fun providersPayload(): Map<String, Any> {
+        if (!healthy()) return emptyMap()
+        if (selected == "concord" && ConcordNativeBackend.isRunning) {
+            val raw = ConcordNativeBackend.getProvidersJson()
+            if (raw.isNotEmpty()) {
+                return mapOf("source" to "concord-rpc", "payload" to raw)
+            }
+        }
+        if (selected == "mihomo-smart" && current?.ctlPort?.let { it > 0 } == true) {
+            val pp = runCatching { smartControllerRequest("GET", "/providers/proxies", timeoutMs = 5000) }
+                .getOrNull()?.takeIf { it.first == 200 }?.second.orEmpty()
+            val rp = runCatching { smartControllerRequest("GET", "/providers/rules", timeoutMs = 5000) }
+                .getOrNull()?.takeIf { it.first == 200 }?.second.orEmpty()
+            if (pp.isNotEmpty() || rp.isNotEmpty()) {
+                return mapOf("source" to "clash-rest", "proxyProviders" to pp, "ruleProviders" to rp)
+            }
+        }
+        return emptyMap()
+    }
+
+    fun updateProvider(name: String, type: String): String {
+        if (!healthy()) return "请先启动代理后再更新远程提供者。"
+        if (selected == "concord" && ConcordNativeBackend.isRunning) {
+            return ConcordNativeBackend.updateProvider(name)
+        }
+        if (selected == "mihomo-smart" && current?.ctlPort?.let { it > 0 } == true) {
+            val encoded = java.net.URLEncoder.encode(name, "UTF-8").replace("+", "%20")
+            val endpoint = if (type.equals("Rule", ignoreCase = true)) {
+                "/providers/rules/$encoded"
+            } else {
+                "/providers/proxies/$encoded"
+            }
+            val (code, body) = smartControllerRequest("PUT", endpoint, timeoutMs = 30000)
+            return if (code == 200 || code == 204) "" else "HTTP $code: $body"
+        }
+        return "当前内核暂不支持直接更新远程提供者。"
     }
 
     fun getMode(): String {

@@ -90,8 +90,28 @@ extension AppControllerProfiles on AppController {
       .getProfile(_loadedProfileId ?? _ref.read(currentProfileIdProvider));
 
   Future<List<ExternalProvider>> _loadProviders() async {
-    final providers = await clashCore.getExternalProviders();
-    final profile = _loadedProfile;
+    final activeCore = _ref.read(coreManagerProvider).activeCore;
+    final profile = _loadedProfile ?? _ref.read(currentProfileProvider);
+
+    Future<String?> readActiveProfileYaml() async {
+      if (profile == null) return null;
+      try {
+        final file = File(await appPath.getProfilePath(profile.id));
+        if (await file.exists()) return await file.readAsString();
+      } catch (_) {}
+      return null;
+    }
+
+    final providers = system.isIOS
+        ? await clashCore.getExternalProviders()
+        : await CoreProxyBridge.loadProviders(
+            activeCore: activeCore,
+            isAndroid: system.isAndroid,
+            isDesktop: system.isDesktop,
+            coreManager: CoreManager.maybeInstance,
+            readProfileYaml: readActiveProfileYaml,
+            readMihomoProviders: clashCore.getExternalProviders,
+          );
     if (profile == null || !profile.runsManagedScript) return providers;
     final file = File(
       join(await appPath.getProvidersDirPath(profile.id), 'expanded.json'),
@@ -112,6 +132,30 @@ extension AppControllerProfiles on AppController {
     } catch (e) {
       commonPrint.warn('Read expanded providers failed: $e', module: 'Profile');
       return providers;
+    }
+  }
+
+  /// Schedules lightweight follow-up provider & group refreshes after starting
+  /// or switching to Concord / Mihomo Smart so remotely downloaded HTTP
+  /// `proxy-providers` populate dynamic (`include-all` / `use`) strategy groups
+  /// automatically once fetched.
+  void schedulePostProviderRefresh() {
+    final activeCore = _ref.read(coreManagerProvider).activeCore;
+    if (activeCore != CoreKind.concord && activeCore != CoreKind.mihomoSmart) {
+      return;
+    }
+    final generation = _coreGeneration;
+    for (final delay in const [
+      Duration(seconds: 2),
+      Duration(seconds: 6),
+    ]) {
+      Future.delayed(delay, () async {
+        if (generation != _coreGeneration || globalState.isExiting) return;
+        try {
+          await updateProviders();
+          await updateGroups();
+        } catch (_) {}
+      });
     }
   }
 

@@ -2,6 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bett_box/models/models.dart';
+
+import 'smart_profile_validator.dart';
+
 /// Parsed result of running `concord -t -c <file>`.
 class ConcordPreflightReport {
   final bool valid;
@@ -149,12 +153,12 @@ class ConcordControllerClient {
     );
   }
 
-  Uri _uri(String path, [Map<String, String>? query]) {
+  Uri _uri(List<String> segments, [Map<String, String>? query]) {
     return Uri(
       scheme: 'http',
       host: host,
       port: port,
-      path: path,
+      pathSegments: segments,
       queryParameters: query?.isEmpty == true ? null : query,
     );
   }
@@ -174,13 +178,13 @@ class ConcordControllerClient {
 
   Future<({int status, String body})> _request(
     String method,
-    String path, {
+    List<String> segments, {
     Map<String, String>? query,
     Object? jsonBody,
   }) async {
     final client = _newClient();
     try {
-      final req = await client.openUrl(method, _uri(path, query)).timeout(timeout);
+      final req = await client.openUrl(method, _uri(segments, query)).timeout(timeout);
       _applyAuth(req);
       if (jsonBody != null) {
         final bytes = utf8.encode(jsonEncode(jsonBody));
@@ -201,7 +205,7 @@ class ConcordControllerClient {
 
   /// Reads Concord core version from `GET /version`.
   Future<Map<String, Object?>> getVersion() async {
-    final res = await _request('GET', '/version');
+    final res = await _request('GET', const ['version']);
     if (res.status != 200) {
       throw HttpException('Concord /version returned HTTP ${res.status}');
     }
@@ -210,7 +214,7 @@ class ConcordControllerClient {
 
   /// Reads active runtime configuration from `GET /configs`.
   Future<Map<String, Object?>> getConfigs() async {
-    final res = await _request('GET', '/configs');
+    final res = await _request('GET', const ['configs']);
     if (res.status != 200) {
       throw HttpException('Concord /configs returned HTTP ${res.status}');
     }
@@ -219,7 +223,7 @@ class ConcordControllerClient {
 
   /// Applies runtime setting patches via `PATCH /configs`.
   Future<void> patchConfigs(Map<String, Object?> patch) async {
-    final res = await _request('PATCH', '/configs', jsonBody: patch);
+    final res = await _request('PATCH', const ['configs'], jsonBody: patch);
     if (res.status != 204 && res.status != 200) {
       throw HttpException('Concord PATCH /configs returned HTTP ${res.status}: ${res.body}');
     }
@@ -227,7 +231,7 @@ class ConcordControllerClient {
 
   /// Lists all nodes and proxy groups from `GET /proxies`.
   Future<Map<String, Map<String, Object?>>> getProxies() async {
-    final res = await _request('GET', '/proxies');
+    final res = await _request('GET', const ['proxies']);
     if (res.status != 200) {
       throw HttpException('Concord /proxies returned HTTP ${res.status}');
     }
@@ -245,10 +249,9 @@ class ConcordControllerClient {
 
   /// Switches the active member of [groupName] via `PUT /proxies/:group`.
   Future<void> selectProxy(String groupName, String proxyName) async {
-    final encoded = Uri.encodeComponent(groupName);
     final res = await _request(
       'PUT',
-      '/proxies/$encoded',
+      ['proxies', groupName],
       jsonBody: {'name': proxyName},
     );
     if (res.status != 204 && res.status != 200) {
@@ -260,8 +263,7 @@ class ConcordControllerClient {
 
   /// Clears a pinned selection on a Smart/selector group via `DELETE /proxies/:group`.
   Future<void> clearSelection(String groupName) async {
-    final encoded = Uri.encodeComponent(groupName);
-    final res = await _request('DELETE', '/proxies/$encoded');
+    final res = await _request('DELETE', ['proxies', groupName]);
     if (res.status != 204 && res.status != 200) {
       throw HttpException(
         'Concord DELETE /proxies/$groupName returned HTTP ${res.status}: ${res.body}',
@@ -269,33 +271,133 @@ class ConcordControllerClient {
     }
   }
 
-  /// Probes proxy latency via `GET /proxies/:name/delay`. Returns delay in ms.
+  /// Probes proxy latency via `GET /proxies/:name/delay`, automatically falling
+  /// back to `GET /providers/proxies/:provider/:name/healthcheck` when a
+  /// provider-supplied node returns HTTP 404 on Mihomo / Mihomo Smart.
   Future<int> testDelay(
     String proxyName, {
     String url = 'https://www.gstatic.com/generate_204',
     int timeoutMs = 5000,
   }) async {
-    final encoded = Uri.encodeComponent(proxyName);
     final res = await _request(
       'GET',
-      '/proxies/$encoded/delay',
+      ['proxies', proxyName, 'delay'],
       query: {'url': url, 'timeout': '$timeoutMs'},
     );
+    if (res.status == 200) {
+      final decoded = jsonDecode(res.body);
+      if (decoded is Map && decoded['delay'] is num) {
+        return (decoded['delay'] as num).toInt();
+      }
+      throw const FormatException('Invalid delay response from controller');
+    }
+    if (res.status == 404) {
+      // Mihomo / Mihomo Smart registers proxy-provider nodes under
+      // `/providers/proxies/:provider/:proxy/healthcheck`.
+      final providers = await getProxyProviders();
+      for (final entry in providers.entries) {
+        final rawProxies = entry.value['proxies'];
+        if (rawProxies is! List) continue;
+        final hasMember = rawProxies.any(
+          (item) => item is Map && item['name']?.toString() == proxyName,
+        );
+        if (!hasMember) continue;
+        final pRes = await _request(
+          'GET',
+          ['providers', 'proxies', entry.key, proxyName, 'healthcheck'],
+          query: {'url': url, 'timeout': '$timeoutMs'},
+        );
+        if (pRes.status == 200) {
+          final decoded = jsonDecode(pRes.body);
+          if (decoded is Map && decoded['delay'] is num) {
+            return (decoded['delay'] as num).toInt();
+          }
+        }
+        throw HttpException(
+          'Provider delay check for $proxyName (${entry.key}) failed (HTTP ${pRes.status}): ${pRes.body}',
+        );
+      }
+    }
+    throw HttpException(
+      'Delay check for $proxyName failed (HTTP ${res.status}): ${res.body}',
+    );
+  }
+
+  /// Lists all proxy providers from `GET /providers/proxies`.
+  Future<Map<String, Map<String, Object?>>> getProxyProviders() async {
+    final res = await _request('GET', const ['providers', 'proxies']);
     if (res.status != 200) {
-      throw HttpException(
-        'Concord delay check for $proxyName failed (HTTP ${res.status}): ${res.body}',
-      );
+      throw HttpException('GET /providers/proxies returned HTTP ${res.status}');
     }
     final decoded = jsonDecode(res.body);
-    if (decoded is Map && decoded['delay'] is num) {
-      return (decoded['delay'] as num).toInt();
+    if (decoded is! Map || decoded['providers'] is! Map) {
+      return const {};
     }
-    throw const FormatException('Invalid delay response from Concord');
+    final raw = decoded['providers'] as Map;
+    return {
+      for (final entry in raw.entries)
+        if (entry.value is Map)
+          entry.key.toString(): (entry.value as Map).cast<String, Object?>(),
+    };
+  }
+
+  /// Lists all rule providers from `GET /providers/rules`.
+  Future<Map<String, Map<String, Object?>>> getRuleProviders() async {
+    final res = await _request('GET', const ['providers', 'rules']);
+    if (res.status != 200) {
+      throw HttpException('GET /providers/rules returned HTTP ${res.status}');
+    }
+    final decoded = jsonDecode(res.body);
+    if (decoded is! Map || decoded['providers'] is! Map) {
+      return const {};
+    }
+    final raw = decoded['providers'] as Map;
+    return {
+      for (final entry in raw.entries)
+        if (entry.value is Map)
+          entry.key.toString(): (entry.value as Map).cast<String, Object?>(),
+    };
+  }
+
+  /// Returns combined [ExternalProvider] list from live Clash REST endpoints.
+  Future<List<ExternalProvider>> getExternalProviders() async {
+    Map<String, Map<String, Object?>> pp = const {};
+    Map<String, Map<String, Object?>> rp = const {};
+    try {
+      pp = await getProxyProviders();
+    } catch (_) {}
+    try {
+      rp = await getRuleProviders();
+    } catch (_) {}
+    return SmartProfileValidator.providersFromClashRest(
+      proxyProviders: pp,
+      ruleProviders: rp,
+    );
+  }
+
+  /// Refreshes one remote proxy provider via `PUT /providers/proxies/:name`.
+  Future<void> updateProxyProvider(String name) async {
+    final res = await _request('PUT', ['providers', 'proxies', name]);
+    if (res.status != 204 && res.status != 200) {
+      throw HttpException(
+        'PUT /providers/proxies/$name returned HTTP ${res.status}: ${res.body}',
+      );
+    }
+  }
+
+  /// Refreshes one remote rule provider via `PUT /providers/rules/:name`.
+  Future<void> updateRuleProvider(String name) async {
+    final res = await _request('PUT', ['providers', 'rules', name]);
+    if (res.status != 204 && res.status != 200) {
+      throw HttpException(
+        'PUT /providers/rules/$name returned HTTP ${res.status}: ${res.body}',
+      );
+    }
   }
 
   /// Lists active connections and aggregate totals from `GET /connections`.
   Future<Map<String, Object?>> getConnections() async {
-    final res = await _request('GET', '/connections');
+    final res = await _request('GET', const ['connections']);
     if (res.status != 200) {
       throw HttpException('Concord /connections returned HTTP ${res.status}');
     }
@@ -304,8 +406,7 @@ class ConcordControllerClient {
 
   /// Closes one active connection via `DELETE /connections/:id`.
   Future<void> closeConnection(String id) async {
-    final encoded = Uri.encodeComponent(id);
-    final res = await _request('DELETE', '/connections/$encoded');
+    final res = await _request('DELETE', ['connections', id]);
     if (res.status != 204 && res.status != 200) {
       throw HttpException('Concord DELETE /connections/$id returned HTTP ${res.status}');
     }
@@ -313,7 +414,7 @@ class ConcordControllerClient {
 
   /// Closes all active connections via `DELETE /connections`.
   Future<void> closeAllConnections() async {
-    final res = await _request('DELETE', '/connections');
+    final res = await _request('DELETE', const ['connections']);
     if (res.status != 204 && res.status != 200) {
       throw HttpException('Concord DELETE /connections returned HTTP ${res.status}');
     }
@@ -323,7 +424,7 @@ class ConcordControllerClient {
   Future<({int up, int down})> sampleTraffic() async {
     final client = _newClient();
     try {
-      final req = await client.openUrl('GET', _uri('/traffic')).timeout(timeout);
+      final req = await client.openUrl('GET', _uri(const ['traffic'])).timeout(timeout);
       _applyAuth(req);
       final res = await req.close().timeout(timeout);
       if (res.statusCode != 200) {
@@ -349,7 +450,7 @@ class ConcordControllerClient {
     final client = _newClient();
     try {
       final req = await client
-          .openUrl('GET', _uri('/logs', {'level': level}))
+          .openUrl('GET', _uri(const ['logs'], {'level': level}))
           .timeout(timeout);
       _applyAuth(req);
       final res = await req.close().timeout(timeout);

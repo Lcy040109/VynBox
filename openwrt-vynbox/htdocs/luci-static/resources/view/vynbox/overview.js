@@ -354,10 +354,10 @@ return view.extend({
       var link = document.createElement('link');
       link.id = 'cl-css-ext';
       link.rel = 'stylesheet';
-      link.href = L.resource('view/vynbox/vynbox.css') + '?v=20261215a2';
+      link.href = L.resource('view/vynbox/vynbox.css') + '?v=20261231v230';
       document.head.appendChild(link);
     } else {
-      document.getElementById('cl-css-ext').href = L.resource('view/vynbox/vynbox.css') + '?v=20261215a2';
+      document.getElementById('cl-css-ext').href = L.resource('view/vynbox/vynbox.css') + '?v=20261231v230';
     }
 
     this._lastSt      = st;
@@ -367,6 +367,7 @@ return view.extend({
 
     var root = E('div', { 'class': 'cl-wrap vynbox-container cl-overview-page' }, [
       E('div', { 'class': 'cl-update-banner', id: 'cl-update-banner' }),
+      this._renderHacBoxHero(st, cfgData),
       E('div', { 'class': 'cl-cards', id: 'cl-cards' }, this._cards(st, cfgData, ac)),
       E('div', { 'class': 'cl-traffic-wrap', id: 'cl-traffic-wrap' }, [
         this._card(_("Traffic Monitor"), this._renderRealtimePanel(), 'cl-card-traffic')
@@ -378,6 +379,7 @@ return view.extend({
       this._renderProxyModal()
     ]);
     this._rootEl = root;
+    this._applyAppearancePrefs();
     this._applyThemeClass();
     this._observeThemeChanges();
     this._updateRealtimePanel(stats);
@@ -575,6 +577,206 @@ return view.extend({
     if (res.running && res.direct) {
       grid.appendChild(fmt('本地直连对照 (DIRECT)', res.direct, '本地直连不可达'));
     }
+    this._refreshHeroExit(res);
+  },
+
+  /* ── VynBox Dual-UI Fusion: HacBox Panorama Hero + Appearance Controls ── */
+  _getUiPref: function (key, fallback) {
+    try {
+      var v = window.localStorage && localStorage.getItem(key);
+      return v || fallback;
+    } catch (e) { return fallback; }
+  },
+
+  _setUiPref: function (key, val) {
+    try {
+      if (window.localStorage) localStorage.setItem(key, val);
+    } catch (e) {}
+  },
+
+  _citySkylineSvg: function (code) {
+    var cc = String(code || '').toUpperCase();
+    var paths = {
+      HK: 'M0,118 L0,86 L24,86 L24,52 L38,34 L52,52 L52,86 L72,86 L72,40 L94,20 L116,40 L116,86 L142,86 L142,58 L168,58 L168,86 L195,86 L195,28 L208,12 L221,28 L221,86 L252,86 L252,48 L280,48 L280,86 L310,86 L310,64 L344,64 L344,118 Z',
+      JP: 'M0,118 L0,90 L38,90 L70,58 L102,90 L132,90 L152,66 L159,16 L166,66 L186,90 L225,90 L225,52 L254,52 L254,90 L290,90 L290,72 L344,72 L344,118 Z',
+      SG: 'M0,118 L0,86 L34,86 L34,44 L62,44 L62,86 L88,86 L88,44 L116,44 L116,86 L142,86 L142,44 L170,44 L170,86 L205,86 L205,62 L248,62 L248,86 L284,86 L284,50 L318,50 L318,86 L344,86 L344,118 Z M22,40 L186,34 L186,44 L22,44 Z',
+      US: 'M0,118 L0,88 L26,88 L26,42 L48,42 L48,88 L74,88 L74,24 L84,10 L94,24 L94,88 L124,88 L138,54 L152,88 L184,88 L198,54 L212,88 L244,88 L244,48 L278,48 L278,88 L314,88 L314,66 L344,66 L344,118 Z',
+      GB: 'M0,118 L0,88 L36,88 L36,36 L48,18 L60,36 L60,88 L96,88 L96,62 L134,62 L134,88 L188,88 C188,52 246,52 246,88 L278,88 L278,46 L306,46 L306,88 L344,88 L344,118 Z',
+      TW: 'M0,118 L0,88 L46,88 L46,58 L84,58 L84,88 L132,88 L138,70 L132,70 L140,52 L134,52 L144,34 L138,34 L150,14 L156,14 L168,34 L162,34 L172,52 L166,52 L174,70 L168,70 L174,88 L224,88 L224,62 L268,62 L268,88 L312,88 L312,72 L344,72 L344,118 Z',
+      DE: 'M0,118 L0,88 L42,88 L42,56 L78,56 L78,88 L132,88 L142,46 C132,42 132,26 146,26 C160,26 160,42 150,46 L160,88 L210,88 L210,60 L254,60 L254,88 L296,88 L296,52 L326,52 L326,88 L344,88 L344,118 Z',
+      CN: 'M0,118 L0,86 L34,86 L34,54 L66,54 L66,86 L108,86 L116,44 C108,40 108,26 120,26 C132,26 132,40 124,44 L132,86 L176,86 L176,42 L202,28 L228,42 L228,86 L272,86 L272,58 L308,58 L308,86 L344,86 L344,118 Z'
+    };
+    var d = paths[cc] || 'M0,118 L0,86 L28,86 L28,54 L56,54 L56,86 L84,86 L84,38 L114,38 L114,86 L144,86 L144,24 L162,14 L180,24 L180,86 L212,86 L212,48 L244,48 L244,86 L276,86 L276,62 L310,62 L310,86 L344,86 L344,118 Z';
+    return '<svg viewBox="0 0 344 118" preserveAspectRatio="xMaxYMax meet" aria-hidden="true"><path fill="currentColor" d="' + d + '"/></svg>';
+  },
+
+  _countryFlag: function (cc) {
+    var s = String(cc || '').trim().toUpperCase();
+    if (!/^[A-Z]{2}$/.test(s)) return '🌐';
+    return String.fromCodePoint(127397 + s.charCodeAt(0), 127397 + s.charCodeAt(1));
+  },
+
+  _applyAppearancePrefs: function () {
+    if (!this._rootEl) return;
+    var home = this._getUiPref('vynbox_owrt_home_style', 'panorama');
+    var accent = this._getUiPref('vynbox_owrt_accent', 'ocean');
+    this._rootEl.setAttribute('data-vb-home', home);
+    this._rootEl.setAttribute('data-vb-accent', accent);
+    var hero = document.getElementById('vb-hero');
+    if (hero) {
+      hero.querySelectorAll('[data-home-btn]').forEach(function (b) {
+        b.classList.toggle('is-active', b.getAttribute('data-home-btn') === home);
+      });
+      var themePref = this._getUiPref('vynbox_owrt_theme', 'auto');
+      hero.querySelectorAll('[data-theme-btn]').forEach(function (b) {
+        b.classList.toggle('is-active', b.getAttribute('data-theme-btn') === themePref);
+      });
+      hero.querySelectorAll('[data-accent-btn]').forEach(function (b) {
+        b.classList.toggle('is-active', b.getAttribute('data-accent-btn') === accent);
+      });
+    }
+  },
+
+  _refreshHeroStatus: function (st, cfgData) {
+    var pill = document.getElementById('vb-hero-state');
+    var corePill = document.getElementById('vb-hero-core');
+    var cfgSpan = document.getElementById('vb-hero-cfg');
+    if (pill && st) {
+      var known = typeof st.running === 'boolean';
+      pill.textContent = !known ? '同步中' : (st.running ? '● 运行中' : '○ 已停止');
+      pill.className = 'vb-hero-pill ' + (!known ? '' : (st.running ? 'is-run' : 'is-stop'));
+    }
+    if (corePill && st) {
+      corePill.textContent = this._coreLabel(st.core_type, this._configuredChannel(st.core_type, st));
+    }
+    if (cfgSpan && cfgData) {
+      cfgSpan.textContent = '配置：' + (cfgData.current || (st && st.config) || '未选择');
+    }
+  },
+
+  _refreshHeroExit: function (res) {
+    var exitEl = document.getElementById('vb-hero-exit');
+    var skyEl = document.getElementById('vb-hero-skyline');
+    var item = res && res.actual;
+    if (skyEl) {
+      skyEl.innerHTML = this._citySkylineSvg(item && item.country_code);
+    }
+    if (!exitEl) return;
+    if (!item || !item.ip) {
+      exitEl.textContent = '出口地标：待检测';
+      return;
+    }
+    var flag = this._countryFlag(item.country_code);
+    var place = [item.country, item.city].filter(Boolean).join(' · ') || item.country_code || '未知地区';
+    var ipText = this._diagMaskIp ? this._maskIpText(item.ip) : item.ip;
+    exitEl.textContent = flag + ' ' + place + ' (' + ipText + ')';
+  },
+
+  _renderHacBoxHero: function (st, cfgData) {
+    var self = this;
+    var homeStyles = [
+      ['panorama', '全景地标'],
+      ['classic', '经典卡片'],
+      ['spotlight', '沉浸聚光'],
+      ['minimal', '极简列表']
+    ];
+    var themes = [
+      ['auto', '跟随'],
+      ['light', '浅色'],
+      ['dark', '深色'],
+      ['oled', 'OLED黑']
+    ];
+    var accents = [
+      ['ocean', '#007aff', '蔚蓝'],
+      ['teal', '#14b8a6', '青碧'],
+      ['violet', '#7c3aed', '紫晶'],
+      ['emerald', '#10b981', '翠绿'],
+      ['amber', '#f59e0b', '琥珀'],
+      ['slate', '#64748b', '石墨']
+    ];
+
+    var sky = E('div', { 'class': 'vb-hero-skyline', id: 'vb-hero-skyline' });
+    sky.innerHTML = this._citySkylineSvg('');
+
+    var proxiesUrl = L.url('admin/services/vynbox/proxies');
+    var configUrl = L.url('admin/services/vynbox/config');
+    var systemUrl = L.url('admin/services/vynbox/system');
+    var dashPort = (st && st.dash_port) || uci.get('vynbox', 'config', 'dash_port') || '19090';
+    var dashPass = (st && st.dash_pass) || uci.get('vynbox', 'config', 'dash_pass') || '';
+    var webUiUrl = '/vynbox/?port=' + encodeURIComponent(dashPort) + (dashPass ? ('&secret=' + encodeURIComponent(dashPass)) : '');
+
+    return E('div', { 'class': 'vb-hero', id: 'vb-hero' }, [
+      sky,
+      E('div', { 'class': 'vb-hero-top' }, [
+        E('div', { 'class': 'vb-hero-brand' }, [
+          E('img', { 'class': 'vb-hero-logo', src: '/luci-static/vynbox/logo.png', alt: 'VynBox' }),
+          E('div', { 'class': 'vb-hero-title-wrap' }, [
+            E('div', { 'class': 'vb-hero-title-row' }, [
+              E('span', { 'class': 'vb-hero-title' }, 'VynBox · 灵枢路由器控制台'),
+              E('span', { 'class': 'vb-hero-pill', id: 'vb-hero-state' }, '同步中'),
+              E('span', { 'class': 'vb-hero-pill is-core', id: 'vb-hero-core' }, this._coreLabel(st.core_type, this._configuredChannel(st.core_type, st)))
+            ]),
+            E('div', { 'class': 'vb-hero-sub' }, [
+              E('span', { id: 'vb-hero-exit' }, '🌐 出口地标：检测中…'),
+              E('span', {}, '·'),
+              E('span', { id: 'vb-hero-cfg' }, '配置：' + ((cfgData && cfgData.current) || st.config || '未选择'))
+            ])
+          ])
+        ]),
+        E('div', { 'class': 'vb-hero-nav' }, [
+          E('a', { 'class': 'vb-btn vb-btn-primary', href: proxiesUrl }, '代理与提供者'),
+          E('a', { 'class': 'vb-btn', href: webUiUrl, target: '_blank', rel: 'noopener noreferrer' }, '独立 WebUI ↗'),
+          E('a', { 'class': 'vb-btn', href: configUrl }, '配置管理'),
+          E('a', { 'class': 'vb-btn', href: systemUrl }, '五内核与日志')
+        ])
+      ]),
+      E('div', { 'class': 'vb-hero-bar' }, [
+        E('div', { 'class': 'vb-style-group', title: '主页展示风格' },
+          homeStyles.map(function (item) {
+            return E('button', {
+              type: 'button',
+              'class': 'vb-seg-btn',
+              'data-home-btn': item[0],
+              click: function () {
+                self._setUiPref('vynbox_owrt_home_style', item[0]);
+                self._applyAppearancePrefs();
+              }
+            }, item[1]);
+          })
+        ),
+        E('div', { style: 'display:flex;align-items:center;gap:10px;flex-wrap:wrap' }, [
+          E('div', { 'class': 'vb-style-group', title: '主题配色' },
+            themes.map(function (item) {
+              return E('button', {
+                type: 'button',
+                'class': 'vb-seg-btn',
+                'data-theme-btn': item[0],
+                click: function () {
+                  self._setUiPref('vynbox_owrt_theme', item[0]);
+                  self._applyThemeClass();
+                  self._applyAppearancePrefs();
+                }
+              }, item[1]);
+            })
+          ),
+          E('div', { 'class': 'vb-accent-dots', title: '强调色' },
+            accents.map(function (a) {
+              return E('button', {
+                type: 'button',
+                'class': 'vb-accent-dot',
+                'data-accent-btn': a[0],
+                title: a[2],
+                style: 'background:' + a[1] + '!important',
+                click: function () {
+                  self._setUiPref('vynbox_owrt_accent', a[0]);
+                  self._applyAppearancePrefs();
+                }
+              });
+            })
+          )
+        ])
+      ])
+    ]);
   },
 
   _runRouterExitDiag: function () {
@@ -665,8 +867,11 @@ return view.extend({
   _applyThemeClass: function () {
     if (!this._rootEl || !this._rootEl.classList)
       return;
-    var dark = this._isDarkUi();
+    var pref = this._getUiPref('vynbox_owrt_theme', 'auto');
+    var dark = pref === 'dark' || pref === 'oled' || (pref === 'auto' && this._isDarkUi());
+    var oled = pref === 'oled';
     this._rootEl.classList.toggle('cl-theme-dark', !!dark);
+    this._rootEl.classList.toggle('cl-theme-oled', !!oled);
     this._rootEl.classList.toggle('cl-theme-light', !dark);
   },
 
@@ -2217,6 +2422,7 @@ return view.extend({
         self._lastAc      = ac;
         self._writeCachedOverview(ov);
         self._refreshCoreSwitch();
+        self._refreshHeroStatus(st, cfgData);
 
         /* only rebuild DOM on user-visible field changes, avoid flicker every 5s
            尤其是切换 tab 回到 overview 时缓存数据与首次 poll 数据通常一致 */

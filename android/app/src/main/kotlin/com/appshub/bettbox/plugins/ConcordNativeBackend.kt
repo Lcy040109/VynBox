@@ -351,6 +351,22 @@ object ConcordNativeBackend {
     }
 
     @Synchronized
+    fun getProvidersJson(): String {
+        if (!isRunning || sessionId == 0L) return ""
+        val res = callRpc("provider.list", JSONObject(), timeoutSec = 10L)
+        return res.toString()
+    }
+
+    @Synchronized
+    fun updateProvider(name: String): String {
+        if (!isRunning || sessionId == 0L) return "请先启动 Concord VPN 后再更新远程提供者。"
+        return runCatching {
+            callRpc("provider.update", JSONObject().put("name", name), timeoutSec = 30L)
+            ""
+        }.getOrElse { it.message ?: "更新提供者失败" }
+    }
+
+    @Synchronized
     fun patchMode(mode: String): Boolean {
         if (!isRunning || sessionId == 0L) return false
         val normalized = mode.trim().lowercase()

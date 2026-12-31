@@ -143,6 +143,12 @@ const callLocalNodeSave         = rpc.declare({ object: 'luci.vynbox', method: '
 const callLocalNodeDelete       = rpc.declare({ object: 'luci.vynbox', method: 'local_node_delete',       params: ['id'],           expect: {} });
 const callLocalNodeApply        = rpc.declare({ object: 'luci.vynbox', method: 'local_node_apply',        expect: {} });
 const callDiagExitIp            = rpc.declare({ object: 'luci.vynbox', method: 'diag_exit_ip',            params: ['service_url'],  expect: {} });
+const callProxiesList           = rpc.declare({ object: 'luci.vynbox', method: 'proxies_list',            expect: {} });
+const callProxySelect           = rpc.declare({ object: 'luci.vynbox', method: 'proxy_select',            params: ['group', 'name'], expect: {} });
+const callProxyDelay            = rpc.declare({ object: 'luci.vynbox', method: 'proxy_delay',             params: ['group'], expect: {} });
+const callProxyNodeDelay        = rpc.declare({ object: 'luci.vynbox', method: 'proxy_node_delay',        params: ['name', 'provider'], expect: {} });
+const callProvidersList         = rpc.declare({ object: 'luci.vynbox', method: 'providers_list',          expect: {} });
+const callProviderUpdate        = rpc.declare({ object: 'luci.vynbox', method: 'provider_update',         params: ['kind', 'name'], expect: {} });
 
 // 把脚本输出的英文 log 行翻成中文（去掉前导时间戳）
 function localizeLogLine(line) {
@@ -298,6 +304,12 @@ return baseclass.extend({
     localNodeSave:        function (node)           { return L.resolveDefault(callLocalNodeSave(node),           { success: false }); },
     localNodeDelete:      function (id)             { return L.resolveDefault(callLocalNodeDelete(id),           { success: false }); },
     localNodeApply:       function ()               { return L.resolveDefault(callLocalNodeApply(),              { success: false }); },
+    proxiesList:          function ()               { return L.resolveDefault(callProxiesList(),                 { ok: false, groups: [] }); },
+    proxySelect:          function (group, name)    { return L.resolveDefault(callProxySelect(group, name),      { ok: false }); },
+    proxyDelay:           function (group)          { return L.resolveDefault(callProxyDelay(group),             { ok: false }); },
+    proxyNodeDelay:       function (name, provider) { return L.resolveDefault(callProxyNodeDelay(name, provider || ''), { ok: false }); },
+    providersList:        function ()               { return L.resolveDefault(callProvidersList(),               { ok: false, proxy_providers: [], rule_providers: [] }); },
+    providerUpdate:       function (kind, name)     { return L.resolveDefault(callProviderUpdate(kind || 'proxy', name), { ok: false }); },
 
     toast: _vynboxToast
 });

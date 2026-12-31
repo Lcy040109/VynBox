@@ -1650,6 +1650,20 @@ p.close();
 return code || '000';
 }
 
+/* PUT 无请求体，用于触发 proxy-providers / rule-providers 更新（成功返回 204） */
+function clash_api_put_empty(path, timeout) {
+let api = get_clash_api_auth();
+let auth = api.pass ? ('-H ' + shell_quote('Authorization: Bearer ' + api.pass) + ' ') : '';
+let t = timeout || 18;
+let url = 'http://127.0.0.1:' + api.port + path;
+let cmd = 'curl -s -o /dev/null -w "%{http_code}" -m ' + t + ' -X PUT ' + auth + shell_quote(url) + ' 2>/dev/null';
+let p = popen(cmd);
+if (!p) return '000';
+let code = trim(p.read('all'));
+p.close();
+return code || '000';
+}
+
 function read_overview_stats_cache() {
 let raw = trim(readfile(OVERVIEW_STATS_CACHE_FILE) || '');
 if (!raw) return {};
@@ -3136,26 +3150,54 @@ return { running, last_line, fail_detail };
 }
 },
 
-/* ── 简易代理面板：代理 clash API（前端不直接碰 9090 / secret）── */
+/* ── 代理组与提供者面板：代理 Clash REST API（前端不直接碰外部端口与密钥）── */
 proxies_list: {
 call: function() {
+let core = get_core_type();
 let data = clash_api_json('/proxies', 6);
 if (!data || !data.proxies)
-	return { ok: false, reason: 'unreachable' };
+	return { ok: false, reason: (core == 'xray' ? 'core_no_clash_api' : 'unreachable'), core_type: core };
 let proxies = data.proxies;
+let provData = clash_api_json('/providers/proxies', 4);
+let nodeProviderMap = {};
+if (provData && provData.providers && type(provData.providers) == 'object') {
+	for (let pname in provData.providers) {
+		let pv = provData.providers[pname];
+		if (!pv || type(pv) != 'object' || !pv.proxies) continue;
+		for (let i = 0; i < length(pv.proxies); i++) {
+			let pn = pv.proxies[i];
+			if (pn && pn.name) nodeProviderMap[pn.name] = pname;
+		}
+	}
+}
 let switchable = { 'Selector': 1 };
-let readonly  = { 'URLTest': 1, 'Fallback': 1, 'LoadBalance': 1, 'Relay': 1 };
+let readonly  = { 'URLTest': 1, 'Fallback': 1, 'LoadBalance': 1, 'Relay': 1, 'Smart': 1 };
 let groups = [];
 let order = [];
+let seen = {};
 let global = proxies['GLOBAL'];
 if (global && global.all && length(global.all)) {
 	for (let i = 0; i < length(global.all); i++) {
-		if (global.all[i] != 'GLOBAL') push(order, global.all[i]);
+		let gn = global.all[i];
+		if (gn != 'GLOBAL' && !seen[gn]) {
+			seen[gn] = 1;
+			push(order, gn);
+		}
 	}
-} else {
-	for (let gname in proxies) {
-		if (gname != 'GLOBAL') push(order, gname);
+}
+for (let gname in proxies) {
+	if (gname != 'GLOBAL' && !seen[gname]) {
+		seen[gname] = 1;
+		push(order, gname);
 	}
+}
+let nodeCount = 0;
+for (let gname in proxies) {
+	let p = proxies[gname];
+	if (!p || type(p) != 'object') continue;
+	let pt = p.type || '';
+	if (!switchable[pt] && !readonly[pt] && pt != 'Direct' && pt != 'Reject' && pt != 'RejectDrop' && pt != 'Pass' && pt != 'Compatible')
+		nodeCount++;
 }
 for (let i = 0; i < length(order); i++) {
 	let gname = order[i];
@@ -3170,7 +3212,13 @@ for (let i = 0; i < length(order); i++) {
 		let delay = 0;
 		if (mp && mp.history && length(mp.history) > 0)
 			delay = mp.history[length(mp.history) - 1].delay || 0;
-		push(members, { name: mn, delay: delay });
+		push(members, {
+			name: mn,
+			type: (mp && mp.type) ? mp.type : '',
+			udp: !!(mp && mp.udp),
+			delay: delay,
+			provider: nodeProviderMap[mn] || ''
+		});
 	}
 	push(groups, {
 		name: gname,
@@ -3180,7 +3228,7 @@ for (let i = 0; i < length(order); i++) {
 		members: members
 	});
 }
-return { ok: true, groups: groups };
+return { ok: true, core_type: core, total_nodes: nodeCount, groups: groups };
 }
 },
 
@@ -3241,6 +3289,122 @@ if (!data || type(data) != 'object')
 if (data.message)
 	return { ok: false, message: '' + data.message };
 return { ok: true, delays: data };
+}
+},
+
+proxy_node_delay: {
+args: { name: 'name', provider: 'provider' },
+call: function(req) {
+let name = trim(req.args?.name || '');
+let provider = trim(req.args?.provider || '');
+if (!name) return { ok: false, message: '参数缺失' };
+let qs = '?url=' + uri_encode('https://www.gstatic.com/generate_204') + '&timeout=3000';
+let data = clash_api_json('/proxies/' + uri_encode(name) + '/delay' + qs, 8);
+if (data && type(data) == 'object' && data.delay != null && data.delay >= 0) {
+	return { ok: true, delay: data.delay };
+}
+/* Mihomo / Mihomo Smart 的远程提供者节点需走 /providers/proxies/:provider/:proxy/healthcheck */
+if (!provider) {
+	let provData = clash_api_json('/providers/proxies', 4);
+	if (provData && provData.providers && type(provData.providers) == 'object') {
+		for (let pname in provData.providers) {
+			let pv = provData.providers[pname];
+			if (!pv || type(pv) != 'object' || !pv.proxies) continue;
+			for (let i = 0; i < length(pv.proxies); i++) {
+				if (pv.proxies[i] && pv.proxies[i].name == name) {
+					provider = pname;
+					break;
+				}
+			}
+			if (provider) break;
+		}
+	}
+}
+if (provider) {
+	let pdata = clash_api_json('/providers/proxies/' + uri_encode(provider) + '/' + uri_encode(name) + '/healthcheck' + qs, 8);
+	if (pdata && type(pdata) == 'object' && pdata.delay != null && pdata.delay >= 0) {
+		return { ok: true, delay: pdata.delay, provider: provider };
+	}
+}
+return { ok: false, message: (data && data.message) ? ('' + data.message) : '测速超时或节点不可达' };
+}
+},
+
+providers_list: {
+call: function() {
+let core = get_core_type();
+if (core == 'singbox' || core == 'xray') {
+	return {
+		ok: false,
+		reason: 'core_no_clash_providers',
+		core_type: core,
+		message: core + ' 内核不使用 Clash proxy-providers / rule-providers 接口'
+	};
+}
+let pdata = clash_api_json('/providers/proxies', 6);
+let rdata = clash_api_json('/providers/rules', 6);
+if (!pdata && !rdata)
+	return { ok: false, reason: 'unreachable', core_type: core };
+let proxy_providers = [];
+if (pdata && pdata.providers && type(pdata.providers) == 'object') {
+	for (let pname in pdata.providers) {
+		let pv = pdata.providers[pname];
+		if (!pv || type(pv) != 'object') continue;
+		if (pv.vehicleType == 'Compatible') continue;
+		let pnodes = [];
+		for (let i = 0; i < length(pv.proxies || []); i++) {
+			let n = pv.proxies[i];
+			if (!n || type(n) != 'object') continue;
+			let d = 0;
+			if (n.history && length(n.history) > 0)
+				d = n.history[length(n.history) - 1].delay || 0;
+			push(pnodes, { name: n.name || '', type: n.type || '', delay: d });
+		}
+		push(proxy_providers, {
+			name: pv.name || pname,
+			vehicleType: pv.vehicleType || 'HTTP',
+			updatedAt: pv.updatedAt || '',
+			count: length(pnodes),
+			subscriptionInfo: pv.subscriptionInfo || null,
+			proxies: pnodes
+		});
+	}
+}
+let rule_providers = [];
+if (rdata && rdata.providers && type(rdata.providers) == 'object') {
+	for (let rname in rdata.providers) {
+		let rv = rdata.providers[rname];
+		if (!rv || type(rv) != 'object') continue;
+		push(rule_providers, {
+			name: rv.name || rname,
+			vehicleType: rv.vehicleType || 'HTTP',
+			behavior: rv.behavior || '',
+			format: rv.format || '',
+			ruleCount: rv.ruleCount || 0,
+			updatedAt: rv.updatedAt || ''
+		});
+	}
+}
+return {
+	ok: true,
+	core_type: core,
+	proxy_providers: proxy_providers,
+	rule_providers: rule_providers
+};
+}
+},
+
+provider_update: {
+args: { kind: 'kind', name: 'name' },
+call: function(req) {
+let kind = trim(req.args?.kind || 'proxy');
+let name = trim(req.args?.name || '');
+if (!name) return { ok: false, message: '参数缺失' };
+let base = (kind == 'rule') ? '/providers/rules/' : '/providers/proxies/';
+let code = clash_api_put_empty(base + uri_encode(name), 20);
+if (code == '204' || code == '200')
+	return { ok: true, code: code, message: '更新完成: ' + name };
+return { ok: false, code: code, message: '更新失败 (HTTP ' + code + ')' };
 }
 },
 

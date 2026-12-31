@@ -853,7 +853,9 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
     }
     globalState.startTime ??= DateTime.now();
     ref.read(runTimeProvider.notifier).value = 0;
+    await globalState.appController.updateProviders();
     await globalState.appController.updateGroups();
+    globalState.appController.schedulePostProviderRefresh();
     return true;
   }
 
@@ -894,7 +896,9 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
           globalState.appController.updateRunTime,
         ]);
         try {
+          await globalState.appController.updateProviders();
           await globalState.appController.updateGroups();
+          globalState.appController.schedulePostProviderRefresh();
         } catch (_) {}
       }
 
@@ -1207,8 +1211,22 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
       if (system.isAndroid) {
         result = await _selectAndroid(mgr, targetCore);
         if (result.success) {
+          // Commit the newly selected core state BEFORE refreshing providers &
+          // groups so CoreProxyBridge queries the new active core.
+          state = state.copyWith(isBusy: false);
+          if (targetCore == CoreKind.mihomo) {
+            // Reload user's full YAML into libmeta.so (replacing the neutral
+            // TUN shell that was loaded while Concord/Smart owned the profile).
+            try {
+              await globalState.appController.setupClashConfig();
+            } catch (_) {}
+          }
           try {
+            await globalState.appController.updateProviders();
             await globalState.appController.updateGroups();
+            if (globalState.isStart || ref.read(runTimeProvider.notifier).isStart) {
+              globalState.appController.schedulePostProviderRefresh();
+            }
           } catch (_) {}
         }
         return result;
@@ -1226,8 +1244,14 @@ class CoreManagerNotifier extends Notifier<CoreManagerState> {
         onApplyCore: _applyTransaction(mgr),
       );
       if (result.success) {
+        // Commit mgr.state (new activeCore) BEFORE updateProviders/updateGroups!
+        state = mgr.state.copyWith(isBusy: false);
         try {
+          await globalState.appController.updateProviders();
           await globalState.appController.updateGroups();
+          if (isRunning) {
+            globalState.appController.schedulePostProviderRefresh();
+          }
         } catch (_) {}
         if (isRunning) {
           ref.read(homeExitCardProvider.notifier).onProxyRouteSwitched();

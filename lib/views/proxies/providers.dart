@@ -4,12 +4,14 @@ import 'dart:io';
 
 import 'package:bett_box/clash/clash.dart';
 import 'package:bett_box/common/common.dart';
+import 'package:bett_box/cores/cores.dart';
 import 'package:bett_box/models/common.dart';
 import 'package:bett_box/models/config.dart';
 import 'package:bett_box/models/core.dart';
 import 'package:bett_box/models/profile.dart';
 import 'package:bett_box/pages/editor.dart';
 import 'package:bett_box/providers/app.dart';
+import 'package:bett_box/providers/core_manager.dart';
 import 'package:bett_box/state.dart';
 import 'package:bett_box/widgets/widgets.dart';
 import 'package:material_ui/material_ui.dart';
@@ -33,18 +35,29 @@ Future<void> updateExternalProviders(
     for (final provider in providers)
       if (provider.expanded && provider.vehicleType == 'HTTP') provider.name,
   ];
+  final activeCore = ref.read(coreManagerProvider).activeCore;
   final updateProviders = providers
       .where((provider) => !provider.expanded)
       .map<Future<void>>((provider) async {
         appController.setProvider(provider.copyWith(isUpdating: true));
-        final message = await clashCore.updateExternalProvider(
-          providerName: provider.name,
+        final message = await CoreProxyBridge.updateProvider(
+          activeCore: activeCore,
+          provider: provider,
+          isAndroid: system.isAndroid,
+          isDesktop: system.isDesktop,
+          coreManager: CoreManager.maybeInstance,
+          updateMihomoProvider: (name) =>
+              clashCore.updateExternalProvider(providerName: name),
         );
         if (message.isNotEmpty) {
           messages.add('${provider.name}: $message \n');
         }
-        final updated = await clashCore.getExternalProvider(provider.name);
-        appController.setProvider(updated);
+        if (activeCore == CoreKind.mihomo) {
+          final updated = await clashCore.getExternalProvider(provider.name);
+          appController.setProvider(updated);
+        } else {
+          appController.setProvider(provider.copyWith(isUpdating: false));
+        }
       });
   final titleMedium = context.textTheme.titleMedium;
   await Future.wait([
@@ -54,9 +67,10 @@ Future<void> updateExternalProviders(
         if (message.isNotEmpty) messages.add('$message \n');
       }),
   ]);
-  globalState.appController.updateGroupsDebounce();
+  await appController.updateProviders();
+  await appController.updateGroups();
   final hasRuleProvider = providers.any((p) => p.type == 'Rule');
-  if (hasRuleProvider) {
+  if (hasRuleProvider && activeCore == CoreKind.mihomo) {
     globalState.appController.applyProfileDebounce(silence: true);
   }
   if (messages.isNotEmpty) {
@@ -244,18 +258,29 @@ class ProviderItem extends StatelessWidget {
       }, silence: false);
       return;
     }
+    final activeCore = appController.ref.read(coreManagerProvider).activeCore;
     await globalState.appController.safeRun(() async {
       appController.setProvider(provider.copyWith(isUpdating: true));
-      final message = await clashCore.updateExternalProvider(
-        providerName: provider.name,
+      final message = await CoreProxyBridge.updateProvider(
+        activeCore: activeCore,
+        provider: provider,
+        isAndroid: system.isAndroid,
+        isDesktop: system.isDesktop,
+        coreManager: CoreManager.maybeInstance,
+        updateMihomoProvider: (name) =>
+            clashCore.updateExternalProvider(providerName: name),
       );
       if (message.isNotEmpty) throw message;
     }, silence: false);
-    appController.setProvider(
-      await clashCore.getExternalProvider(provider.name),
-    );
-    globalState.appController.updateGroupsDebounce();
-    if (provider.type == 'Rule') {
+    if (activeCore == CoreKind.mihomo) {
+      appController.setProvider(
+        await clashCore.getExternalProvider(provider.name),
+      );
+    } else {
+      await appController.updateProviders();
+    }
+    await appController.updateGroups();
+    if (provider.type == 'Rule' && activeCore == CoreKind.mihomo) {
       globalState.appController.applyProfileDebounce(silence: true);
     }
   }

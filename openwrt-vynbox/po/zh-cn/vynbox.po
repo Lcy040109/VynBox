@@ -1496,3 +1496,33 @@ msgstr "自动更新大陆直连 IP 段与 GeoIP / GeoSite 数据库。"
 
 msgid "New panel is downloading and will switch when ready"
 msgstr "新面板正在下载，完成后自动切换"
+
+msgid "Proxies & Providers"
+msgstr "代理与提供者"
+
+msgid "Proxy Providers"
+msgstr "代理提供者"
+
+msgid "Rule Providers"
+msgstr "规则提供者"
+
+msgid "Groups & Nodes"
+msgstr "策略组与节点"
+
+msgid "Standalone WebUI"
+msgstr "独立 WebUI"
+
+msgid "Home Style"
+msgstr "主页风格"
+
+msgid "Theme"
+msgstr "主题"
+
+msgid "Accent"
+msgstr "强调色"
+
+msgid "Update All"
+msgstr "全部更新"
+
+msgid "Batch Test"
+msgstr "整组测速"

@@ -199,6 +199,22 @@ export const PROTOCOLS = [
 
 export const RELEASES = [
   {
+    version: 'v2.3.0',
+    date: '2026-12-31',
+    titleZh: '完整 YAML 多提供者/动态策略组五内核全平台修复 & OpenWrt 双 UI 融合独立 WebUI 升级',
+    titleEn: 'Full Clash YAML Providers & Dynamic Groups Five-Core Fix & OpenWrt Dual-UI Lightweight WebUI',
+    notesZh: [
+      '<strong>完整 YAML 配置与远程提供者/动态策略组全平台修复</strong>：全面兼容含 <code>proxy-providers</code>、<code>rule-providers</code>、<code>include-all</code> / <code>include-all-proxies</code> / <code>include-all-providers</code>、<code>use</code>、<code>filter</code> / <code>exclude-filter</code>（含 <code>(?i)</code>）、<code>override</code>、<code>dialer-proxy</code>、WireGuard <code>peers:</code> 及 <code>type: smart</code> 的完整配置，绝不删减或改写原始 YAML。',
+      '<strong>五内核提供者加载、热更新与中文节点测速闭环</strong>：桌面端与 Android 同步打通 Concord / Mihomo Smart / Mihomo 的提供者列表读取、一键更新与节点刷新；修复含中文/空格/方括号节点名的 URL 双重编码与 Mihomo Smart 提供者节点延迟测速 <code>/providers/proxies/:provider/:proxy/healthcheck</code> 自动回落。',
+      '<strong>OpenWrt 双 UI 融合与超轻量独立 WebUI (<code>/vynbox/</code>)</strong>：仅针对路由器端融合 HacBox 城市地标全景首页（4 套主页风格、浅色/深色/OLED 纯黑、6 套强调色）与 BettBox 代理与提供者管理视图，新增 17 KB gzip 零依赖独立 WebUI 与 LuCI「代理与提供者」专页，针对 Cudy TR3000 ARM64 / 512 MB 内存深度优化并同步打入 24.10 IPK 与 25.12 APK。'
+    ],
+    notesEn: [
+      '<strong>Full Clash YAML, Providers &amp; Dynamic Groups Across All 5 Cores</strong>: Preserves complex original YAMLs with <code>proxy-providers</code>, <code>rule-providers</code>, <code>include-all*</code>, <code>use</code>, <code>(?i)</code> regex <code>filter</code>/<code>exclude-filter</code>, <code>override</code>, <code>dialer-proxy</code>, WireGuard <code>peers:</code>, and <code>type: smart</code> across Desktop, Android, iOS, and OpenWrt.',
+      '<strong>Live Provider Sync, Updates &amp; Provider-Node Delay Probing</strong>: Wired <code>CoreProxyBridge.loadProviders</code> / <code>updateProvider</code> for Concord, Mihomo Smart, and Mihomo, fixed URL double-encoding for CJK/bracketed node names, and added automatic <code>/providers/proxies/:provider/:proxy/healthcheck</code> fallback.',
+      '<strong>OpenWrt Dual-UI Fusion &amp; Lightweight Standalone WebUI (<code>/vynbox/</code>)</strong>: Refactored OpenWrt UI only, combining HacBox Panoramic Landmarks (4 home styles, Light/Dark/OLED, 6 accents) with a BettBox-style Proxies &amp; Providers view plus a zero-dependency ~17 KB gzipped standalone WebUI packed into both 24.10 IPK and 25.12 APK.'
+    ]
+  },
+  {
     version: 'v2.2.5',
     date: '2026-12-31',
     titleZh: '修复启动 Concord 后「暂无代理」并建立五内核独立节点读取、热切与测速体系',

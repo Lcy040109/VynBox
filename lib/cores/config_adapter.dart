@@ -176,8 +176,12 @@ class UnifiedConfigAdapter {
         final name = groupMap['name']?.toString();
         final selected = name == null ? null : selections[name];
         final options = groupMap['proxies'];
+        final isDynamicGroup = groupMap.containsKey('use') ||
+            groupMap['include-all'] == true ||
+            groupMap['include-all-proxies'] == true ||
+            groupMap['include-all-providers'] == true;
         if (strict && selected != null && selected.isNotEmpty &&
-            groupMap['type'] == 'select' && !groupMap.containsKey('use') &&
+            groupMap['type'] == 'select' && !isDynamicGroup &&
             (options is! List || !options.contains(selected))) {
           throw const FormatException('已选中转或出口不在当前策略组内，请重新选择。');
         }

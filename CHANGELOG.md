@@ -1,3 +1,17 @@
+## VynBox 2.3.0
+
+- **完整 Clash YAML 配置兼容与五内核提供者 / 动态策略组全平台专项修复**：
+  - **全面支持复杂完整 YAML 字段（零改写、零删减用户原始配置）**：完整适配 `proxies`（含 WireGuard `peers:` 与 `dialer-proxy` 落地节点）、`proxy-providers`（含 `override.additional-prefix/suffix`、`filter`、`exclude-filter`、`health-check`、`proxy`）、`proxy-groups`（含 `type: smart`、`include-all`、`include-all-proxies`、`include-all-providers`、`use`、`filter`、`exclude-filter`、`exclude-type` 与 PCRE `(?i)` 正则标志）及 `rule-providers`。
+  - **修复切核后策略组为空 & 提供者列表不显示**：
+    - `CoreProxyBridge` 新增全五内核 `loadProviders()` 与 `updateProvider()`：桌面端对接 `Concord` / `Mihomo Smart` 实时 `/providers/proxies` 与 `/providers/rules` REST 接口，Android 端接入 Concord JSON-RPC（`provider.list` / `provider.update`）与 Smart REST 接口，`Mihomo` 走原生 IPC，空闲时基于原 YAML 完整展开静态提供者与动态策略组，`sing-box` / `Xray-core` 诚实提示能力边界且不再因 WireGuard `peers:` 或 `include-all` 崩溃。
+    - 修复 `ConcordControllerClient` 对含中文、空格与方括号节点名的 URL 双重编码问题（`%` → `%25`），并新增 Mihomo / Mihomo Smart 提供者节点延迟测速 404 自动回落 `/providers/proxies/:provider/:proxy/healthcheck`（桌面端与 Android 同步修复）。
+    - 修复 `CoreManager.switchCore()` 在提交新 `activeCore` 前刷新状态、Android 切回普通 Mihomo 时未重新加载真实用户 YAML、外部内核工作目录未同步已缓存 `rule_provider/` / `ruleset/` / `proxies/` 实文件等问题，并新增启动后 2s / 6s 提供者与策略组自动补刷新。
+  - **OpenWrt 双 UI 融合升级（HacBox 全景首页 + BettBox 代理与提供者 WebUI，不修改其他平台 UI）**：
+    - **LuCI 总览页升级**：新增 HacBox 风格城市地标全景 Hero（根据 VynIP 实测公网出口地区动态切换香港/东京/新加坡/纽约/伦敦/台北/柏林/上海/全球天际线 SVG），支持 **4 套主页风格**（全景地标 / 经典卡片 / 沉浸聚光 / 极简列表）、**浅色 / 深色 / OLED 纯黑** 主题与 **6 套强调色**，完整保留五内核一键下载与切换、实时流量波形、VynIP 出口检测、透明代理与防火墙4 控制。
+    - **新增 LuCI「代理与提供者」独立视图 (`admin/services/vynbox/proxies`)**：融合 BettBox 布局与交互，原生支持 `Smart` 策略组、策略组筛选排序、单节点与整组测速（含提供者节点 healthcheck 回落）、代理提供者流量/到期进度条与规则提供者一键单个/批量刷新。
+    - **新增轻量化独立路由器 WebUI (`/vynbox/`)**：纯原生 HTML/CSS/JS（压缩后仅 ~17 KB，零外部 CDN 依赖，针对 Cudy TR3000 512 MB RAM 优化），适配手机、平板与桌面浏览器，同时支持 LuCI 入口与独立网页直达，自动打入 OpenWrt 24.10 IPK 与 25.12 APK 单包。
+  - **真实回归验证**：新增脱敏全量 YAML 回归测试 [full_yaml_providers_regression_test.dart](test/cores/full_yaml_providers_regression_test.dart)，实测普通版与 Smart 版复杂多提供者配置在 Concord 与 Mihomo Smart 下完整加载策略组、代理/规则提供者、动态 `include-all` 节点、在线更新、切换、真实测速与代理转发；OpenWrt 全部 JS/SH/JSON 语法及 IPK/APK 单包校验全部通过。
+
 ## VynBox 2.2.5
 
 - **彻底修复启动 Concord 后代理页面显示「暂无代理」的问题，并建立五内核独立节点读取、切换、测速与状态同步适配层**：

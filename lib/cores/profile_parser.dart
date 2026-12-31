@@ -170,9 +170,8 @@ _ParseResult _parseProfile(String yamlContent) {
       final entryMap = entry.cast<String, Object?>();
       final name = entryMap['name']?.toString().trim() ?? '';
       final type = entryMap['type']?.toString().trim().toLowerCase() ?? '';
-      final server = entryMap['server']?.toString().trim() ?? '';
-      final rawPort = entryMap['port'];
-      final port = rawPort is int ? rawPort : int.tryParse('$rawPort');
+      final server = _extractNodeServer(entryMap);
+      final port = _extractNodePort(entryMap);
       if (name.isEmpty ||
           type.isEmpty ||
           server.isEmpty ||
@@ -219,16 +218,47 @@ _ParseResult _parseProfile(String yamlContent) {
     final members = rawMembers is List
         ? rawMembers.map((e) => e.toString().trim()).where((e) => e.isNotEmpty).toList()
         : <String>[];
-    if (members.isEmpty) {
-      if (g.containsKey('use')) {
-        // Subscription provider-backed group without inline proxies: fallback to all inline nodes with warning.
+    final includeAll = g['include-all'] == true;
+    final includeAllProxies = includeAll || g['include-all-proxies'] == true;
+    final includeAllProviders = includeAll || g['include-all-providers'] == true;
+    final hasUse = g['use'] is List && (g['use'] as List).isNotEmpty;
+    final filterRe = _compileProfileRegex(g['filter']?.toString());
+    final excludeRe = _compileProfileRegex(g['exclude-filter']?.toString());
+    final excludeTypes = (g['exclude-type']?.toString() ?? '')
+        .split('|')
+        .map((e) => e.trim().toLowerCase())
+        .where((e) => e.isNotEmpty)
+        .toSet();
+
+    final expanded = <String>[...members];
+    final seenMembers = members.toSet();
+    if (includeAllProxies) {
+      for (final node in nodes) {
+        if (excludeTypes.contains(node.type.toLowerCase())) continue;
+        if (filterRe != null && !filterRe.hasMatch(node.name)) continue;
+        if (excludeRe != null && excludeRe.hasMatch(node.name)) continue;
+        if (seenMembers.add(node.name)) {
+          expanded.add(node.name);
+        }
+      }
+    }
+    if (hasUse || includeAllProviders) {
+      providerBackedGroups.add(name);
+    }
+    if (expanded.isEmpty) {
+      if (hasUse || includeAllProviders || includeAllProxies) {
+        // Dynamic/provider-backed group has no matching local inline nodes
+        // (remote proxy-providers are not fetched by sing-box/Xray unified mode):
+        // fall back safely to available inline nodes and record honest warning.
         groups[name] = nodes.map((n) => n.name).toList();
-        providerBackedGroups.add(name);
+        if (!providerBackedGroups.contains(name)) {
+          providerBackedGroups.add(name);
+        }
       } else {
         return _invalid('策略组 "$name" 缺少有效成员。');
       }
     } else {
-      groups[name] = members;
+      groups[name] = expanded;
     }
     if (g['type'] == 'select' && !g.containsKey('use') &&
         !g.containsKey('exclude-type') &&
@@ -414,4 +444,56 @@ _ParseResult _parseProfile(String yamlContent) {
     ),
     errors: const [],
   );
+}
+
+String _extractNodeServer(Map<String, Object?> entryMap) {
+  final direct = entryMap['server']?.toString().trim() ?? '';
+  if (direct.isNotEmpty) return direct;
+  final peers = entryMap['peers'];
+  if (peers is List && peers.isNotEmpty && peers.first is Map) {
+    final first = peers.first as Map;
+    return first['server']?.toString().trim() ?? '';
+  }
+  return '';
+}
+
+int? _extractNodePort(Map<String, Object?> entryMap) {
+  final rawPort = entryMap['port'];
+  final direct = rawPort is int ? rawPort : int.tryParse('$rawPort');
+  if (direct != null) return direct;
+  final peers = entryMap['peers'];
+  if (peers is List && peers.isNotEmpty && peers.first is Map) {
+    final first = peers.first as Map;
+    final peerPort = first['port'];
+    return peerPort is int ? peerPort : int.tryParse('$peerPort');
+  }
+  return null;
+}
+
+RegExp? _compileProfileRegex(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return null;
+  var pattern = raw.trim();
+  var caseSensitive = true;
+  var multiLine = false;
+  var dotAll = false;
+  final prefixMatch = RegExp(r'^\(\?([imsU-]+)\)').firstMatch(pattern);
+  if (prefixMatch != null) {
+    final flags = prefixMatch.group(1) ?? '';
+    final neg = flags.indexOf('-');
+    final pos = neg >= 0 ? flags.substring(0, neg) : flags;
+    if (pos.contains('i')) caseSensitive = false;
+    if (pos.contains('m')) multiLine = true;
+    if (pos.contains('s')) dotAll = true;
+    pattern = pattern.substring(prefixMatch.end);
+  }
+  try {
+    return RegExp(
+      pattern,
+      caseSensitive: caseSensitive,
+      multiLine: multiLine,
+      dotAll: dotAll,
+    );
+  } catch (_) {
+    return null;
+  }
 }

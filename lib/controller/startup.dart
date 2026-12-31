@@ -230,6 +230,7 @@ extension AppControllerStartup on AppController {
       }
 
       try {
+        await updateProviders();
         await updateGroups();
       } catch (e) {
         commonPrint.warn('Init groups failed: $e');

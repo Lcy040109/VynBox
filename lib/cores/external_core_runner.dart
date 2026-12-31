@@ -211,6 +211,46 @@ class ExternalCoreRunner {
         await temp.rename(country.path);
       }
     }
+
+    // Seed any cached rule_provider / ruleset / proxies files from the parent
+    // app home directory as real file copies (never symlinks) so Concord and
+    // Mihomo Smart immediately see cached providers without re-downloading.
+    final appHomeDir = p.dirname(p.dirname(workDir));
+    if (appHomeDir.isNotEmpty && appHomeDir != workDir) {
+      for (final sub in const ['rule_provider', 'ruleset', 'proxies']) {
+        final srcDir = Directory(p.join(appHomeDir, sub));
+        if (!await srcDir.exists()) continue;
+        final dstDir = Directory(p.join(workDir, sub));
+        await _copyCacheSubtreeIfMissing(srcDir, dstDir);
+      }
+    }
+  }
+
+  Future<void> _copyCacheSubtreeIfMissing(
+    Directory srcDir,
+    Directory dstDir, [
+    int depth = 0,
+  ]) async {
+    if (depth > 2) return;
+    try {
+      await dstDir.create(recursive: true);
+      await for (final entity in srcDir.list(followLinks: false)) {
+        final name = p.basename(entity.path);
+        if (entity is Directory) {
+          await _copyCacheSubtreeIfMissing(
+            entity,
+            Directory(p.join(dstDir.path, name)),
+            depth + 1,
+          );
+        } else if (entity is File) {
+          final dstFile = File(p.join(dstDir.path, name));
+          if (await dstFile.exists() && await dstFile.length() > 0) continue;
+          final len = await entity.length();
+          if (len <= 0 || len > 32 * 1024 * 1024) continue;
+          await entity.copy(dstFile.path);
+        }
+      }
+    } catch (_) {}
   }
 
   /// Verifies that a desktop core binary is genuinely executable on this host OS

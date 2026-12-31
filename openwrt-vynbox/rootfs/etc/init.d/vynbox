@@ -108,6 +108,13 @@ start_concord_service() {
 	if [ ! -s "$_work/Country.mmdb" ] && [ -s "$_work/geoip.metadb" ]; then
 		cp -f "$_work/geoip.metadb" "$_work/Country.mmdb" 2>/dev/null || true
 	fi
+	# Copy cached rule_provider / proxies subdirs (real files, never symlinks)
+	for _sub in rule_provider ruleset proxies; do
+		if [ -d "/etc/vynbox/$_sub" ]; then
+			mkdir -p "$_work/$_sub" 2>/dev/null || true
+			cp -rf "/etc/vynbox/$_sub/." "$_work/$_sub/" 2>/dev/null || true
+		fi
+	done
 	# Build a Concord-safe runtime copy without modifying the user's original YAML:
 	# - Normalize legacy FINAL, rule to MATCH,
 	# - Strip out-of-home external-ui / external-controller-* / external-doh-server keys

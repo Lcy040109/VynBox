@@ -116,6 +116,22 @@ class ServicePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                         .onFailure { mainHandler.post { result.success(false) } }
                 }.start()
             }
+            "backendProviders" -> {
+                Thread {
+                    runCatching { PackagedBackend.providersPayload() }
+                        .onSuccess { value -> mainHandler.post { result.success(value) } }
+                        .onFailure { mainHandler.post { result.success(emptyMap<String, Any>()) } }
+                }.start()
+            }
+            "backendUpdateProvider" -> {
+                val name = call.argument<String>("name").orEmpty()
+                val type = call.argument<String>("type").orEmpty()
+                Thread {
+                    runCatching { PackagedBackend.updateProvider(name, type) }
+                        .onSuccess { msg -> mainHandler.post { result.success(msg) } }
+                        .onFailure { err -> mainHandler.post { result.success(err.message ?: "更新提供者失败") } }
+                }.start()
+            }
             "packagedCores", "selectPackagedCore" -> {
                 val kind = call.argument<String>("kind")
                 val source = call.argument<String>("source").orEmpty()
